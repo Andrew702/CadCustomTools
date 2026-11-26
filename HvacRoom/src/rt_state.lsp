@@ -24,6 +24,15 @@
 (if (not *rt-pipe-unit*)    (setq *rt-pipe-unit*    "mm"))   ; "mm" or "inch"
 (if (not *rt-pipe-min-idx*) (setq *rt-pipe-min-idx* 0))      ; 0-based index into pipe sizing table (0 = 15mm / 1/2")
 
+;; Exterior wall areas for Carrier HAP (see src/rt_walls.lsp)
+(if (not *rt-wall-en*)       (setq *rt-wall-en*       "0"))   ; "1" = pick exterior walls per room
+(if (not *rt-wall-height*)   (setq *rt-wall-height*   3.0))   ; wall height (m)
+(if (not *rt-wall-min-edge*) (setq *rt-wall-min-edge* 0.30))  ; edges shorter than this (m) are ignored
+(if (not *rt-wall-height-str*) (setq *rt-wall-height-str* "3.0"))  ; text as typed (no rounding on reopen)
+(if (not *rt-wall-min-str*)    (setq *rt-wall-min-str*    "0.30"))
+;; *rt-north-ang* : (dwgFullName angle) session fallback for North (the drawing copy lives in vlax-ldata)
+;; *rt-wall-osm*  : OSMODE saved while picking exterior walls (restored by *error*)
+
 ;; Output & layer options
 (if (not *rt-multiline*)   (setq *rt-multiline*   "0"))          ; "1" = Multi-line, "0" = Single-line
 (if (not *rt-keepbndry*)   (setq *rt-keepbndry*   "0"))          ; "1" = Keep area polyline, "0" = Delete

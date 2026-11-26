@@ -9,6 +9,7 @@ Modal-dialog HVAC room area tagger (Xref-compatible) with area scaling, bias, ro
 - `src/rt_math.lsp` — Number validation, area scaling/bias/rounding, CHW flow, pipe sizing table, and label formatting
 - `src/rt_dialog.dcl` — Modal dialog layout
 - `src/rt_dialog.lsp` — Dialog callbacks, live preview, and validation
+- `src/rt_walls.lsp` — Exterior wall areas per compass direction (for Carrier HAP) and the drawing North
 - `src/rt_cad.lsp` — Local layer listing, boundary area detection, polyline preview, and `MTEXT` + `ROOMTAG_DATA` XDATA creation
 - `src/rt_export.lsp` — Natural-sorted Excel-compatible CSV export with `=SUM(...)` totals
 
@@ -37,3 +38,16 @@ Modal-dialog HVAC room area tagger (Xref-compatible) with area scaling, bias, ro
    - Uses the **4 ft / 100 ft** friction-loss table for pipes ≤ 4" (100 mm) and **8 fps** velocity limit for pipes ≥ 5" (125 mm).
    - Enforces the user-selected **Min Dia** lower threshold (`15mm`..`750mm` / `1/2"`..`30"`).
    - Appends `| ϕ <size>` (e.g., `| ϕ 25mm` or `| ϕ 1"`) to the `MTEXT` label and exports a `Pipe Size` column in the CSV.
+
+## Exterior Wall Areas (Carrier HAP)
+
+HAP asks for each room's exterior wall area by exposure. With **Enable Wall Areas** ticked in the dialog, `HVACROOM` works these out from the room boundary:
+
+1. **Set North...** (dialog button): pick the tail, then the head of the drawing's north arrow. North is saved in the drawing, so you set it once per drawing. If it isn't set when you start picking rooms, you're asked for it.
+2. Pick (or select) a room as usual. Its edges are drawn in yellow; edges shorter than **Min Edge (m)** (default 0.30) are left out as column notches and small jogs.
+3. Click each exterior wall; it turns red. Click again to deselect. `All` selects every edge, `Undo` reverses the last click, **Enter** finishes. Enter with nothing selected means an interior room (all walls 0).
+4. Each selected edge is assigned to the compass direction it faces (N, NE, E, SE, S, SW, W, NW, 45° each), and `length × Wall Height (m)` is added to that direction.
+
+Lengths use the square root of the area scale factor (e.g. mm drawings: 0.001 m per unit), and areas are rounded like the room area (no area bias). Arcs are measured as straight chords. Walls need a polyline boundary: selecting a circle, hatch or region tags the room without wall data (in Pick mode keep `HPBOUND` = 1 so `-boundary` makes polylines). Running object snaps are off while you click walls. If no edge is longer than Min Edge (usually a wrong Scale Factor preset), the room is tagged without wall data and a message says so.
+
+The tag text doesn't change. The wall areas are stored on the tag and `HVACROOMEXPORT` adds `Wall Height (m)` and `N … NW Wall (m2)` columns (with totals) when any exported tag has them; older tags get empty cells. `HVACAPPEND` keeps wall areas already stored on a tag it updates; tags it creates have none.

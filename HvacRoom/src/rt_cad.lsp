@@ -15,8 +15,11 @@
 ;;   6: (1070 . pipeFlag)   - 1 if pipe sizing enabled, 0 if disabled
 ;;   7: (1000 . pipeSize)   - e.g. "25mm" or "1\"" ("" if disabled)
 ;;   8: (1005 . srcHandle)  - HVACAPPEND tags only: handle of the linked FireSprinkler tag
+;;   then, only when walls is non-nil (walls block, found by its marker since
+;;   the 1005 item is optional):
+;;      (1000 . "WALLS") (1040 . heightM) 8 x (1040 . areaM2) in N NE E SE S SW W NW order
 (defun rt-build-xdata-app (roomName rtype areaM2 chwEnabled chwGpm tonFactor pipeStr srcHandle
-                           / hasPipe)
+                           walls / hasPipe)
   (setq hasPipe (and chwEnabled pipeStr (/= pipeStr "")))
   (append
     (list "ROOMTAG_DATA"
@@ -30,7 +33,34 @@
       (cons 1000 (if hasPipe pipeStr ""))
     )
     (if srcHandle (list (cons 1005 srcHandle)) nil)
+    (if walls
+      (cons (cons 1000 "WALLS") (mapcar '(lambda (v) (cons 1040 (float v))) walls))
+      nil
+    )
   )
+)
+
+;; Walls value (heightM a0..a7) from a ROOMTAG_DATA item list, or nil.
+;; The marker is searched after item 7 so a room type named "WALLS" never matches.
+(defun rt-xdata-walls (xd / tail vals)
+  (setq tail xd)
+  (repeat 8 (setq tail (cdr tail)))
+  (if (setq tail (member (cons 1000 "WALLS") tail))
+    (progn
+      (foreach item (cdr tail)
+        (if (and (= (car item) 1040) (< (length vals) 9))
+          (setq vals (cons (cdr item) vals))
+        )
+      )
+      (if (= (length vals) 9) (reverse vals) nil)
+    )
+    nil
+  )
+)
+
+;; Walls value stored on a tag entity, or nil
+(defun rt-ent-walls (ent)
+  (rt-xdata-walls (cdr (assoc "ROOMTAG_DATA" (cdr (assoc -3 (entget ent '("ROOMTAG_DATA")))))))
 )
 
 ;; Create MTEXT with ROOMTAG_DATA XDATA attached.
@@ -193,8 +223,10 @@
                  pipeStr  (if pipeEn (rt-calc-pipe-size chwGpm *rt-pipe-min-idx* *rt-pipe-unit*) nil)
                  labelStr (rt-format-label (nth 0 info) areaM2 *rt-prec* *rt-extra* sep
                                            chwEn chwGpm pipeStr nil)
+                 ;; Keep the wall areas already stored on the tag being rewritten
                  xdApp    (rt-build-xdata-app (nth 0 info) (nth 1 info) areaM2
-                            chwEn chwGpm *rt-ton-factor* pipeStr linkHandle)
+                            chwEn chwGpm *rt-ton-factor* pipeStr linkHandle
+                            (if (and linked (entget linked)) (rt-ent-walls linked) nil))
            )
            (cond
              ;; Existing tag: rewrite it in place (failure, e.g. locked layer,

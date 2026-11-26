@@ -88,6 +88,7 @@
                       "src/rt_state.lsp"
                       "src/rt_math.lsp"
                       "src/rt_cad.lsp"
+                      "src/rt_walls.lsp"
                       "src/rt_dialog.lsp"
                       "src/rt_export.lsp")
       )
@@ -118,7 +119,7 @@
 (setq *rt-loaded* (rt-load-modules))
 
 ;; Helper: compute area/CHW/pipe, place MTEXT, print status, bump counter
-(defun rt-place-room-tag (placePt rawArea / areaM2 chwEn chwGpm pipeEn pipeStr roomName sep
+(defun rt-place-room-tag (placePt rawArea walls / areaM2 chwEn chwGpm pipeEn pipeStr roomName sep
                                             labelStr statusMsg mtextEnt numBefore)
   (setq numBefore *rt-num*
         areaM2    (ct-calc-area rawArea *rt-factor* *rt-bias* *rt-prec* *rt-round-mode*)
@@ -134,7 +135,7 @@
         mtextEnt  (rt-create-room-mtext
                     placePt *rt-height* labelStr 5 *rt-mtext-layer*
                     (rt-build-xdata-app roomName *rt-rtype* areaM2
-                                        chwEn chwGpm *rt-ton-factor* pipeStr nil)
+                                        chwEn chwGpm *rt-ton-factor* pipeStr nil walls)
                   )
   )
   (setq statusMsg (strcat "\nPlaced: " roomName " -> " (rtos areaM2 2 *rt-prec*) " m2"))
@@ -143,6 +144,9 @@
   )
   (if pipeStr
     (setq statusMsg (strcat statusMsg " | phi " pipeStr))
+  )
+  (if walls
+    (setq statusMsg (strcat statusMsg " | Walls: " (rt-walls-text walls)))
   )
   (princ statusMsg)
   (rt-set-count *rt-rtype* *rt-num*)
@@ -166,6 +170,7 @@
       (cons "pipe_unit"    *rt-pipe-unit*)
       (cons "pipe_min_idx" *rt-pipe-min-idx*)
       (cons "pipe_size"    (if pipeStr pipeStr ""))
+      (cons "wall_en"      (rt-log-bool walls))
       (cons "layer"        *rt-mtext-layer*)
       (cons "mtext_handle" (rt-log-handle mtextEnt))
       (cons "label"        labelStr)
@@ -182,6 +187,10 @@
                      placedCnt undoneCnt undoHandle numBefore outcome)
   (defun *error* (msg)
     (if ct-undo-end (ct-undo-end))
+    (redraw) ; clear exterior-wall pick vectors
+    (if *rt-wall-osm*
+      (progn (setvar "OSMODE" *rt-wall-osm*) (setq *rt-wall-osm* nil))
+    )
     (if previewEnt (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if rt-log-error
@@ -248,6 +257,9 @@
             (cons "multiline"    (rt-log-bool (= *rt-multiline* "1")))
             (cons "keepbndry"    (rt-log-bool (= *rt-keepbndry* "1")))
             (cons "fast_bndry"   (rt-log-bool (= *rt-fast-bndry* "1")))
+            (cons "wall_en"      (rt-log-bool (= *rt-wall-en* "1")))
+            (cons "wall_height"  (float *rt-wall-height*))
+            (cons "wall_min_edge" (float *rt-wall-min-edge*))
             (cons "mtext_layer"  *rt-mtext-layer*)
             (cons "bndry_layer"  *rt-bndry-layer*)
           )
@@ -272,6 +284,10 @@
            (setq outcome  "appended"
                  keepLoop nil
            )
+          )
+          ;; Set North: pick it, then reopen the dialog
+          ((= rc 4)
+           (rt-pick-north)
           )
           ;; Pick / Select Rooms
           ((= rc 1)
@@ -395,7 +411,8 @@
                           previewOwned nil
                     )
                     (redraw ent 3) ; Highlight selected polyline
-                    (setq lastMtext (rt-place-room-tag (cadr selRes) (car selRes))
+                    (setq lastMtext (rt-place-room-tag (cadr selRes) (car selRes)
+                                      (if (= *rt-wall-en* "1") (rt-calc-room-walls ent) nil))
                           placedCnt (1+ placedCnt)
                     )
                   )
@@ -428,7 +445,8 @@
                           previewOwned T
                     )
                     (ct-show-preview previewEnt)
-                    (setq lastMtext (rt-place-room-tag inp (car res))
+                    (setq lastMtext (rt-place-room-tag inp (car res)
+                                      (if (= *rt-wall-en* "1") (rt-calc-room-walls previewEnt) nil))
                           placedCnt (1+ placedCnt)
                     )
                   )

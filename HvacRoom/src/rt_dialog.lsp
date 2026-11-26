@@ -21,6 +21,13 @@
   (mode_tile "min_pipe"  (if pipeOn 0 1))
 )
 
+;; Helper: enable wall height / min edge only when wall areas are on
+(defun rt-dlg-sync-wall-modes (/ on)
+  (setq on (= (get_tile "wall_en") "1"))
+  (mode_tile "wall_h"   (if on 0 1))
+  (mode_tile "wall_min" (if on 0 1))
+)
+
 ;; Callback: preset radio button clicked
 (defun rt-dlg-on-preset (preset)
   (cond
@@ -113,7 +120,8 @@
 
 ;; Validate all dialog fields and persist to session globals
 (defun rt-dlg-validate-and-save (/ rt snStr htStr fStr bStr prStr tfStr
-                                   sn ht fac bias pr chwEn tf mIdx bIdx)
+                                   sn ht fac bias pr chwEn tf mIdx bIdx
+                                   wallEn whStr wmStr)
   (set_tile "error" "")
   (setq rt    (vl-string-trim " \t" (get_tile "rtype"))
         snStr (vl-string-trim " \t" (get_tile "startnum"))
@@ -123,6 +131,9 @@
         prStr (vl-string-trim " \t" (get_tile "prec"))
         chwEn (= (get_tile "chw_en") "1")
         tfStr (vl-string-trim " \t" (get_tile "tonfactor"))
+        wallEn (= (get_tile "wall_en") "1")
+        whStr (vl-string-trim " \t" (get_tile "wall_h"))
+        wmStr (vl-string-trim " \t" (get_tile "wall_min"))
   )
   (cond
     ((= rt "")
@@ -160,6 +171,16 @@
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "tonfactor") (cons "value" tfStr)))
      nil
     )
+    ((and wallEn (or (not (ct-valid-number-p whStr)) (<= (atof whStr) 0.0)))
+     (set_tile "error" "Wall Height must be a number greater than 0 (m).")
+     (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "wall_h") (cons "value" whStr)))
+     nil
+    )
+    ((and wallEn (or (not (ct-valid-number-p wmStr)) (<= (atof wmStr) 0.0)))
+     (set_tile "error" "Min Edge must be a number greater than 0 (m).")
+     (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "wall_min") (cons "value" wmStr)))
+     nil
+    )
     (T
      (setq sn   (atoi snStr)
            ht   (atof htStr)
@@ -190,6 +211,7 @@
            *rt-multiline*    (get_tile "multiline")
            *rt-keepbndry*    (get_tile "keepbndry")
            *rt-fast-bndry*   (get_tile "fastbndry")
+           *rt-wall-en*      (if wallEn "1" "0")
            *rt-mtext-layer*  (if (and *rt-dlg-layers* (< mIdx (length *rt-dlg-layers*)))
                                (nth mIdx *rt-dlg-layers*)
                                "<Current>")
@@ -197,12 +219,22 @@
                                (nth bIdx *rt-dlg-layers*)
                                "<Current>")
      )
+     ;; Disabled fields keep the last valid value (and its typed text)
+     (if (and (ct-valid-number-p whStr) (> (atof whStr) 0.0))
+       (setq *rt-wall-height*     (atof whStr)
+             *rt-wall-height-str* whStr)
+     )
+     (if (and (ct-valid-number-p wmStr) (> (atof wmStr) 0.0))
+       (setq *rt-wall-min-edge* (atof wmStr)
+             *rt-wall-min-str*  wmStr)
+     )
      T
     )
   )
 )
 
-;; Show modal dialog (returns: 1 = Pick Rooms, 2 = Export CSV, 3 = Append to Sprinkler Tags, 0 = Cancel)
+;; Show modal dialog (returns: 1 = Pick Rooms, 2 = Export CSV, 3 = Append to Sprinkler Tags,
+;; 4 = Set North (caller picks it and reopens the dialog), 0 = Cancel)
 (defun rt-show-dialog (/ dclPath dclId rc)
   (setq dclPath (strcat *rt-root-dir* "src/rt_dialog.dcl"))
   (if (not (findfile dclPath))
@@ -244,6 +276,10 @@
           (set_tile "multiline"   *rt-multiline*)
           (set_tile "keepbndry"   *rt-keepbndry*)
           (set_tile "fastbndry"   *rt-fast-bndry*)
+          (set_tile "wall_en"     *rt-wall-en*)
+          (set_tile "wall_h"      *rt-wall-height-str*)
+          (set_tile "wall_min"    *rt-wall-min-str*)
+          (set_tile "north_txt"   (strcat "North: " (rt-north-text)))
           (set_tile "mtext_layer" (itoa (ct-dlg-list-index *rt-mtext-layer* *rt-dlg-layers*)))
           (set_tile "bndry_layer" (itoa (ct-dlg-list-index *rt-bndry-layer* *rt-dlg-layers*)))
 
@@ -266,6 +302,7 @@
 
           ;; Initial enable/disable states
           (rt-dlg-sync-pipe-modes)
+          (rt-dlg-sync-wall-modes)
           (mode_tile "bndry_layer" (if (= *rt-keepbndry* "1") 0 1))
           (rt-dlg-update-preview)
 
@@ -293,6 +330,8 @@
           (action_tile "min_pipe"  "(rt-dlg-update-preview)")
           (action_tile "multiline" "(rt-dlg-update-preview)")
           (action_tile "keepbndry" "(ct-dlg-on-keepbndry-toggle)")
+          (action_tile "wall_en"   "(rt-dlg-sync-wall-modes)")
+          (action_tile "set_north" "(if (rt-dlg-validate-and-save) (done_dialog 4))")
 
           (action_tile "pick"   "(if (rt-dlg-validate-and-save) (done_dialog 1))")
           (action_tile "append" "(if (rt-dlg-validate-and-save) (done_dialog 3))")

@@ -19,6 +19,7 @@ All symbols use the isolated `rt-` / `*rt-*` namespace so `HvacRoom` can be load
 | `HvacRoom/src/rt_state.lsp` | Persistent session defaults (`*rt-*`) and per-room-type counters `rt-get-count` / `rt-set-count` (wrappers binding `*rt-counts*` to `ct-get-count` / `ct-set-count`). |
 | `HvacRoom/src/rt_math.lsp` | CHW GPM (`rt-calc-chw`), `EDRC-STD-H-PD-001` pipe table (`*rt-pipe-table*`, `rt-calc-pipe-size`), and label formatting (`rt-format-label`). |
 | `HvacRoom/src/rt_cad.lsp` | XDATA builder (`rt-build-xdata-app`), `MTEXT` creation (`rt-create-room-mtext`), FireSprinkler source reader (`rt-read-sprinkler-room`), self-refresh reader (`rt-read-self-info`), and batch append (`rt-append-to-sprinkler-tags`, using the shared `ct-replace-xdata-app`, `ct-linked-tag-map`, `ct-point-next-to-tag`, `ct-undo-begin/end`). |
+| `HvacRoom/src/rt_walls.lsp` | Exterior wall areas per compass sector for Carrier HAP: North (`rt-north-get/set/text`, `rt-pick-north`, `rt-north-ensure`; stored with `vlax-ldata` `"CT_HVACROOM"`/`"north_angle"`, session fallback `*rt-north-ang*`), polyline vertices (`rt-poly-verts`, LWPOLYLINE / 2D POLYLINE, arcs as chords), edges with sector (`rt-poly-edges`), exterior-edge picking (`rt-pick-exterior-edges`, `grdraw` vectors), sums (`rt-walls-sum`) and the per-room flow `rt-calc-room-walls`. |
 | `HvacRoom/src/rt_dialog.dcl` | Static modal dialog layout (`roomtag_dlg`). |
 | `HvacRoom/src/rt_dialog.lsp` | Dialog initialization, preset/unit sync, live ASCII preview, input validation (`rt-dlg-validate-and-save`), and `rt-show-dialog` (returns `1`=Pick, `2`=Export, `3`=Append to Sprinkler Tags, `0`=Cancel). |
 | `HvacRoom/src/rt_export.lsp` | Backward-compatible `ROOMTAG_DATA` XDATA parsing (`rt-parse-xdata`) and Excel CSV export with `=SUM(...)` totals (`rt-do-export`). |
@@ -35,6 +36,7 @@ All symbols use the isolated `rt-` / `*rt-*` namespace so `HvacRoom` can be load
 - Room & text: `*rt-counts*` (alist `(UPPER_TYPE . lastNum)`), `*rt-rtype*` (`"Cafe"`), `*rt-num*` (`1`), `*rt-extra*` (`""`), `*rt-height*` (`TEXTSIZE` or `250.0`).
 - Area math: `*rt-preset*` (`"mm"`/`"cm"`/`"m"`/`"custom"`), `*rt-factor*` (`1e-6`), `*rt-factor-str*` (`"1e-6"`), `*rt-bias*` (`0.0`), `*rt-round-mode*` (`"nearest"`/`"up"`/`"down"`), `*rt-prec*` (`2`, range `0..6`).
 - CHW & pipe: `*rt-chw-en*` (`"0"`/`"1"`), `*rt-ton-factor*` (`15.0` m²/ton), `*rt-pipe-en*` (`"0"`/`"1"`), `*rt-pipe-unit*` (`"mm"`/`"inch"`), `*rt-pipe-min-idx*` (`0..20`).
+- Walls (HAP): `*rt-wall-en*` (`"0"`/`"1"`, default off), `*rt-wall-height*` (`3.0` m), `*rt-wall-min-edge*` (`0.30` m), `*rt-wall-height-str*` / `*rt-wall-min-str*` (typed text, shown on reopen), `*rt-north-ang*` (`(dwgFullName angle)` session fallback for North), `*rt-wall-osm*` (OSMODE saved while picking walls; running osnaps are off during the pick).
 - CAD output: `*rt-multiline*`, `*rt-keepbndry*`, `*rt-fast-bndry*` (`"0"`/`"1"`), `*rt-mtext-layer*`, `*rt-bndry-layer*` (`"<Current>"` or local layer name).
 
 ## Calculation Pipeline & Formulas
@@ -61,7 +63,13 @@ Attached to each created `MTEXT` under `-3`:
 - `7`: `(1000 . pipeSize)` — e.g. `"20mm"`, `"1\""`, or `""` (v2+)
 - `8`: `(1005 . srcHandle)` — HVACAPPEND tags only: handle of the linked FireSprinkler tag (v3+)
 
-`rt-parse-xdata` gracefully reads legacy v1 (3-item) and v1.1 (6-item) tags.
+- Walls block (v4+, only when wall areas were computed; after item 8 when present, otherwise after item 7): `(1000 . "WALLS")`, `(1040 . heightM)`, then 8 × `(1040 . areaM2)` in `N NE E SE S SW W NW` order. Read with `rt-xdata-walls` (searches for the marker from item 8 on, so a room type `"WALLS"` never matches). `rt-build-xdata-app` takes it as its last argument (`walls` = `(heightM aN … aNW)` or nil); HVACAPPEND update/refresh keeps the existing block (`rt-ent-walls`).
+
+`rt-parse-xdata` gracefully reads legacy v1 (3-item) and v1.1 (6-item) tags and returns walls as row item 7.
+
+## Wall Areas (HAP)
+
+`rt-calc-room-walls` (HVACROOM Pick and Select, when `*rt-wall-en* = "1"`): vertices → made counter-clockwise (shoelace sign) → for edge p→q the outward normal is `(dy, -dx)` → bearing clockwise from North `b = northAng - angle(normal)` normalised to 0..360° → sector `fix((b + 22.5) / 45) mod 8`. Length (m) = edge length × `sqrt(*rt-factor*)`; edges `< *rt-wall-min-edge*` are dropped before picking. Area per sector = Σ selected lengths × `*rt-wall-height*`, rounded with `ct-round-val` (`*rt-prec*`, `*rt-round-mode*`), no bias. Dialog **Set North...** returns rc `4`; HVACROOM calls `rt-pick-north` and reopens the dialog. HVACROOMEXPORT adds `Wall Height (m)` + 8 sector columns with `=SUM` totals when any row has walls.
 
 ## Debug Log Events (`HvacRoom/logs/hvacroom_YYYYMMDD.jsonl`)
 
@@ -74,12 +82,16 @@ Attached to each created `MTEXT` under `-3`:
 - `TAG_UNDONE` / `UNDO_EMPTY`: `undone_handle`, `rtype`, `num_before`, `num_after`
 - `APPEND_ITEM`: `src_handle`, `rt_handle`, `room_name`, `area_m2`, `chw_en`, `ton_factor`, `chw_gpm`, `pipe_en`, `pipe_size`, `action` (`"created"` / `"updated"` / `"refreshed"` / `"skipped"`; skipped non-sources log only `src_handle`, `source: "NONE"`, `action`)
 - `APPEND_COMPLETE`: `selected_count`, `created`, `updated`, `refreshed`, `skipped`, `chw_en`, `pipe_en`
+- `NORTH_SET`: `p1`, `p2` (WCS XY), `angle_deg`
+- `WALLS_CALC`: `ent_handle`, `edge_count`, `eligible_count`, `exterior_count`, `exterior_len_m`, `height_m`, `min_edge_m`, `north_deg`, `len_factor`, `areas` (`{"N": …, …, "NW": …}`); WARN with `reason` `not_polyline` / `no_north` / `no_eligible_edges` when skipped
+- `TAG_PLACED` also has `wall_en`; `DIALOG_CLOSE` has `wall_en`, `wall_height`, `wall_min_edge`; `EXPORT_COMPLETE` has `has_walls`
 - `EXPORT_COMPLETE` / `EXPORT_EMPTY` / `EXPORT_CANCELLED` / `EXPORT_ERROR`
 
 ## Invariants to Check When Debugging
 
 - On `TAG_PLACED`: `mtext_handle` is non-null; `area_m2` matches `ct-calc-area`; when `chw_en` is `true`, `chw_gpm` matches `round((area_m2 / ton_factor) * 2.4, prec)` and `ton_factor > 0`; `num_after == num_before + 1`.
 - On `TAG_UNDONE`: `num_after == num_before - 1` (when `num_before > 0`).
+- On `WALLS_CALC`: `exterior_count <= eligible_count <= edge_count`; Σ `areas` ≈ `exterior_len_m * height_m`.
 - On `EXPORT_COMPLETE`: `parsed_rows + skipped_rows == entity_count` and `total_area >= 0`.
 - On `APPEND_ITEM` with `action` `created`/`updated`: `rt_handle` non-null and `!= src_handle` (with `refreshed`: `rt_handle == src_handle`); CHW/pipe match the formulas above. On `APPEND_COMPLETE`: `created + updated + refreshed + skipped == selected_count`.
 - Every `RUN_START` has a matching `RUN_END` or `ERROR` with the same `run_id`.

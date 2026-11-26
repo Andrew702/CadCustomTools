@@ -5,7 +5,8 @@
 ;; Shared helpers used here live in common/ct_export.lsp (ct-csv-escape, ct-room-sort-key, ct-compare-room-rows).
 
 ;; Parse a single MTEXT entity's ROOMTAG_DATA XDATA into a row list:
-;;   (roomName rtype areaM2 chwEnabled chwGpm pipeEnabled pipeSize)
+;;   (roomName rtype areaM2 chwEnabled chwGpm pipeEnabled pipeSize walls)
+;; walls = (heightM aN aNE aE aSE aS aSW aW aNW) or nil (see rt-xdata-walls).
 ;; Backward-compatible with v1 (3-item) and v1.1 (6-item) tags; item 8 (1005
 ;; link on HVACAPPEND tags, v3+) is ignored here.
 (defun rt-parse-xdata (xd / name rtype area chwEn chwGpm pipeEn pipeSize)
@@ -31,15 +32,19 @@
               pipeSize ""
         )
       )
-      (list name rtype area chwEn chwGpm pipeEn pipeSize)
+      (list name rtype area chwEn chwGpm pipeEn pipeSize (rt-xdata-walls xd))
     )
     nil
   )
 )
 
 ;; Export tagged rooms to Excel-compatible CSV
+;; Spreadsheet column letter for 0-based index (A..Z, enough for this export)
+(defun rt-col-letter (idx) (chr (+ 65 idx)))
+
 (defun rt-do-export (/ ss scope entCount i e edata xd row rows skipped
-                       hasChw hasPipe totalArea totalGpm csvPath fp rowIdx line)
+                       hasChw hasPipe hasWalls totalArea totalGpm csvPath fp rowIdx line
+                       header total col)
   (princ "\nSelect room tags to export (or press Enter to export ALL): ")
   (setq ss    (ssget '((0 . "MTEXT") (-3 ("ROOMTAG_DATA"))))
         scope "selected"
@@ -79,6 +84,7 @@
               )
             )
             (if (nth 5 row) (setq hasPipe T hasChw T))
+            (if (nth 7 row) (setq hasWalls T))
             (setq rows (cons row rows))
           )
           (setq skipped (1+ skipped))
@@ -101,11 +107,18 @@
               (princ (strcat "\nError: Could not open CSV file for writing: " csvPath))
             )
             (progn
-              (cond
-                (hasPipe (write-line "Room Name,Room Type,Area (m2),CHW Flow (gpm),Pipe Size" fp))
-                (hasChw  (write-line "Room Name,Room Type,Area (m2),CHW Flow (gpm)" fp))
-                (T       (write-line "Room Name,Room Type,Area (m2)" fp))
+              (setq header "Room Name,Room Type,Area (m2)")
+              (if hasChw  (setq header (strcat header ",CHW Flow (gpm)")))
+              (if hasPipe (setq header (strcat header ",Pipe Size")))
+              (if hasWalls
+                (progn
+                  (setq header (strcat header ",Wall Height (m)"))
+                  (foreach nm *rt-sector-names*
+                    (setq header (strcat header "," nm " Wall (m2)"))
+                  )
+                )
               )
+              (write-line header fp)
               (setq rowIdx 1)
               (foreach r rows
                 (setq line
@@ -131,29 +144,49 @@
                             ))
                   )
                 )
+                ;; Wall height + 8 sector areas; empty cells for tags without walls
+                (if hasWalls
+                  (if (nth 7 r)
+                    (progn
+                      (setq line (strcat line "," (rtos (car (nth 7 r)) 2 2)))
+                      (foreach a (cdr (nth 7 r))
+                        (setq line (strcat line "," (rtos a 2 *rt-prec*)))
+                      )
+                    )
+                    (setq line (strcat line ",,,,,,,,,"))
+                  )
+                )
                 (write-line line fp)
                 (setq rowIdx (1+ rowIdx))
               )
-              (cond
-                (hasPipe
-                 (write-line
-                   (strcat "TOTAL,,=SUM(C2:C" (itoa rowIdx) "),=SUM(D2:D" (itoa rowIdx) "),")
-                   fp
-                 )
-                )
-                (hasChw
-                 (write-line
-                   (strcat "TOTAL,,=SUM(C2:C" (itoa rowIdx) "),=SUM(D2:D" (itoa rowIdx) ")")
-                   fp
-                 )
-                )
-                (T
-                 (write-line
-                   (strcat "TOTAL,,=SUM(C2:C" (itoa rowIdx) ")")
-                   fp
-                 )
+              ;; TOTAL row: sums for area, CHW and each wall sector column
+              (setq total (strcat "TOTAL,,=SUM(C2:C" (itoa rowIdx) ")")
+                    col   3
+              )
+              (if hasChw
+                (setq total (strcat total ",=SUM(D2:D" (itoa rowIdx) ")")
+                      col   4
                 )
               )
+              (if hasPipe
+                (setq total (strcat total ",")
+                      col   5
+                )
+              )
+              (if hasWalls
+                (progn
+                  (setq total (strcat total ",")  ; wall height column: no total
+                        col   (1+ col)
+                  )
+                  (repeat 8
+                    (setq total   (strcat total ",=SUM(" (rt-col-letter col) "2:"
+                                          (rt-col-letter col) (itoa rowIdx) ")")
+                          col     (1+ col)
+                    )
+                  )
+                )
+              )
+              (write-line total fp)
               (close fp)
               (rt-log-event "INFO" "EXPORT_COMPLETE"
                 (list
@@ -163,6 +196,7 @@
                   (cons "skipped_rows" skipped)
                   (cons "has_chw"      (rt-log-bool hasChw))
                   (cons "has_pipe"     (rt-log-bool hasPipe))
+                  (cons "has_walls"    (rt-log-bool hasWalls))
                   (cons "total_area"   totalArea)
                   (cons "total_gpm"    totalGpm)
                   (cons "csv_path"     csvPath)

@@ -75,6 +75,13 @@ For every JSONL file being audited:
      - Flag if `chw_en != true` (pipe sizing requires CHW enabled) or `pipe_size == ""`.
      - Verify `pipe_size` matches `EDRC-STD-H-PD-001` table at `max(foundIdx, pipe_min_idx)`.
   6. Counter consistency: `num_after == num_before + 1`.
+  7. `wall_en == true` must be preceded (same `run_id`) by a `WALLS_CALC` INFO event for that room.
+- **`WALLS_CALC`** (exterior wall areas for HAP; INFO = computed, WARN = skipped with `reason` `not_polyline` / `no_north` / `no_eligible_edges`; `no_eligible_edges` on every room usually means the Scale Factor preset doesn't match the drawing units):
+  - `exterior_count <= eligible_count <= edge_count`.
+  - Sum of the 8 `areas` values ≈ `exterior_len_m * height_m` (allow `8 * 10**-prec` for per-sector rounding).
+  - `exterior_count == 0` means all 8 `areas` are 0 (interior room, Enter with no picks).
+  - `len_factor ** 2` should equal the run's area `factor` (from `DIALOG_CLOSE`); `height_m > 0`, `min_edge_m > 0`, `0 <= north_deg < 360`.
+- **`NORTH_SET`**: `angle_deg` must equal the angle of `p2 - p1` (degrees, CCW from +X, normalised to 0..360).
 - **`TAG_UNDONE`**:
   - If `num_before > 0`, `num_after` must equal `num_before - 1`.
 - **`APPEND_ITEM`** (HVACAPPEND / dialog Append to Sprinkler Tags):

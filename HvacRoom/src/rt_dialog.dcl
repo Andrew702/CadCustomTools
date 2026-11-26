@@ -103,6 +103,38 @@ roomtag_dlg : dialog {
   }
 
   : boxed_column {
+    label = "Exterior Wall Areas (Carrier HAP)";
+    : row {
+      : toggle {
+        key = "wall_en";
+        label = "Enable Wall Areas";
+      }
+      : edit_box {
+        key = "wall_h";
+        label = "Wall Height (m):";
+        edit_width = 8;
+      }
+      : edit_box {
+        key = "wall_min";
+        label = "Min Edge (m):";
+        edit_width = 8;
+      }
+    }
+    : row {
+      : button {
+        key = "set_north";
+        label = "Set North...";
+        width = 14;
+        fixed_width = true;
+      }
+      : text {
+        key = "north_txt";
+        width = 40;
+      }
+    }
+  }
+
+  : boxed_column {
     label = "Output & Layers";
     : row {
       : popup_list {
