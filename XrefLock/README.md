@@ -4,13 +4,14 @@ Revit-style **Select Links** toggle for ZWCAD. Automatically prevents external r
 
 ## Structure
 
-- `XrefLock.lsp` — Entry point, module loader, auto-start reactor setup, and commands (`XREFLOCK`, `XRL`, `XREFLOCKON`, `XREFLOCKOFF`)
+- `XrefLock.lsp` — Entry point, module loader (loads `common/` first), auto-start reactor setup, and commands (`XREFLOCK`, `XRL`, `XREFLOCKON`, `XREFLOCKOFF`, `XLKDEBUG`)
+- `src/xlk_log.lsp` — Thin wrapper over the shared JSONL logger (`common/ct_log.lsp`)
 - `src/xlk_core.lsp` — Xref detection (`INSERT` block table flag bit 4), pickfirst selection filtering with re-entrancy guard, and `PREVIEWFILTER` bit 2 synchronization
 - `src/xlk_reactor.lsp` — Reload-safe Visual LISP reactor (`vlr-miscellaneous-reactor` on `:vlr-pickfirstModified`)
 
 ## Setup in ZWCAD
 
-1. Add the repository folder (or `CadCustomTools/XrefLock`) to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**).
+1. Add the `CadCustomTools` root folder to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**). Keep the whole repository together: every tool loads shared code from `CadCustomTools/common/`, so a tool folder copied on its own will not load.
 2. Run `APPLOAD` and load `XrefLock.lsp` (recommended: add it to your **Startup Suite** so Xref protection starts automatically in every drawing).
    - If you load `XrefLock.lsp` without adding the folder to Support File Search Path, it will prompt once to locate `XrefLock.lsp` so it can load `src/*`.
 
@@ -21,6 +22,7 @@ Revit-style **Select Links** toggle for ZWCAD. Automatically prevents external r
 | `XREFLOCK` / `XRL` | Toggles Xref selection lock between **LOCKED** (unselectable) and **UNLOCKED** (selectable). |
 | `XREFLOCKON` | Explicitly enables Xref lock (useful for toolbars, ribbons, or scripts). |
 | `XREFLOCKOFF` | Explicitly disables Xref lock so Xrefs can be selected normally. |
+| `XLKDEBUG` | Debug logger control `[On/Off/Path/Clear/Status]`. |
 
 ## Behavior & Notes
 
@@ -33,6 +35,14 @@ Revit-style **Select Links** toggle for ZWCAD. Automatically prevents external r
   - Set `SELECTIONCYCLING` to `0` (`Ctrl+W`) to avoid overlap popups when drawing over Xref lines.
   - Set `XDWGFADECTL` (e.g., `60`–`75`) to visually fade Xrefs into the background.
 - **Reload-safe:** Re-running `APPLOAD` on `XrefLock.lsp` cleanly replaces the existing tagged reactor without duplicating callbacks.
+
+## Debug Logging
+
+Every command run and every Xref the reactor strips is written to `XrefLock/logs/xreflock_YYYYMMDD.jsonl` (gitignored; falls back to `TEMPPREFIX` if the folder is read-only). Logging is on by default; use `XLKDEBUG` to turn it off, show the path, or clear old files.
+
+- `RUN_START` / `RUN_END`: `mode` (`TOGGLE`/`ON`/`OFF`), `active_before` / `active_after`, `PREVIEWFILTER` before and after, and the saved `PREVIEWFILTER` state.
+- `PICKFIRST_FILTERED` (reactor stream, `cmd` = `REACTOR`): written only when Xrefs were removed from a selection.
+- `REACTOR_ERROR`: an error inside the pickfirst reactor, which used to be swallowed silently.
 
 ## Known CAD / AutoLISP Limitations
 

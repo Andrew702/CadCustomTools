@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; XrefLock.lsp - Entry Point & Module Loader (ZWCAD)
-;;; Commands: XREFLOCK, XRL, XREFLOCKON, XREFLOCKOFF
+;;; Commands: XREFLOCK, XRL, XREFLOCKON, XREFLOCKOFF, XLKDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -43,6 +43,38 @@
   )
 )
 
+(defun xlk-resolve-common-dir (/ p parent)
+  ;; Sibling of the tool folder: strip the trailing slash, take the parent
+  ;; directory and append common/ (no ".." so findfile never has to normalise it)
+  (if *xlk-root-dir*
+    (setq parent (vl-filename-directory
+                   (substr *xlk-root-dir* 1 (1- (strlen *xlk-root-dir*))))))
+  (cond
+    ((and parent (findfile (strcat parent "/common/ct_boot.lsp")))
+     (strcat parent "/common/")
+    )
+    ((setq p (findfile "common/ct_boot.lsp"))
+     (xlk-ensure-trailing-slash (vl-filename-directory p))
+    )
+    (T nil)
+  )
+)
+
+;; Load the shared runtime (common/ct_*.lsp). Returns T on success.
+(defun xlk-load-common (/ dir)
+  (setq dir (xlk-resolve-common-dir))
+  (cond
+    ((null dir)
+     (princ "\nError: Could not locate CadCustomTools common/ folder (add the CadCustomTools root to the Support Path).")
+     nil
+    )
+    (T
+     (load (strcat dir "ct_boot.lsp"))
+     (ct-load-common dir)
+    )
+  )
+)
+
 (defun xlk-load-modules (/ modules ok modPath)
   (setq *xlk-root-dir* (xlk-resolve-root-dir))
   (if (null *xlk-root-dir*)
@@ -51,17 +83,27 @@
       nil
     )
     (progn
-      (setq modules '("src/xlk_core.lsp"
+      (setq ok (xlk-load-common))
+      (setq modules '("src/xlk_log.lsp"
+                      "src/xlk_core.lsp"
                       "src/xlk_reactor.lsp")
-            ok      T
       )
-      (foreach m modules
+      (foreach m (if ok modules nil)
         (setq modPath (strcat *xlk-root-dir* m))
         (if (findfile modPath)
           (load modPath)
           (progn
             (princ (strcat "\nError: Missing module: " modPath))
             (setq ok nil)
+          )
+        )
+      )
+      (if xlk-log-event
+        (xlk-log-event (if ok "INFO" "ERROR") "MODULE_LOAD"
+          (list
+            (cons "root_dir"   *xlk-root-dir*)
+            (cons "common_dir" (if *ct-root-dir* *ct-root-dir* ""))
+            (cons "ok"         (xlk-log-bool ok))
           )
         )
       )
@@ -105,9 +147,16 @@
   )
 )
 
-(defun xlk-run-set (mode / *error*)
+(defun xlk-run-set (mode / *error* activeBefore logged)
   (defun *error* (msg)
     (setq *xlk-filtering* nil)
+    ;; Only close a run this call opened, never the previous run_id
+    (if (and logged xlk-log-error)
+      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+        (xlk-log-error msg)
+        (xlk-log-end "cancelled" nil)
+      )
+    )
     (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
       (princ (strcat "\nError: " msg))
     )
@@ -117,19 +166,33 @@
   (if (not (xlk-ensure-ready))
     (princ "\nXrefLock could not start because required modules failed to load.")
     (progn
+      (setq activeBefore *xlk-active*)
+      (xlk-log-begin
+        (cond ((= mode 'ON) "XREFLOCKON") ((= mode 'OFF) "XREFLOCKOFF") (T "XREFLOCK"))
+        (list (cons "mode" (vl-symbol-name mode)))
+      )
+      (setq logged T)
       (cond
         ((= mode 'TOGGLE) (xlk-set-active (not *xlk-active*)))
         ((= mode 'ON)     (xlk-set-active T))
         ((= mode 'OFF)    (xlk-set-active nil))
       )
       (xlk-print-status)
+      (xlk-log-end "done"
+        (list
+          (cons "active_before"        (xlk-log-bool activeBefore))
+          (cons "active_after"         (xlk-log-bool *xlk-active*))
+          (cons "previewfilter_after"  (xlk-log-previewfilter))
+          (cons "saved_pf_state"       (if *xlk-saved-pf-state* (vl-symbol-name *xlk-saved-pf-state*) nil))
+        )
+      )
     )
   )
   (princ)
 )
 
 ;; --------------------------------------------------------------------------
-;; COMMANDS: XREFLOCK, XRL, XREFLOCKON, XREFLOCKOFF
+;; COMMANDS: XREFLOCK, XRL, XREFLOCKON, XREFLOCKOFF, XLKDEBUG
 ;; --------------------------------------------------------------------------
 
 (defun c:XREFLOCK () (xlk-run-set 'TOGGLE))
@@ -137,12 +200,21 @@
 (defun c:XREFLOCKON () (xlk-run-set 'ON))
 (defun c:XREFLOCKOFF () (xlk-run-set 'OFF))
 
+;; Toggle / inspect the XrefLock debug logger (XrefLock/logs/xreflock_YYYYMMDD.jsonl)
+(defun c:XLKDEBUG ()
+  (if (xlk-ensure-ready)
+    (xlk-log-debug-cmd)
+    (princ "\nXrefLock modules are not loaded.")
+  )
+  (princ)
+)
+
 (if *xlk-loaded*
   (princ
     (strcat
       "\nXrefLock loaded (Xref selection: "
       (if *xlk-active* "LOCKED" "UNLOCKED")
-      "). Commands: XREFLOCK (XRL), XREFLOCKON, XREFLOCKOFF."
+      "). Commands: XREFLOCK (XRL), XREFLOCKON, XREFLOCKOFF, XLKDEBUG."
     )
   )
 )

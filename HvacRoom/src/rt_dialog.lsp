@@ -2,48 +2,7 @@
 ;;; src/rt_dialog.lsp - Modal Dialog Initialization, Callbacks & Validation
 ;;; ==========================================================================
 
-;; Helper: find 0-based index of item in string list (case-insensitive), default 0
-(defun rt-dlg-list-index (target lst / idx found targetUp)
-  (setq idx      0
-        found    nil
-        targetUp (strcase target)
-  )
-  (while (and lst (not found))
-    (if (= (strcase (car lst)) targetUp)
-      (setq found idx)
-      (setq idx (1+ idx)
-            lst (cdr lst)
-      )
-    )
-  )
-  (if found found 0)
-)
-
-;; Helper: populate a DCL popup_list tile with a list of strings
-(defun rt-dlg-fill-list (key items)
-  (start_list key)
-  (mapcar 'add_list items)
-  (end_list)
-)
-
-;; Helper: read currently selected rounding mode from radio buttons
-(defun rt-dlg-get-round-mode ()
-  (cond
-    ((= (get_tile "rnd_up")   "1") "up")
-    ((= (get_tile "rnd_down") "1") "down")
-    (T "nearest")
-  )
-)
-
-;; Helper: read currently selected unit preset from radio buttons
-(defun rt-dlg-get-preset ()
-  (cond
-    ((= (get_tile "p_mm") "1") "mm")
-    ((= (get_tile "p_cm") "1") "cm")
-    ((= (get_tile "p_m")  "1") "m")
-    (T "custom")
-  )
-)
+;; Shared helpers used here live in common/ct_dialog.lsp (ct-dlg-list-index, ct-dlg-fill-list, ct-dlg-get-round-mode, ct-dlg-get-preset, ct-dlg-on-keepbndry-toggle).
 
 ;; Helper: read currently selected pipe unit ("mm" or "inch")
 (defun rt-dlg-get-pipe-unit ()
@@ -100,14 +59,9 @@
 ;; Callback: Pipe unit radio changed (refresh Min Dia labels while keeping index)
 (defun rt-dlg-on-pipe-unit (/ curIdx)
   (setq curIdx (atoi (get_tile "min_pipe")))
-  (rt-dlg-fill-list "min_pipe" (rt-pipe-size-labels (rt-dlg-get-pipe-unit)))
+  (ct-dlg-fill-list "min_pipe" (rt-pipe-size-labels (rt-dlg-get-pipe-unit)))
   (set_tile "min_pipe" (itoa curIdx))
   (rt-dlg-update-preview)
-)
-
-;; Callback: Keep Area Polyline toggle changed
-(defun rt-dlg-on-keepbndry-toggle ()
-  (mode_tile "bndry_layer" (if (= (get_tile "keepbndry") "1") 0 1))
 )
 
 ;; Callback: update live label preview inside dialog
@@ -119,22 +73,22 @@
         prStr   (vl-string-trim " \t" (get_tile "prec"))
         ml      (get_tile "multiline")
         biasStr (vl-string-trim " \t" (get_tile "bias"))
-        rmode   (rt-dlg-get-round-mode)
+        rmode   (ct-dlg-get-round-mode)
         chwEn   (= (get_tile "chw_en") "1")
         tfStr   (vl-string-trim " \t" (get_tile "tonfactor"))
         pipeEn  (= (get_tile "pipe_en") "1")
   )
-  (setq pr   (if (rt-valid-uint-p prStr) (min 6 (atoi prStr)) *rt-prec*)
-        bias (if (rt-valid-number-p biasStr) (atof biasStr) 0.0)
+  (setq pr   (if (ct-valid-uint-p prStr) (min 6 (atoi prStr)) *rt-prec*)
+        bias (if (ct-valid-number-p biasStr) (atof biasStr) 0.0)
   )
   (if (= rt "") (setq rt "Room"))
   (if (= sn "") (setq sn "1"))
   (setq sep (if (= ml "1") " | " " "))
 
   ;; Sample scaled area = 24.53 m2 before bias and rounding
-  (setq sampleArea (rt-calc-area 24.53 1.0 bias pr rmode))
+  (setq sampleArea (ct-calc-area 24.53 1.0 bias pr rmode))
 
-  (if (and chwEn (rt-valid-number-p tfStr) (> (atof tfStr) 0.0))
+  (if (and chwEn (ct-valid-number-p tfStr) (> (atof tfStr) 0.0))
     (progn
       (setq tf     (atof tfStr)
             chwGpm (rt-calc-chw sampleArea tf pr)
@@ -176,32 +130,32 @@
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "rtype") (cons "value" rt)))
      nil
     )
-    ((not (rt-valid-uint-p snStr))
+    ((not (ct-valid-uint-p snStr))
      (set_tile "error" "Start Number must be a non-negative integer.")
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "startnum") (cons "value" snStr)))
      nil
     )
-    ((or (not (rt-valid-number-p htStr)) (<= (atof htStr) 0.0))
+    ((or (not (ct-valid-number-p htStr)) (<= (atof htStr) 0.0))
      (set_tile "error" "Font Size must be a number greater than 0.")
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "height") (cons "value" htStr)))
      nil
     )
-    ((or (not (rt-valid-number-p fStr)) (<= (atof fStr) 0.0))
+    ((or (not (ct-valid-number-p fStr)) (<= (atof fStr) 0.0))
      (set_tile "error" "Scale Factor must be a number greater than 0 (e.g. 1e-6 or 1e-2).")
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "factor") (cons "value" fStr)))
      nil
     )
-    ((not (rt-valid-number-p bStr))
+    ((not (ct-valid-number-p bStr))
      (set_tile "error" "Area Bias must be a valid number (positive, 0, or negative).")
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "bias") (cons "value" bStr)))
      nil
     )
-    ((or (not (rt-valid-uint-p prStr)) (> (atoi prStr) 6))
+    ((or (not (ct-valid-uint-p prStr)) (> (atoi prStr) 6))
      (set_tile "error" "Decimals must be an integer between 0 and 6.")
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "prec") (cons "value" prStr)))
      nil
     )
-    ((and chwEn (or (not (rt-valid-number-p tfStr)) (<= (atof tfStr) 0.0)))
+    ((and chwEn (or (not (ct-valid-number-p tfStr)) (<= (atof tfStr) 0.0)))
      (set_tile "error" "Area Ton Factor must be a number greater than 0.")
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "tonfactor") (cons "value" tfStr)))
      nil
@@ -212,7 +166,7 @@
            fac  (atof fStr)
            bias (atof bStr)
            pr   (atoi prStr)
-           tf   (if (and (rt-valid-number-p tfStr) (> (atof tfStr) 0.0))
+           tf   (if (and (ct-valid-number-p tfStr) (> (atof tfStr) 0.0))
                   (atof tfStr)
                   *rt-ton-factor*)
            mIdx (atoi (get_tile "mtext_layer"))
@@ -222,11 +176,11 @@
            *rt-num*          sn
            *rt-extra*        (get_tile "extra")
            *rt-height*       ht
-           *rt-preset*       (rt-dlg-get-preset)
+           *rt-preset*       (ct-dlg-get-preset)
            *rt-factor*       fac
            *rt-factor-str*   fStr
            *rt-bias*         bias
-           *rt-round-mode*   (rt-dlg-get-round-mode)
+           *rt-round-mode*   (ct-dlg-get-round-mode)
            *rt-prec*         pr
            *rt-chw-en*       (if chwEn "1" "0")
            *rt-ton-factor*   tf
@@ -268,12 +222,12 @@
         )
         (progn
           ;; Build local layer list (excluding Xref layers)
-          (setq *rt-dlg-layers* (rt-get-local-layers))
-          (rt-dlg-fill-list "mtext_layer" *rt-dlg-layers*)
-          (rt-dlg-fill-list "bndry_layer" *rt-dlg-layers*)
+          (setq *rt-dlg-layers* (ct-get-local-layers))
+          (ct-dlg-fill-list "mtext_layer" *rt-dlg-layers*)
+          (ct-dlg-fill-list "bndry_layer" *rt-dlg-layers*)
 
           ;; Populate Min Pipe Diameter dropdown
-          (rt-dlg-fill-list "min_pipe" (rt-pipe-size-labels *rt-pipe-unit*))
+          (ct-dlg-fill-list "min_pipe" (rt-pipe-size-labels *rt-pipe-unit*))
 
           ;; Populate tiles from session state
           (set_tile "rtype"       *rt-rtype*)
@@ -290,8 +244,8 @@
           (set_tile "multiline"   *rt-multiline*)
           (set_tile "keepbndry"   *rt-keepbndry*)
           (set_tile "fastbndry"   *rt-fast-bndry*)
-          (set_tile "mtext_layer" (itoa (rt-dlg-list-index *rt-mtext-layer* *rt-dlg-layers*)))
-          (set_tile "bndry_layer" (itoa (rt-dlg-list-index *rt-bndry-layer* *rt-dlg-layers*)))
+          (set_tile "mtext_layer" (itoa (ct-dlg-list-index *rt-mtext-layer* *rt-dlg-layers*)))
+          (set_tile "bndry_layer" (itoa (ct-dlg-list-index *rt-bndry-layer* *rt-dlg-layers*)))
 
           (if (= *rt-pipe-unit* "inch")
             (set_tile "pipe_u_in" "1")
@@ -338,7 +292,7 @@
           (action_tile "pipe_u_in" "(rt-dlg-on-pipe-unit)")
           (action_tile "min_pipe"  "(rt-dlg-update-preview)")
           (action_tile "multiline" "(rt-dlg-update-preview)")
-          (action_tile "keepbndry" "(rt-dlg-on-keepbndry-toggle)")
+          (action_tile "keepbndry" "(ct-dlg-on-keepbndry-toggle)")
 
           (action_tile "pick"   "(if (rt-dlg-validate-and-save) (done_dialog 1))")
           (action_tile "export" "(done_dialog 2)")

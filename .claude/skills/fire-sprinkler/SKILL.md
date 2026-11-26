@@ -13,14 +13,15 @@ All symbols use the isolated `ff-` / `*ff-*` namespace so `FireSprinkler` coexis
 
 | File | Responsibility |
 | --- | --- |
-| `FireSprinkler/FireSprinkler.lsp` | Entry point, root-directory resolver (`ff-resolve-root-dir`), module loader (`ff-load-modules`), tag placement helper (`ff-place-room-tag`), and commands `FFSPRINKLER`, `FFAPPEND`, `FFEXPORT`, `FFDEBUG`. |
-| `FireSprinkler/src/ff_log.lsp` | Self-contained, `DIMZIN`-safe JSONL debug logger writing to `FireSprinkler/logs/firesprinkler_YYYYMMDD.jsonl` (fallback `TEMPPREFIX`). |
-| `FireSprinkler/src/ff_state.lsp` | Persistent session defaults (`*ff-*`) and case-insensitive per-room-type counters (`ff-get-count`, `ff-set-count`). |
-| `FireSprinkler/src/ff_math.lsp` | Strict validators (`ff-valid-number-p`, `ff-valid-uint-p`), rounding (`ff-round-val`), area pipeline (`ff-calc-area`), NFPA 13 ceiling sprinkler count (`ff-calc-sprinklers`), label formatter (`ff-format-label`), text-fallback area parser (`ff-extract-area-from-text`), and in-place text updater (`ff-append-or-replace-sprinklers`). |
-| `FireSprinkler/src/ff_cad.lsp` | Local layer listing, boundary detection (`ff-get-area-at`, `ff-get-area-from-ent`), green preview (`ff-show-preview`, `ff-clear-preview`), `MTEXT` + `FFSPRINKLER_DATA` creation (`ff-create-room-mtext`), cross-tool tag reader (`ff-read-tag-area-info`), non-destructive XDATA attachment (`ff-attach-xdata`), and batch append (`ff-append-sprinklers-to-selection`). |
+| `FireSprinkler/FireSprinkler.lsp` | Entry point, root-directory resolver (`ff-resolve-root-dir`), module loader (`ff-load-modules`, which loads `common/` first via `ff-load-common`), tag placement helper (`ff-place-room-tag`), and commands `FFSPRINKLER`, `FFAPPEND`, `FFEXPORT`, `FFDEBUG`. |
+| `common/ct_*.lsp` (shared) | Loaded before `src/`. Used here: validators/rounding/area (`ct-valid-number-p`, `ct-valid-uint-p`, `ct-round-val`, `ct-calc-area`), layers/boundary/preview (`ct-get-local-layers`, `ct-resolve-layer`, `ct-get-area-at`, `ct-get-area-from-ent`, `ct-show-preview`, `ct-clear-preview`), dialog helpers (`ct-dlg-*`), CSV/sort (`ct-csv-escape`, `ct-compare-room-rows`). See the `common-runtime` skill. |
+| `FireSprinkler/src/ff_log.lsp` | Thin wrapper over the shared logger `common/ct_log.lsp`: registers `"FireSprinkler"` (`ct-log-register`) and maps `ff-log-begin/event/end/error/bool/handle/debug-cmd` to the `ct-log-*` functions. Writes `FireSprinkler/logs/firesprinkler_YYYYMMDD.jsonl` (fallback `TEMPPREFIX`). |
+| `FireSprinkler/src/ff_state.lsp` | Persistent session defaults (`*ff-*`) and per-room-type counters `ff-get-count` / `ff-set-count` (wrappers binding `*ff-counts*` to `ct-get-count` / `ct-set-count`). |
+| `FireSprinkler/src/ff_math.lsp` | NFPA 13 ceiling sprinkler count (`ff-calc-sprinklers`), label formatter (`ff-format-label`), text-fallback area parser (`ff-extract-area-from-text`), and in-place text updater (`ff-append-or-replace-sprinklers`). |
+| `FireSprinkler/src/ff_cad.lsp` | `MTEXT` + `FFSPRINKLER_DATA` creation (`ff-create-room-mtext`), cross-tool tag reader (`ff-read-tag-area-info`), non-destructive XDATA attachment (`ff-attach-xdata`), and batch append (`ff-append-sprinklers-to-selection`). |
 | `FireSprinkler/src/ff_dialog.dcl` | Static modal dialog layout (`ffsprinkler_dlg`). |
 | `FireSprinkler/src/ff_dialog.lsp` | Dialog initialization, hazard preset sync, live preview, validation (`ff-dlg-validate-and-save`), and `ff-show-dialog` (returns `1`=Pick, `2`=Export, `3`=Append, `0`=Cancel). |
-| `FireSprinkler/src/ff_export.lsp` | RFC-4180 CSV escaping, `FFSPRINKLER_DATA` XDATA parsing (`ff-parse-xdata`), natural room-name sorting, and Excel CSV export with `=SUM(...)` totals (`ff-do-export`). |
+| `FireSprinkler/src/ff_export.lsp` | `FFSPRINKLER_DATA` XDATA parsing (`ff-parse-xdata`) and Excel CSV export with `=SUM(...)` totals (`ff-do-export`). |
 
 ## Commands
 
@@ -38,7 +39,7 @@ All symbols use the isolated `ff-` / `*ff-*` namespace so `FireSprinkler` coexis
 | Extra Hazard | `"Extra"` | `9.3 m²` (100 ft²) |
 | Custom | `"Custom"` | Any user-specified float `> 0` |
 
-1. **Final Area (m²)** (`ff-calc-area`): `round(rawArea * factor + bias, prec, roundMode)`.
+1. **Final Area (m²)** (`ct-calc-area`, shared with HvacRoom): `round(rawArea * factor + bias, prec, roundMode)`.
 2. **Sprinkler Count** (`ff-calc-sprinklers`):
    - If `areaM2 <= 0` or `covArea <= 0` → returns `0`.
    - Otherwise → `max(1, ceil((areaM2 / covArea) - 1e-9))` (always integer ≥ 1, rounded UP).
@@ -73,7 +74,7 @@ In `FFAPPEND`, `ff-read-tag-area-info` resolves area in priority order:
 
 ## Invariants to Check When Debugging
 
-- On `TAG_PLACED`: `mtext_handle` is non-null; `area_m2` matches `ff-calc-area`; `sprinklers == max(1, ceil(area_m2 / cov_area - 1e-9))` for `area_m2 > 0`; `num_after == num_before + 1`.
+- On `TAG_PLACED`: `mtext_handle` is non-null; `area_m2` matches `ct-calc-area`; `sprinklers == max(1, ceil(area_m2 / cov_area - 1e-9))` for `area_m2 > 0`; `num_after == num_before + 1`.
 - On `APPEND_ITEM` with `updated == true`: `sprinklers` matches `ff-calc-sprinklers(area_m2, cov_area)`.
 - On `APPEND_COMPLETE`: `updated + skipped == selected_count`.
 - On `EXPORT_COMPLETE`: `parsed_rows + skipped_rows == entity_count` and `total_sprinklers >= parsed_rows` (if all areas > 0).

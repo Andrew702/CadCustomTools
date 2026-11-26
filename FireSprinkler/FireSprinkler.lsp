@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; FireSprinkler/FireSprinkler.lsp - Entry Point & Loader (ZWCAD, NFPA 13)
-;;; Commands: FFSPRINKLER, FFEXPORT
+;;; Commands: FFSPRINKLER, FFAPPEND, FFEXPORT, FFDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -43,6 +43,38 @@
   )
 )
 
+(defun ff-resolve-common-dir (/ p parent)
+  ;; Sibling of the tool folder: strip the trailing slash, take the parent
+  ;; directory and append common/ (no ".." so findfile never has to normalise it)
+  (if *ff-root-dir*
+    (setq parent (vl-filename-directory
+                   (substr *ff-root-dir* 1 (1- (strlen *ff-root-dir*))))))
+  (cond
+    ((and parent (findfile (strcat parent "/common/ct_boot.lsp")))
+     (strcat parent "/common/")
+    )
+    ((setq p (findfile "common/ct_boot.lsp"))
+     (ff-ensure-trailing-slash (vl-filename-directory p))
+    )
+    (T nil)
+  )
+)
+
+;; Load the shared runtime (common/ct_*.lsp). Returns T on success.
+(defun ff-load-common (/ dir)
+  (setq dir (ff-resolve-common-dir))
+  (cond
+    ((null dir)
+     (princ "\nError: Could not locate CadCustomTools common/ folder (add the CadCustomTools root to the Support Path).")
+     nil
+    )
+    (T
+     (load (strcat dir "ct_boot.lsp"))
+     (ct-load-common dir)
+    )
+  )
+)
+
 (defun ff-load-modules (/ modules ok modPath)
   (setq *ff-root-dir* (ff-resolve-root-dir))
   (if (null *ff-root-dir*)
@@ -51,15 +83,15 @@
       nil
     )
     (progn
+      (setq ok (ff-load-common))
       (setq modules '("src/ff_log.lsp"
                       "src/ff_state.lsp"
                       "src/ff_math.lsp"
                       "src/ff_cad.lsp"
                       "src/ff_dialog.lsp"
                       "src/ff_export.lsp")
-            ok      T
       )
-      (foreach m modules
+      (foreach m (if ok modules nil)
         (setq modPath (strcat *ff-root-dir* m))
         (if (findfile modPath)
           (load modPath)
@@ -73,6 +105,7 @@
         (ff-log-event (if ok "INFO" "ERROR") "MODULE_LOAD"
           (list
             (cons "root_dir" *ff-root-dir*)
+            (cons "common_dir" (if *ct-root-dir* *ct-root-dir* ""))
             (cons "ok"       (ff-log-bool ok))
           )
         )
@@ -87,7 +120,7 @@
 ;; Helper: compute area/sprinklers, place MTEXT, print status, bump counter
 (defun ff-place-room-tag (placePt rawArea / areaM2 sprCount roomName sep labelStr mtextEnt numBefore)
   (setq numBefore *ff-num*
-        areaM2    (ff-calc-area rawArea *ff-factor* *ff-bias* *ff-prec* *ff-round-mode*)
+        areaM2    (ct-calc-area rawArea *ff-factor* *ff-bias* *ff-prec* *ff-round-mode*)
         sprCount  (ff-calc-sprinklers areaM2 *ff-cov-area*)
         roomName  (strcat *ff-rtype* "#" (itoa *ff-num*))
         sep       (if (= *ff-multiline* "1") "\\P" " ")
@@ -135,7 +168,7 @@
                         ent selRes previewEnt previewOwned lastMtext
                         placedCnt undoneCnt undoHandle numBefore outcome)
   (defun *error* (msg)
-    (if previewEnt (ff-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned))
+    (if previewEnt (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if ff-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
@@ -260,7 +293,7 @@
                     (if previewEnt
                       (progn
                         ;; Delete if we created it; only unhighlight if pre-existing
-                        (ff-clear-preview previewEnt nil nil previewOwned)
+                        (ct-clear-preview previewEnt nil nil previewOwned)
                         (setq previewEnt   nil
                               previewOwned nil
                         )
@@ -290,7 +323,7 @@
                ((= inp "Dialog")
                 (if previewEnt
                   (progn
-                    (ff-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+                    (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
@@ -307,7 +340,7 @@
                   (progn
                     (if previewEnt
                       (progn
-                        (ff-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+                        (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
                         (setq previewEnt   nil
                               previewOwned nil
                         )
@@ -323,14 +356,14 @@
                ((and (= pickMode "select") (listp inp) (eq (type (car inp)) 'ENAME))
                 (if previewEnt
                   (progn
-                    (ff-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+                    (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
                   )
                 )
                 (setq ent    (car inp)
-                      selRes (ff-get-area-from-ent ent)
+                      selRes (ct-get-area-from-ent ent)
                 )
                 (ff-log-event (if selRes "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
@@ -357,13 +390,13 @@
                ((listp inp)
                 (if previewEnt
                   (progn
-                    (ff-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+                    (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
                   )
                 )
-                (setq res (ff-get-area-at inp (= *ff-fast-bndry* "1")))
+                (setq res (ct-get-area-at inp (= *ff-fast-bndry* "1")))
                 (ff-log-event (if res "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
                     (cons "mode"       "point")
@@ -378,7 +411,7 @@
                     (setq previewEnt   (cadr res)
                           previewOwned T
                     )
-                    (ff-show-preview previewEnt)
+                    (ct-show-preview previewEnt)
                     (setq lastMtext (ff-place-room-tag inp (car res))
                           placedCnt (1+ placedCnt)
                     )
@@ -393,7 +426,7 @@
       )
 
       (if previewEnt
-        (ff-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+        (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
       )
       (setvar "CMDECHO" oldEcho)
       (ff-log-end outcome

@@ -2,48 +2,7 @@
 ;;; FireSprinkler/src/ff_dialog.lsp - Dialog Initialization, Callbacks & Check
 ;;; ==========================================================================
 
-;; Helper: find 0-based index of item in string list (case-insensitive), default 0
-(defun ff-dlg-list-index (target lst / idx found targetUp)
-  (setq idx      0
-        found    nil
-        targetUp (strcase target)
-  )
-  (while (and lst (not found))
-    (if (= (strcase (car lst)) targetUp)
-      (setq found idx)
-      (setq idx (1+ idx)
-            lst (cdr lst)
-      )
-    )
-  )
-  (if found found 0)
-)
-
-;; Helper: populate a DCL popup_list tile with a list of strings
-(defun ff-dlg-fill-list (key items)
-  (start_list key)
-  (mapcar 'add_list items)
-  (end_list)
-)
-
-;; Helper: read currently selected rounding mode
-(defun ff-dlg-get-round-mode ()
-  (cond
-    ((= (get_tile "rnd_up")   "1") "up")
-    ((= (get_tile "rnd_down") "1") "down")
-    (T "nearest")
-  )
-)
-
-;; Helper: read currently selected unit preset
-(defun ff-dlg-get-preset ()
-  (cond
-    ((= (get_tile "p_mm") "1") "mm")
-    ((= (get_tile "p_cm") "1") "cm")
-    ((= (get_tile "p_m")  "1") "m")
-    (T "custom")
-  )
-)
+;; Shared helpers used here live in common/ct_dialog.lsp (ct-dlg-list-index, ct-dlg-fill-list, ct-dlg-get-round-mode, ct-dlg-get-preset, ct-dlg-on-keepbndry-toggle).
 
 ;; Helper: read currently selected NFPA 13 hazard class
 (defun ff-dlg-get-hazard ()
@@ -92,7 +51,7 @@
 ;; Callback: coverage area edit_box modified manually
 (defun ff-dlg-on-cov (/ cStr cVal)
   (setq cStr (vl-string-trim " \t" (get_tile "cov_area")))
-  (if (ff-valid-number-p cStr)
+  (if (ct-valid-number-p cStr)
     (progn
       (setq cVal (atof cStr))
       (cond
@@ -107,11 +66,6 @@
   (ff-dlg-update-preview)
 )
 
-;; Callback: Keep Area Polyline toggle changed
-(defun ff-dlg-on-keepbndry-toggle ()
-  (mode_tile "bndry_layer" (if (= (get_tile "keepbndry") "1") 0 1))
-)
-
 ;; Callback: update live label preview inside dialog
 (defun ff-dlg-update-preview (/ rt sn ex prStr pr ml sep biasStr bias rmode
                                 covStr cov sampleArea sprCount)
@@ -121,12 +75,12 @@
         prStr   (vl-string-trim " \t" (get_tile "prec"))
         ml      (get_tile "multiline")
         biasStr (vl-string-trim " \t" (get_tile "bias"))
-        rmode   (ff-dlg-get-round-mode)
+        rmode   (ct-dlg-get-round-mode)
         covStr  (vl-string-trim " \t" (get_tile "cov_area"))
   )
-  (setq pr   (if (ff-valid-uint-p prStr) (min 6 (atoi prStr)) *ff-prec*)
-        bias (if (ff-valid-number-p biasStr) (atof biasStr) 0.0)
-        cov  (if (and (ff-valid-number-p covStr) (> (atof covStr) 0.0))
+  (setq pr   (if (ct-valid-uint-p prStr) (min 6 (atoi prStr)) *ff-prec*)
+        bias (if (ct-valid-number-p biasStr) (atof biasStr) 0.0)
+        cov  (if (and (ct-valid-number-p covStr) (> (atof covStr) 0.0))
                (atof covStr)
                *ff-cov-area*)
   )
@@ -135,7 +89,7 @@
   (setq sep (if (= ml "1") " | " " "))
 
   ;; Sample scaled area = 24.53 m2 before bias and rounding
-  (setq sampleArea (ff-calc-area 24.53 1.0 bias pr rmode)
+  (setq sampleArea (ct-calc-area 24.53 1.0 bias pr rmode)
         sprCount   (ff-calc-sprinklers sampleArea cov)
   )
 
@@ -162,32 +116,32 @@
      (ff-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "rtype") (cons "value" rt)))
      nil
     )
-    ((not (ff-valid-uint-p snStr))
+    ((not (ct-valid-uint-p snStr))
      (set_tile "error" "Start Number must be a non-negative integer.")
      (ff-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "startnum") (cons "value" snStr)))
      nil
     )
-    ((or (not (ff-valid-number-p htStr)) (<= (atof htStr) 0.0))
+    ((or (not (ct-valid-number-p htStr)) (<= (atof htStr) 0.0))
      (set_tile "error" "Font Size must be a number greater than 0.")
      (ff-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "height") (cons "value" htStr)))
      nil
     )
-    ((or (not (ff-valid-number-p fStr)) (<= (atof fStr) 0.0))
+    ((or (not (ct-valid-number-p fStr)) (<= (atof fStr) 0.0))
      (set_tile "error" "Scale Factor must be a number greater than 0 (e.g. 1e-6 or 1e-2).")
      (ff-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "factor") (cons "value" fStr)))
      nil
     )
-    ((not (ff-valid-number-p bStr))
+    ((not (ct-valid-number-p bStr))
      (set_tile "error" "Area Bias must be a valid number (positive, 0, or negative).")
      (ff-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "bias") (cons "value" bStr)))
      nil
     )
-    ((or (not (ff-valid-uint-p prStr)) (> (atoi prStr) 6))
+    ((or (not (ct-valid-uint-p prStr)) (> (atoi prStr) 6))
      (set_tile "error" "Decimals must be an integer between 0 and 6.")
      (ff-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "prec") (cons "value" prStr)))
      nil
     )
-    ((or (not (ff-valid-number-p covStr)) (<= (atof covStr) 0.0))
+    ((or (not (ct-valid-number-p covStr)) (<= (atof covStr) 0.0))
      (set_tile "error" "Area per Sprinkler must be a number greater than 0.")
      (ff-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "cov_area") (cons "value" covStr)))
      nil
@@ -206,11 +160,11 @@
            *ff-num*         sn
            *ff-extra*       (get_tile "extra")
            *ff-height*      ht
-           *ff-preset*      (ff-dlg-get-preset)
+           *ff-preset*      (ct-dlg-get-preset)
            *ff-factor*      fac
            *ff-factor-str*  fStr
            *ff-bias*        bias
-           *ff-round-mode*  (ff-dlg-get-round-mode)
+           *ff-round-mode*  (ct-dlg-get-round-mode)
            *ff-prec*        pr
            *ff-hazard*      (ff-dlg-get-hazard)
            *ff-cov-area*    cov
@@ -250,9 +204,9 @@
         )
         (progn
           ;; Build local layer list (excluding Xref layers)
-          (setq *ff-dlg-layers* (ff-get-local-layers))
-          (ff-dlg-fill-list "mtext_layer" *ff-dlg-layers*)
-          (ff-dlg-fill-list "bndry_layer" *ff-dlg-layers*)
+          (setq *ff-dlg-layers* (ct-get-local-layers))
+          (ct-dlg-fill-list "mtext_layer" *ff-dlg-layers*)
+          (ct-dlg-fill-list "bndry_layer" *ff-dlg-layers*)
 
           ;; Populate tiles from session state
           (set_tile "rtype"       *ff-rtype*)
@@ -266,8 +220,8 @@
           (set_tile "multiline"   *ff-multiline*)
           (set_tile "keepbndry"   *ff-keepbndry*)
           (set_tile "fastbndry"   *ff-fast-bndry*)
-          (set_tile "mtext_layer" (itoa (ff-dlg-list-index *ff-mtext-layer* *ff-dlg-layers*)))
-          (set_tile "bndry_layer" (itoa (ff-dlg-list-index *ff-bndry-layer* *ff-dlg-layers*)))
+          (set_tile "mtext_layer" (itoa (ct-dlg-list-index *ff-mtext-layer* *ff-dlg-layers*)))
+          (set_tile "bndry_layer" (itoa (ct-dlg-list-index *ff-bndry-layer* *ff-dlg-layers*)))
 
           (cond
             ((= *ff-preset* "mm") (set_tile "p_mm" "1"))
@@ -313,7 +267,7 @@
           (action_tile "h_custom"  "(ff-dlg-on-hazard \"Custom\")")
           (action_tile "cov_area"  "(ff-dlg-on-cov)")
           (action_tile "multiline" "(ff-dlg-update-preview)")
-          (action_tile "keepbndry" "(ff-dlg-on-keepbndry-toggle)")
+          (action_tile "keepbndry" "(ct-dlg-on-keepbndry-toggle)")
 
           (action_tile "pick"   "(if (ff-dlg-validate-and-save) (done_dialog 1))")
           (action_tile "append" "(if (ff-dlg-validate-and-save) (done_dialog 3))")

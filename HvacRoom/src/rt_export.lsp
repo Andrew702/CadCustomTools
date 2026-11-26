@@ -2,13 +2,7 @@
 ;;; src/rt_export.lsp - Excel-Compatible CSV Export (Area, CHW Flow, Pipe Size)
 ;;; ==========================================================================
 
-;; Escape CSV field per RFC-4180 (handles commas and inch quotes like 1")
-(defun rt-csv-escape (str)
-  (if (or (vl-string-search "," str) (vl-string-search "\"" str))
-    (strcat "\"" (vl-string-subst "\"\"" "\"" str) "\"")
-    str
-  )
-)
+;; Shared helpers used here live in common/ct_export.lsp (ct-csv-escape, ct-room-sort-key, ct-compare-room-rows).
 
 ;; Parse a single MTEXT entity's ROOMTAG_DATA XDATA into a row list:
 ;;   (roomName rtype areaM2 chwEnabled chwGpm pipeEnabled pipeSize)
@@ -39,40 +33,6 @@
       (list name rtype area chwEn chwGpm pipeEn pipeSize)
     )
     nil
-  )
-)
-
-;; Build a natural sort key from a room name like "Cafe#12":
-;;   (upperPrefix hasNum numVal upperFullName)
-;; Splits on the last "#" so "Cafe#2" sorts before "Cafe#10".
-(defun rt-room-sort-key (name / up pos prefix numStr)
-  (setq up  (strcase name)
-        pos (vl-string-position (ascii "#") up nil T)
-  )
-  (if pos
-    (progn
-      (setq prefix (if (> pos 0) (substr up 1 pos) "")
-            numStr (substr up (+ pos 2))
-      )
-      (if (rt-valid-uint-p numStr)
-        (list prefix T (atoi numStr) up)
-        (list up nil 0 up)
-      )
-    )
-    (list up nil 0 up)
-  )
-)
-
-;; Natural comparator for exported room rows (sorts by room type, then numeric #)
-(defun rt-compare-room-rows (a b / ka kb)
-  (setq ka (rt-room-sort-key (car a))
-        kb (rt-room-sort-key (car b))
-  )
-  (cond
-    ((< (nth 0 ka) (nth 0 kb)) T)
-    ((> (nth 0 ka) (nth 0 kb)) nil)
-    ((and (nth 1 ka) (nth 1 kb)) (< (nth 2 ka) (nth 2 kb)))
-    (T (< (nth 3 ka) (nth 3 kb)))
   )
 )
 
@@ -124,7 +84,7 @@
         )
         (setq i (1+ i))
       )
-      (setq rows (vl-sort rows 'rt-compare-room-rows))
+      (setq rows (vl-sort rows 'ct-compare-room-rows))
       (setq csvPath (getfiled "Export HVAC Room Data to Excel (CSV)"
                               (strcat (getvar "DWGPREFIX") "HvacRooms.csv")
                               "csv"
@@ -148,8 +108,8 @@
               (setq rowIdx 1)
               (foreach r rows
                 (setq line
-                  (strcat (rt-csv-escape (nth 0 r)) ","
-                          (rt-csv-escape (nth 1 r)) ","
+                  (strcat (ct-csv-escape (nth 0 r)) ","
+                          (ct-csv-escape (nth 1 r)) ","
                           (rtos (nth 2 r) 2 *rt-prec*))
                 )
                 (if hasChw
@@ -165,7 +125,7 @@
                   (setq line
                     (strcat line ","
                             (if (nth 5 r)
-                              (rt-csv-escape (nth 6 r))
+                              (ct-csv-escape (nth 6 r))
                               ""
                             ))
                   )

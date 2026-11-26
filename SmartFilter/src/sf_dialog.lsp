@@ -5,34 +5,8 @@
 ;; Persistent session preference: "0" = Object Types only, "1" = Break down by Layer
 (if (not *sf-by-layer*) (setq *sf-by-layer* "0"))
 
-;; Escape backslash, double-quote, and ampersand characters for safe DCL literals.
-;; In DCL, a single '&' underlines the next character as a mnemonic, so literal
-;; ampersands in labels/layer names must be doubled as '&&'.
-(defun sf-dcl-escape (str / i len ch out)
-  (setq i   1
-        len (strlen str)
-        out ""
-  )
-  (while (<= i len)
-    (setq ch (substr str i 1))
-    (cond
-      ((= ch "\\") (setq out (strcat out "\\\\")))
-      ((= ch "\"") (setq out (strcat out "\\\"")))
-      ((= ch "&")  (setq out (strcat out "&&")))
-      (T           (setq out (strcat out ch)))
-    )
-    (setq i (1+ i))
-  )
-  out
-)
-
 ;; Delete temporary DCL file if it exists and clear global tracker.
-(defun sf-cleanup-temp-dcl ()
-  (if (and *sf-temp-dcl* (findfile *sf-temp-dcl*))
-    (vl-file-delete *sf-temp-dcl*)
-  )
-  (setq *sf-temp-dcl* nil)
-)
+(defun sf-cleanup-temp-dcl () (setq *sf-temp-dcl* (ct-delete-temp-file *sf-temp-dcl*)))
 
 ;; Generate a temporary .dcl file for either compact Object Types mode or
 ;; expanded Object Types + indented Layer sub-options mode.
@@ -84,7 +58,7 @@
       (write-line "        alignment = top;" fh)
 
       (foreach g groups
-        (setq label   (sf-dcl-escape (car g))
+        (setq label   (ct-dcl-escape (car g))
               cnt     (cadr g)
               lGroups (caddr g)
               grpRows (if (= byLayer "1") (1+ (length lGroups)) 1)
@@ -144,7 +118,7 @@
                   )
                 )
               )
-              (setq lLabel (sf-dcl-escape (car lg))
+              (setq lLabel (ct-dcl-escape (car lg))
                     lCnt   (cadr lg)
               )
               (write-line "        : row {" fh)

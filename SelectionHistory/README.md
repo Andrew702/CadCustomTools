@@ -11,7 +11,7 @@ Automatic 5-slot selection history for ZWCAD. Silently records your last 5 objec
 
 ## Setup in ZWCAD
 
-1. Add the repository folder (or `CadCustomTools/SelectionHistory`) to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**).
+1. Add the `CadCustomTools` root folder to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**). Keep the whole repository together: every tool loads shared code from `CadCustomTools/common/`, so a tool folder copied on its own will not load.
 2. Run `APPLOAD` and load `SelectionHistory.lsp` (recommended: add it to your **Startup Suite** so tracking starts automatically for every drawing).
    - If you load `SelectionHistory.lsp` without adding the folder to Support File Search Path, it will prompt once to locate `SelectionHistory.lsp` so it can load `src/*`.
 

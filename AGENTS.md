@@ -1,0 +1,40 @@
+# CadCustomTools
+
+ZWCAD AutoLISP tools by Andrew Hany: HVAC room tagging (`HvacRoom`), NFPA 13 sprinkler counts (`FireSprinkler`), a Revit-style selection filter (`SmartFilter`), selection history (`SelectionHistory`) and Xref selection lock (`XrefLock`). Setup and how the agent kit is wired: `project-setup` skill. Shared runtime: `common-runtime` skill.
+
+## Decisions go through Andrew
+- Don't assume. Anything not settled by the request, the code or this file is asked: dimensions, defaults, hazard class, which elements, scope.
+- Confirm design decisions one step at a time before building on them: behaviour, geometry and routing rules, NFPA interpretations, dialog options and defaults, scope, new modules/files.
+- Ask in rounds of at most 4 related questions, recommended option first with its reason. Wait for answers before any dependent step.
+- Every plan opens with an "Assumptions" list, each item marked confirmed or open. No code while one is open.
+- Not asked: what the code or this file already decides (namespaces, loader pattern, logging envelope, existing patterns). Follow it and name it in Assumptions.
+- If an answer changes an earlier decision, say what it changes before continuing.
+
+## Git
+- Always work on `main`. Don't create branches.
+- Commit only when Andrew asks. Stage specific paths, never `git add -A` blindly.
+- Never push and never create pull requests: the shell has no internet access. Stop at a local commit.
+
+## Runtime
+- ZWCAD AutoLISP / Visual LISP (`vl-load-com`), DCL dialogs. No external dependencies.
+- `tools/` is CPython 3 dev tooling (edit hook); it never runs in ZWCAD.
+- The edit hook (`tools/hooks/check_lsp.py`) checks every edited `.lsp` / `.dcl`: bracket balance, closed strings/comments, entry-file `Commands:` header, and copies of `common/` functions. Fix what it reports. Run it over the repo with `python tools/hooks/check_lsp.py .`
+
+## Layout
+- `common/ct_*.lsp`: shared runtime (`ct-` prefix) loaded by every tool: JSONL logger, number/area math, layer/area/preview CAD helpers, CSV/sort, counters, dialog list helpers. See the `common-runtime` skill.
+- `<Tool>/<Tool>.lsp`: entry point. Holds the inline bootstrap (finds the repo root, loads `common/` then `src/`), the commands, and a header whose `Commands:` line lists every `(defun c:...)`.
+- `<Tool>/src/<pfx>_*.lsp|.dcl`: tool-only modules. `<pfx>_log.lsp` is a thin wrapper over `ct-log-*`.
+- `<Tool>/logs/`: JSONL debug logs (gitignored).
+- `<Tool>/README.md`: user docs. `.claude/skills/<tool>/SKILL.md`: agent docs.
+
+## Conventions
+- Every tool owns a prefix namespace for functions and globals: `rt-` HvacRoom, `ff-` FireSprinkler, `sf-` SmartFilter, `sh-` SelectionHistory, `xlk-` XrefLock, `ct-` common. Globals are `*pfx-name*`.
+- Code used by two or more tools goes in `common/`, never copied into a tool. `common/` functions take tool state as arguments; they never read a tool's `*pfx-*` globals.
+- Declare every local in the `defun` `/ ...` list. Every command has an `*error*` handler that restores sysvars and closes its log run.
+- New or renamed commands are updated in four places: the entry-file header, the tool README, the root README table and the tool skill.
+- New log events follow the JSONL envelope in the `cad-debug-analyzer` skill; add their invariants there.
+
+## Testing
+Andrew tests in ZWCAD:
+- The `CadCustomTools` root folder is on the Support File Search Path; Andrew `APPLOAD`s `<Tool>/<Tool>.lsp`. After any edit he reloads that file (and every other loaded tool after a `common/` change).
+- Every tool writes JSONL logs to `<Tool>/logs/` (debug commands `RTDEBUG`, `FFDEBUG`, `SFDEBUG`, `SHDEBUG`, `XLKDEBUG`). Read the newest log yourself with the `cad-debug-analyzer` skill instead of asking Andrew to paste it.

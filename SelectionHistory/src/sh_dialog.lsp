@@ -2,32 +2,8 @@
 ;;; src/sh_dialog.lsp - Interactive DCL Picker Dialog for SelectionHistory
 ;;; ==========================================================================
 
-;; Escape backslash, double-quote, and ampersand characters for DCL strings.
-(defun sh-dcl-escape (str / i len ch out)
-  (setq i   1
-        len (strlen str)
-        out ""
-  )
-  (while (<= i len)
-    (setq ch (substr str i 1))
-    (cond
-      ((= ch "\\") (setq out (strcat out "\\\\")))
-      ((= ch "\"") (setq out (strcat out "\\\"")))
-      ((= ch "&")  (setq out (strcat out "&&")))
-      (T           (setq out (strcat out ch)))
-    )
-    (setq i (1+ i))
-  )
-  out
-)
-
 ;; Delete temporary DCL file if present.
-(defun sh-cleanup-temp-dcl ()
-  (if (and *sh-temp-dcl* (findfile *sh-temp-dcl*))
-    (vl-file-delete *sh-temp-dcl*)
-  )
-  (setq *sh-temp-dcl* nil)
-)
+(defun sh-cleanup-temp-dcl () (setq *sh-temp-dcl* (ct-delete-temp-file *sh-temp-dcl*)))
 
 ;; Pad a string on the right with spaces to at least width characters.
 (defun sh-pad-right (str width / s)

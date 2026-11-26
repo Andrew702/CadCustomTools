@@ -1,3 +1,8 @@
 # Tool runtime debug logs (local to each user's ZWCAD session)
 **/logs/*.jsonl
 **/logs/*.log
+
+# Claude Code per-user settings and Python caches
+.claude/settings.local.json
+__pycache__/
+*.pyc

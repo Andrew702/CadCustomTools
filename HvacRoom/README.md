@@ -14,7 +14,7 @@ Modal-dialog HVAC room area tagger (Xref-compatible) with area scaling, bias, ro
 
 ## Setup in ZWCAD
 
-1. Add the repository folder (containing `HvacRoom.lsp`) to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**).
+1. Add the `CadCustomTools` root folder to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**). Keep the whole repository together: every tool loads shared code from `CadCustomTools/common/`, so a tool folder copied on its own will not load.
 2. Run `APPLOAD` and load `HvacRoom.lsp` (optionally add it to your Startup Suite).
    - If you load `HvacRoom.lsp` without adding the folder to Support File Search Path, it will prompt once to locate `HvacRoom.lsp` so it can load `src/*`.
 

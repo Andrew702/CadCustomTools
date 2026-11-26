@@ -105,6 +105,9 @@
           (setq *xlk-filtering* T)
           (vl-catch-all-apply 'xlk-apply-pickfirst (list newss))
           (setq *xlk-filtering* nil)
+          ;; TODO(human): log the PICKFIRST_FILTERED reactor event here.
+          ;; Available: ss (original selection), newss (selection without Xrefs).
+          ;; Use (xlk-log-reactor-event "INFO" "PICKFIRST_FILTERED" (list ...)).
         )
       )
     )

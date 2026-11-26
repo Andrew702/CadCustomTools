@@ -11,7 +11,7 @@ Revit-style smart selection filter for ZWCAD. Quickly narrow any selection set b
 
 ## Setup in ZWCAD
 
-1. Add the repository folder (or `CadCustomTools/SmartFilter`) to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**).
+1. Add the `CadCustomTools` root folder to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**). Keep the whole repository together: every tool loads shared code from `CadCustomTools/common/`, so a tool folder copied on its own will not load.
 2. Run `APPLOAD` and load `SmartFilter.lsp` (optionally add it to your Startup Suite).
    - If you load `SmartFilter.lsp` without adding the folder to Support File Search Path, it will prompt once to locate `SmartFilter.lsp` so it can load `src/*`.
 

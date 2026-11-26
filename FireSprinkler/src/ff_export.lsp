@@ -2,13 +2,7 @@
 ;;; FireSprinkler/src/ff_export.lsp - Natural-Sorted CSV Export (NFPA 13)
 ;;; ==========================================================================
 
-;; Escape CSV field per RFC-4180
-(defun ff-csv-escape (str)
-  (if (or (vl-string-search "," str) (vl-string-search "\"" str))
-    (strcat "\"" (vl-string-subst "\"\"" "\"" str) "\"")
-    str
-  )
-)
+;; Shared helpers used here live in common/ct_export.lsp (ct-csv-escape, ct-room-sort-key, ct-compare-room-rows).
 
 ;; Parse FFSPRINKLER_DATA XDATA into a row list:
 ;;   (roomName rtype areaM2 hazardLabel covArea sprCount)
@@ -23,39 +17,6 @@
       (cdr (nth 5 xd))
     )
     nil
-  )
-)
-
-;; Build natural sort key from room name like "Office#12":
-;;   (upperPrefix hasNum numVal upperFullName)
-(defun ff-room-sort-key (name / up pos prefix numStr)
-  (setq up  (strcase name)
-        pos (vl-string-position (ascii "#") up nil T)
-  )
-  (if pos
-    (progn
-      (setq prefix (if (> pos 0) (substr up 1 pos) "")
-            numStr (substr up (+ pos 2))
-      )
-      (if (ff-valid-uint-p numStr)
-        (list prefix T (atoi numStr) up)
-        (list up nil 0 up)
-      )
-    )
-    (list up nil 0 up)
-  )
-)
-
-;; Natural comparator for exported room rows
-(defun ff-compare-room-rows (a b / ka kb)
-  (setq ka (ff-room-sort-key (car a))
-        kb (ff-room-sort-key (car b))
-  )
-  (cond
-    ((< (nth 0 ka) (nth 0 kb)) T)
-    ((> (nth 0 ka) (nth 0 kb)) nil)
-    ((and (nth 1 ka) (nth 1 kb)) (< (nth 2 ka) (nth 2 kb)))
-    (T (< (nth 3 ka) (nth 3 kb)))
   )
 )
 
@@ -99,7 +60,7 @@
         )
         (setq i (1+ i))
       )
-      (setq rows (vl-sort rows 'ff-compare-room-rows))
+      (setq rows (vl-sort rows 'ct-compare-room-rows))
       (setq csvPath (getfiled "Export Fire Sprinkler Schedule to Excel (CSV)"
                               (strcat (getvar "DWGPREFIX") "FireSprinklers.csv")
                               "csv"
@@ -119,10 +80,10 @@
               (setq rowIdx 1)
               (foreach r rows
                 (setq line
-                  (strcat (ff-csv-escape (nth 0 r)) ","
-                          (ff-csv-escape (nth 1 r)) ","
+                  (strcat (ct-csv-escape (nth 0 r)) ","
+                          (ct-csv-escape (nth 1 r)) ","
                           (rtos (nth 2 r) 2 *ff-prec*) ","
-                          (ff-csv-escape (nth 3 r)) ","
+                          (ct-csv-escape (nth 3 r)) ","
                           (itoa (nth 5 r)))
                 )
                 (write-line line fp)

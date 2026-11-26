@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; SelectionHistory.lsp - Entry Point & Module Loader (ZWCAD)
-;;; Commands:    SH, SELHIST, SH1, SH2, SH3, SH4, SH5
+;;; Commands:    SH, SELHIST, SH1, SH2, SH3, SH4, SH5, SHDEBUG
 ;;; Transparent: (sh 1) .. (sh 5), (sh1) .. (sh5) at any "Select objects:" prompt
 ;;; ==========================================================================
 
@@ -44,6 +44,38 @@
   )
 )
 
+(defun sh-resolve-common-dir (/ p parent)
+  ;; Sibling of the tool folder: strip the trailing slash, take the parent
+  ;; directory and append common/ (no ".." so findfile never has to normalise it)
+  (if *sh-root-dir*
+    (setq parent (vl-filename-directory
+                   (substr *sh-root-dir* 1 (1- (strlen *sh-root-dir*))))))
+  (cond
+    ((and parent (findfile (strcat parent "/common/ct_boot.lsp")))
+     (strcat parent "/common/")
+    )
+    ((setq p (findfile "common/ct_boot.lsp"))
+     (sh-ensure-trailing-slash (vl-filename-directory p))
+    )
+    (T nil)
+  )
+)
+
+;; Load the shared runtime (common/ct_*.lsp). Returns T on success.
+(defun sh-load-common (/ dir)
+  (setq dir (sh-resolve-common-dir))
+  (cond
+    ((null dir)
+     (princ "\nError: Could not locate CadCustomTools common/ folder (add the CadCustomTools root to the Support Path).")
+     nil
+    )
+    (T
+     (load (strcat dir "ct_boot.lsp"))
+     (ct-load-common dir)
+    )
+  )
+)
+
 (defun sh-load-modules (/ modules ok modPath)
   (setq *sh-root-dir* (sh-resolve-root-dir))
   (if (null *sh-root-dir*)
@@ -52,13 +84,13 @@
       nil
     )
     (progn
+      (setq ok (sh-load-common))
       (setq modules '("src/sh_log.lsp"
                       "src/sh_store.lsp"
                       "src/sh_reactor.lsp"
                       "src/sh_dialog.lsp")
-            ok      T
       )
-      (foreach m modules
+      (foreach m (if ok modules nil)
         (setq modPath (strcat *sh-root-dir* m))
         (if (findfile modPath)
           (load modPath)
@@ -72,6 +104,7 @@
         (sh-log-reactor-event (if ok "INFO" "ERROR") "MODULE_LOAD"
           (list
             (cons "root_dir" *sh-root-dir*)
+            (cons "common_dir" (if *ct-root-dir* *ct-root-dir* ""))
             (cons "ok"       (sh-log-bool ok))
           )
         )

@@ -35,19 +35,7 @@
 ;; Counter Helpers (per room type, case-insensitive)
 ;; --------------------------------------------------------------------------
 
-(defun rt-get-count (rtype / pair)
-  (if (and rtype (/= rtype "") (setq pair (assoc (strcase rtype) *rt-counts*)))
-    (1+ (cdr pair))
-    1
-  )
-)
-
-(defun rt-set-count (rtype num / key pair)
-  (setq key (strcase rtype))
-  (if (setq pair (assoc key *rt-counts*))
-    (setq *rt-counts* (subst (cons key num) pair *rt-counts*))
-    (setq *rt-counts* (cons (cons key num) *rt-counts*))
-  )
-)
+(defun rt-get-count (rtype)     (ct-get-count *rt-counts* rtype))
+(defun rt-set-count (rtype num) (setq *rt-counts* (ct-set-count *rt-counts* rtype num)))
 
 (princ)

@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; SmartFilter.lsp - Entry Point & Module Loader for SmartFilter (ZWCAD)
-;;; Commands: SF, SMARTFILTER
+;;; Commands: SF, SMARTFILTER, SFDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -43,6 +43,38 @@
   )
 )
 
+(defun sf-resolve-common-dir (/ p parent)
+  ;; Sibling of the tool folder: strip the trailing slash, take the parent
+  ;; directory and append common/ (no ".." so findfile never has to normalise it)
+  (if *sf-root-dir*
+    (setq parent (vl-filename-directory
+                   (substr *sf-root-dir* 1 (1- (strlen *sf-root-dir*))))))
+  (cond
+    ((and parent (findfile (strcat parent "/common/ct_boot.lsp")))
+     (strcat parent "/common/")
+    )
+    ((setq p (findfile "common/ct_boot.lsp"))
+     (sf-ensure-trailing-slash (vl-filename-directory p))
+    )
+    (T nil)
+  )
+)
+
+;; Load the shared runtime (common/ct_*.lsp). Returns T on success.
+(defun sf-load-common (/ dir)
+  (setq dir (sf-resolve-common-dir))
+  (cond
+    ((null dir)
+     (princ "\nError: Could not locate CadCustomTools common/ folder (add the CadCustomTools root to the Support Path).")
+     nil
+    )
+    (T
+     (load (strcat dir "ct_boot.lsp"))
+     (ct-load-common dir)
+    )
+  )
+)
+
 (defun sf-load-modules (/ modules ok modPath)
   (setq *sf-root-dir* (sf-resolve-root-dir))
   (if (null *sf-root-dir*)
@@ -51,13 +83,13 @@
       nil
     )
     (progn
+      (setq ok (sf-load-common))
       (setq modules '("src/sf_log.lsp"
                       "src/sf_types.lsp"
                       "src/sf_collect.lsp"
                       "src/sf_dialog.lsp")
-            ok      T
       )
-      (foreach m modules
+      (foreach m (if ok modules nil)
         (setq modPath (strcat *sf-root-dir* m))
         (if (findfile modPath)
           (load modPath)
@@ -71,6 +103,7 @@
         (sf-log-event (if ok "INFO" "ERROR") "MODULE_LOAD"
           (list
             (cons "root_dir" *sf-root-dir*)
+            (cons "common_dir" (if *ct-root-dir* *ct-root-dir* ""))
             (cons "ok"       (sf-log-bool ok))
           )
         )

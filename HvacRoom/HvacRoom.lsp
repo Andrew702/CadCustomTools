@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; HvacRoom/HvacRoom.lsp - Entry Point & Module Loader for HvacRoom (ZWCAD)
-;;; Commands: HVACROOM, HVACROOMEXPORT
+;;; Commands: HVACROOM, HVACROOMEXPORT, RTDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -43,6 +43,38 @@
   )
 )
 
+(defun rt-resolve-common-dir (/ p parent)
+  ;; Sibling of the tool folder: strip the trailing slash, take the parent
+  ;; directory and append common/ (no ".." so findfile never has to normalise it)
+  (if *rt-root-dir*
+    (setq parent (vl-filename-directory
+                   (substr *rt-root-dir* 1 (1- (strlen *rt-root-dir*))))))
+  (cond
+    ((and parent (findfile (strcat parent "/common/ct_boot.lsp")))
+     (strcat parent "/common/")
+    )
+    ((setq p (findfile "common/ct_boot.lsp"))
+     (rt-ensure-trailing-slash (vl-filename-directory p))
+    )
+    (T nil)
+  )
+)
+
+;; Load the shared runtime (common/ct_*.lsp). Returns T on success.
+(defun rt-load-common (/ dir)
+  (setq dir (rt-resolve-common-dir))
+  (cond
+    ((null dir)
+     (princ "\nError: Could not locate CadCustomTools common/ folder (add the CadCustomTools root to the Support Path).")
+     nil
+    )
+    (T
+     (load (strcat dir "ct_boot.lsp"))
+     (ct-load-common dir)
+    )
+  )
+)
+
 (defun rt-load-modules (/ modules ok modPath)
   (setq *rt-root-dir* (rt-resolve-root-dir))
   (if (null *rt-root-dir*)
@@ -51,15 +83,15 @@
       nil
     )
     (progn
+      (setq ok (rt-load-common))
       (setq modules '("src/rt_log.lsp"
                       "src/rt_state.lsp"
                       "src/rt_math.lsp"
                       "src/rt_cad.lsp"
                       "src/rt_dialog.lsp"
                       "src/rt_export.lsp")
-            ok      T
       )
-      (foreach m modules
+      (foreach m (if ok modules nil)
         (setq modPath (strcat *rt-root-dir* m))
         (if (findfile modPath)
           (load modPath)
@@ -73,6 +105,7 @@
         (rt-log-event (if ok "INFO" "ERROR") "MODULE_LOAD"
           (list
             (cons "root_dir" *rt-root-dir*)
+            (cons "common_dir" (if *ct-root-dir* *ct-root-dir* ""))
             (cons "ok"       (rt-log-bool ok))
           )
         )
@@ -88,7 +121,7 @@
 (defun rt-place-room-tag (placePt rawArea / areaM2 chwEn chwGpm pipeEn pipeStr roomName sep
                                             labelStr statusMsg mtextEnt numBefore)
   (setq numBefore *rt-num*
-        areaM2    (rt-calc-area rawArea *rt-factor* *rt-bias* *rt-prec* *rt-round-mode*)
+        areaM2    (ct-calc-area rawArea *rt-factor* *rt-bias* *rt-prec* *rt-round-mode*)
         chwEn     (= *rt-chw-en* "1")
         chwGpm    (if chwEn (rt-calc-chw areaM2 *rt-ton-factor* *rt-prec*) 0.0)
         pipeEn    (and chwEn (= *rt-pipe-en* "1"))
@@ -147,7 +180,7 @@
                      ent selRes previewEnt previewOwned lastMtext
                      placedCnt undoneCnt undoHandle numBefore outcome)
   (defun *error* (msg)
-    (if previewEnt (rt-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned))
+    (if previewEnt (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if rt-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
@@ -268,7 +301,7 @@
                     (if previewEnt
                       (progn
                         ;; Delete if we created it; only unhighlight if pre-existing
-                        (rt-clear-preview previewEnt nil nil previewOwned)
+                        (ct-clear-preview previewEnt nil nil previewOwned)
                         (setq previewEnt   nil
                               previewOwned nil
                         )
@@ -298,7 +331,7 @@
                ((= inp "Dialog")
                 (if previewEnt
                   (progn
-                    (rt-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+                    (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
@@ -314,7 +347,7 @@
                   (progn
                     (if previewEnt
                       (progn
-                        (rt-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+                        (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
                         (setq previewEnt   nil
                               previewOwned nil
                         )
@@ -330,14 +363,14 @@
                ((and (= pickMode "select") (listp inp) (eq (type (car inp)) 'ENAME))
                 (if previewEnt
                   (progn
-                    (rt-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+                    (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
                   )
                 )
                 (setq ent    (car inp)
-                      selRes (rt-get-area-from-ent ent)
+                      selRes (ct-get-area-from-ent ent)
                 )
                 (rt-log-event (if selRes "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
@@ -364,13 +397,13 @@
                ((listp inp)
                 (if previewEnt
                   (progn
-                    (rt-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+                    (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
                   )
                 )
-                (setq res (rt-get-area-at inp (= *rt-fast-bndry* "1")))
+                (setq res (ct-get-area-at inp (= *rt-fast-bndry* "1")))
                 (rt-log-event (if res "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
                     (cons "mode"       "point")
@@ -385,7 +418,7 @@
                     (setq previewEnt   (cadr res)
                           previewOwned T
                     )
-                    (rt-show-preview previewEnt)
+                    (ct-show-preview previewEnt)
                     (setq lastMtext (rt-place-room-tag inp (car res))
                           placedCnt (1+ placedCnt)
                     )
@@ -400,7 +433,7 @@
       )
 
       (if previewEnt
-        (rt-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+        (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
       )
       (setvar "CMDECHO" oldEcho)
       (rt-log-end outcome

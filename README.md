@@ -1,6 +1,6 @@
 # CadCustomTools
 
-Collection of custom ZWCAD AutoLISP tools organized by tool subfolder.
+Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing one runtime in `common/`.
 
 ## Tools
 
@@ -10,25 +10,39 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder.
 | [FireSprinkler](FireSprinkler/README.md) | `FireSprinkler/FireSprinkler.lsp` | `FFSPRINKLER`, `FFAPPEND`, `FFEXPORT`, `FFDEBUG` | Xref-compatible room area tagger with NFPA 13 hazard presets (`Light`, `Ordinary`, `Extra`, `Custom`), rounded-up sprinkler count, batch append, layer selection, and Excel CSV export |
 | [SmartFilter](SmartFilter/README.md) | `SmartFilter/SmartFilter.lsp` | `SF`, `SMARTFILTER`, `SFDEBUG` | Revit-style interactive selection filter with live object-type & per-layer checkboxes, counts, Check All / Check None / Invert, and pickfirst grip support |
 | [SelectionHistory](SelectionHistory/README.md) | `SelectionHistory/SelectionHistory.lsp` | `SH`, `SELHIST`, `SH1`–`SH5`, `(sh 1)`–`(sh 5)`, `SHDEBUG` | Automatic 5-slot selection history tracking selections both outside and inside commands via reactors, with quick commands, DCL picker, and transparent mid-command recall |
-| [XrefLock](XrefLock/README.md) | `XrefLock/XrefLock.lsp` | `XREFLOCK`, `XRL`, `XREFLOCKON`, `XREFLOCKOFF` | Revit-style "Select Links" toggle that automatically strips Xrefs from pickfirst selections and disables Xref hover preview while preserving OSNAP and plotting |
+| [XrefLock](XrefLock/README.md) | `XrefLock/XrefLock.lsp` | `XREFLOCK`, `XRL`, `XREFLOCKON`, `XREFLOCKOFF`, `XLKDEBUG` | Revit-style "Select Links" toggle that automatically strips Xrefs from pickfirst selections and disables Xref hover preview while preserving OSNAP and plotting |
+
+## Repository Layout
+
+| Path | Contents |
+| --- | --- |
+| `common/` | Shared runtime (`ct-` prefix) loaded by every tool: `ct_boot.lsp` (loader), `ct_log.lsp` (JSONL logger), `ct_math.lsp`, `ct_state.lsp`, `ct_cad.lsp`, `ct_dialog.lsp`, `ct_export.lsp` |
+| `<Tool>/<Tool>.lsp` | Entry point: finds the repo root, loads `common/`, then the tool's `src/` modules, and defines the commands |
+| `<Tool>/src/` | Tool-only modules (`<prefix>_*.lsp`, `.dcl`) |
+| `<Tool>/logs/` | JSONL debug logs (gitignored) |
+| `tools/hooks/check_lsp.py` | Validator for `.lsp` / `.dcl` (bracket balance, header command lists, copies of `common/` code). Run `python tools/hooks/check_lsp.py .` |
+| `AGENTS.md`, `CLAUDE.md`, `.claude/` | AI agent rules, skills, subagent, and Claude Code settings |
 
 ## Debug Logging
 
-Every tool includes a self-contained JSONL debug logger (enabled by default) that records each run to `<Tool>/logs/<tool>_YYYYMMDD.jsonl` (gitignored, with automatic fallback to `TEMPPREFIX` if the folder is read-only):
+Every tool logs through the shared JSONL logger (`common/ct_log.lsp`, enabled by default). Each run is recorded to `<Tool>/logs/<tool>_YYYYMMDD.jsonl` (gitignored, with automatic fallback to `TEMPPREFIX` if the folder is read-only):
 
-- `RTDEBUG` (`HvacRoom`), `FFDEBUG` (`FireSprinkler`), `SFDEBUG` (`SmartFilter`), `SHDEBUG` (`SelectionHistory`) — supports `[On/Off/Path/Clear/Status]`.
+- `RTDEBUG` (`HvacRoom`), `FFDEBUG` (`FireSprinkler`), `SFDEBUG` (`SmartFilter`), `SHDEBUG` (`SelectionHistory`), `XLKDEBUG` (`XrefLock`): each supports `[On/Off/Path/Clear/Status]`.
 
-## AI Agent Skills (`skills/`)
+## AI Agent Kit
 
-Structured `SKILL.md` documentation for AI agents is stored under `skills/`:
+Project rules are in [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) imports them for Claude Code. Skills live in `.claude/skills/`:
 
-- [hvac-room](skills/hvac-room/SKILL.md)
-- [fire-sprinkler](skills/fire-sprinkler/SKILL.md)
-- [smart-filter](skills/smart-filter/SKILL.md)
-- [selection-history](skills/selection-history/SKILL.md)
-- [cad-debug-analyzer](skills/cad-debug-analyzer/SKILL.md) — audit rules and invariants for checking `<Tool>/logs/*.jsonl` files for errors or illogical behavior
+- Tool references: [hvac-room](.claude/skills/hvac-room/SKILL.md), [fire-sprinkler](.claude/skills/fire-sprinkler/SKILL.md), [smart-filter](.claude/skills/smart-filter/SKILL.md), [selection-history](.claude/skills/selection-history/SKILL.md), [xref-lock](.claude/skills/xref-lock/SKILL.md)
+- [common-runtime](.claude/skills/common-runtime/SKILL.md): the shared `ct-` API, logger registry, and what belongs in `common/`
+- [cad-debug-analyzer](.claude/skills/cad-debug-analyzer/SKILL.md): finding and auditing `<Tool>/logs/*.jsonl` runs for errors or illogical behavior
+- [new-cad-tool](.claude/skills/new-cad-tool/SKILL.md): scaffolding a new tool
+- [ship-tool](.claude/skills/ship-tool/SKILL.md): review and commit (started only by `/ship-tool`)
+- [project-setup](.claude/skills/project-setup/SKILL.md): machine setup and how the kit is wired
+
+Subagent: [autolisp-reviewer](.claude/agents/autolisp-reviewer.md), a read-only AutoLISP/ZWCAD code reviewer used before commits. The edit hook `tools/hooks/check_lsp.py` runs after every agent edit.
 
 ## Quick Setup in ZWCAD
 
-1. Add the `CadCustomTools` folder (or an individual tool subfolder like `CadCustomTools/HvacRoom`) to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**).
+1. Add the `CadCustomTools` root folder to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**). Keep the repository together: every tool loads `common/`.
 2. Run `APPLOAD` and load the desired tool's entry `.lsp` file (e.g., `HvacRoom/HvacRoom.lsp`).

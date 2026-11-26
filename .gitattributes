@@ -1,0 +1,8 @@
+# Same line endings on every clone, whatever core.autocrlf says.
+# The repo stores LF; ZWCAD loads LF and CRLF .lsp/.dcl files alike.
+* text=auto eol=lf
+*.lsp text eol=lf
+*.dcl text eol=lf
+*.md  text eol=lf
+*.py  text eol=lf
+*.json text eol=lf

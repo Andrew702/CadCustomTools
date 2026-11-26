@@ -8,8 +8,21 @@
 ;; Protected Reactor Callback Entry Point
 ;; --------------------------------------------------------------------------
 
-(defun xlk-on-pickfirst-modified (reactor args)
-  (vl-catch-all-apply 'xlk-filter-pickfirst nil)
+(defun xlk-on-pickfirst-modified (reactor args / res)
+  (setq res (vl-catch-all-apply 'xlk-filter-pickfirst nil))
+  (if (vl-catch-all-error-p res)
+    (progn
+      (setq *xlk-filtering* nil)
+      (if xlk-log-reactor-event
+        (xlk-log-reactor-event "ERROR" "REACTOR_ERROR"
+          (list
+            (cons "callback" "xlk-on-pickfirst-modified")
+            (cons "message"  (vl-catch-all-error-message res))
+          )
+        )
+      )
+    )
+  )
   nil
 )
 

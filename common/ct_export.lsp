@@ -1,0 +1,47 @@
+;;; ==========================================================================
+;;; common/ct_export.lsp - CSV escaping & natural room-name sorting (shared, ct- namespace)
+;;; ==========================================================================
+
+;; Escape CSV field per RFC-4180 (handles commas and inch quotes like 1")
+(defun ct-csv-escape (str)
+  (if (or (vl-string-search "," str) (vl-string-search "\"" str))
+    (strcat "\"" (vl-string-subst "\"\"" "\"" str) "\"")
+    str
+  )
+)
+
+;; Build a natural sort key from a room name like "Cafe#12":
+;;   (upperPrefix hasNum numVal upperFullName)
+;; Splits on the last "#" so "Cafe#2" sorts before "Cafe#10".
+(defun ct-room-sort-key (name / up pos prefix numStr)
+  (setq up  (strcase name)
+        pos (vl-string-position (ascii "#") up nil T)
+  )
+  (if pos
+    (progn
+      (setq prefix (if (> pos 0) (substr up 1 pos) "")
+            numStr (substr up (+ pos 2))
+      )
+      (if (ct-valid-uint-p numStr)
+        (list prefix T (atoi numStr) up)
+        (list up nil 0 up)
+      )
+    )
+    (list up nil 0 up)
+  )
+)
+
+;; Natural comparator for exported room rows (sorts by room type, then numeric #)
+(defun ct-compare-room-rows (a b / ka kb)
+  (setq ka (ct-room-sort-key (car a))
+        kb (ct-room-sort-key (car b))
+  )
+  (cond
+    ((< (nth 0 ka) (nth 0 kb)) T)
+    ((> (nth 0 ka) (nth 0 kb)) nil)
+    ((and (nth 1 ka) (nth 1 kb)) (< (nth 2 ka) (nth 2 kb)))
+    (T (< (nth 3 ka) (nth 3 kb)))
+  )
+)
+
+(princ)

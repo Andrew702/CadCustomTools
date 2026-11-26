@@ -13,11 +13,11 @@ All symbols use the isolated `sf-` / `*sf-*` namespace.
 
 | File | Responsibility |
 | --- | --- |
-| `SmartFilter/SmartFilter.lsp` | Entry point, root-directory resolver (`sf-resolve-root-dir`), module loader (`sf-load-modules`), core runner (`sf-run`), and commands `SF`, `SMARTFILTER`, `SFDEBUG`. |
-| `SmartFilter/src/sf_log.lsp` | Self-contained, `DIMZIN`-safe JSONL debug logger writing to `SmartFilter/logs/smartfilter_YYYYMMDD.jsonl` (fallback `TEMPPREFIX`). |
+| `SmartFilter/SmartFilter.lsp` | Entry point, root-directory resolver (`sf-resolve-root-dir`), module loader (`sf-load-modules`, which loads `common/` first via `sf-load-common`), core runner (`sf-run`), and commands `SF`, `SMARTFILTER`, `SFDEBUG`. |
+| `SmartFilter/src/sf_log.lsp` | Thin wrapper over the shared logger `common/ct_log.lsp`: registers `"SmartFilter"` (`ct-log-register`) and maps `sf-log-begin/event/end/error/bool/handle/debug-cmd` to the `ct-log-*` functions. Writes `SmartFilter/logs/smartfilter_YYYYMMDD.jsonl` (fallback `TEMPPREFIX`). |
 | `SmartFilter/src/sf_types.lsp` | DXF entity classification (`sf-entity-type-label`), cached Xref vs Block Reference detection (`sf-is-xref-block` checking `tblsearch "BLOCK"` group 70 bit 4), 3D Polyline / Polygon Mesh / Polyface Mesh classification via `POLYLINE` group 70 bits `8`/`16`/`64`, and alphabetical sorting (`sf-sort-groups`). |
 | `SmartFilter/src/sf_collect.lsp` | O(N) grouping by object type and per-type layer (`sf-group-selection`), filtered selection set builder (`sf-build-selection`), and command-line summary formatter (`sf-format-summary`). |
-| `SmartFilter/src/sf_dialog.lsp` | Dynamic temporary `.dcl` generator (`sf-write-temp-dcl`), DCL string escaping (`sf-dcl-escape`, doubling `&` → `&&`), balanced multi-column layout (`maxPerCol` = 14 compact / 17 by-layer), parent/child checkbox synchronization, Check All / Check None / Invert actions, and modal loop (`sf-show-dialog`, return code `2` rebuilds dialog when toggling layer mode). |
+| `SmartFilter/src/sf_dialog.lsp` | Dynamic temporary `.dcl` generator (`sf-write-temp-dcl`), DCL string escaping (shared `ct-dcl-escape`, doubling `&` → `&&`), balanced multi-column layout (`maxPerCol` = 14 compact / 17 by-layer), parent/child checkbox synchronization, Check All / Check None / Invert actions, and modal loop (`sf-show-dialog`, return code `2` rebuilds dialog when toggling layer mode). |
 
 ## Commands
 
@@ -33,7 +33,7 @@ All symbols use the isolated `sf-` / `*sf-*` namespace.
   - Parallel list of lists of `"1"` / `"0"` strings aligned 1:1 with `groups` and each group's `layerGroups`.
 - **Session State**:
   - `*sf-by-layer*`: `"0"` (Object Types only) or `"1"` (Break down by Layer), remembered across runs.
-  - `*sf-temp-dcl*`: Tracks temporary `.dcl` path; always deleted by `sf-cleanup-temp-dcl` on normal close and in `*error*`.
+  - `*sf-temp-dcl*`: Tracks temporary `.dcl` path; always deleted by `sf-cleanup-temp-dcl` (via `ct-delete-temp-file`) on normal close and in `*error*`.
 
 ## Debug Log Events (`SmartFilter/logs/smartfilter_YYYYMMDD.jsonl`)
 

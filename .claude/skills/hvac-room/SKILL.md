@@ -13,14 +13,15 @@ All symbols use the isolated `rt-` / `*rt-*` namespace so `HvacRoom` can be load
 
 | File | Responsibility |
 | --- | --- |
-| `HvacRoom/HvacRoom.lsp` | Entry point, root-directory resolver (`rt-resolve-root-dir`), module loader (`rt-load-modules`), tag placement helper (`rt-place-room-tag`), and commands `HVACROOM`, `HVACROOMEXPORT`, `RTDEBUG`. |
-| `HvacRoom/src/rt_log.lsp` | Self-contained, `DIMZIN`-safe JSONL debug logger writing to `HvacRoom/logs/hvacroom_YYYYMMDD.jsonl` (fallback `TEMPPREFIX`). |
-| `HvacRoom/src/rt_state.lsp` | Persistent session defaults (`*rt-*`) and case-insensitive per-room-type counters (`rt-get-count`, `rt-set-count`). |
-| `HvacRoom/src/rt_math.lsp` | Strict numeric/uint validators (`rt-valid-number-p`, `rt-valid-uint-p`), floor/ceil/round (`rt-round-val`), area pipeline (`rt-calc-area`), CHW GPM (`rt-calc-chw`), `EDRC-STD-H-PD-001` pipe table (`*rt-pipe-table*`, `rt-calc-pipe-size`), and label formatting (`rt-format-label`). |
-| `HvacRoom/src/rt_cad.lsp` | Local layer listing (excludes Xref `\|` layers), boundary detection (`rt-get-area-at` via `_.-boundary`, `rt-get-area-from-ent` via `vla-get-Area`), green boundary preview (`rt-show-preview`, `rt-clear-preview`), and `MTEXT` + `ROOMTAG_DATA` XDATA creation (`rt-create-room-mtext`). |
+| `HvacRoom/HvacRoom.lsp` | Entry point, root-directory resolver (`rt-resolve-root-dir`), module loader (`rt-load-modules`, which loads `common/` first via `rt-load-common`), tag placement helper (`rt-place-room-tag`), and commands `HVACROOM`, `HVACROOMEXPORT`, `RTDEBUG`. |
+| `common/ct_*.lsp` (shared) | Loaded before `src/`. Used here: validators/rounding/area (`ct-valid-number-p`, `ct-valid-uint-p`, `ct-round-val`, `ct-calc-area`), layers/boundary/preview (`ct-get-local-layers`, `ct-resolve-layer`, `ct-get-area-at` via `_.-boundary`, `ct-get-area-from-ent` via `vla-get-Area`, `ct-show-preview`, `ct-clear-preview`), dialog helpers (`ct-dlg-*`), CSV/sort (`ct-csv-escape`, `ct-compare-room-rows`: `Cafe#2` < `Cafe#10`). See the `common-runtime` skill. |
+| `HvacRoom/src/rt_log.lsp` | Thin wrapper over the shared logger `common/ct_log.lsp`: registers `"HvacRoom"` (`ct-log-register`) and maps `rt-log-begin/event/end/error/bool/handle/debug-cmd` to the `ct-log-*` functions. Writes `HvacRoom/logs/hvacroom_YYYYMMDD.jsonl` (fallback `TEMPPREFIX`). |
+| `HvacRoom/src/rt_state.lsp` | Persistent session defaults (`*rt-*`) and per-room-type counters `rt-get-count` / `rt-set-count` (wrappers binding `*rt-counts*` to `ct-get-count` / `ct-set-count`). |
+| `HvacRoom/src/rt_math.lsp` | CHW GPM (`rt-calc-chw`), `EDRC-STD-H-PD-001` pipe table (`*rt-pipe-table*`, `rt-calc-pipe-size`), and label formatting (`rt-format-label`). |
+| `HvacRoom/src/rt_cad.lsp` | `MTEXT` + `ROOMTAG_DATA` XDATA creation (`rt-create-room-mtext`). |
 | `HvacRoom/src/rt_dialog.dcl` | Static modal dialog layout (`roomtag_dlg`). |
 | `HvacRoom/src/rt_dialog.lsp` | Dialog initialization, preset/unit sync, live ASCII preview, input validation (`rt-dlg-validate-and-save`), and `rt-show-dialog` (returns `1`=Pick, `2`=Export, `0`=Cancel). |
-| `HvacRoom/src/rt_export.lsp` | RFC-4180 CSV escaping, backward-compatible `ROOMTAG_DATA` XDATA parsing (`rt-parse-xdata`), natural room-name sorting (`Cafe#2` < `Cafe#10`), and Excel CSV export with `=SUM(...)` totals (`rt-do-export`). |
+| `HvacRoom/src/rt_export.lsp` | Backward-compatible `ROOMTAG_DATA` XDATA parsing (`rt-parse-xdata`) and Excel CSV export with `=SUM(...)` totals (`rt-do-export`). |
 
 ## Commands
 
@@ -37,7 +38,7 @@ All symbols use the isolated `rt-` / `*rt-*` namespace so `HvacRoom` can be load
 
 ## Calculation Pipeline & Formulas
 
-1. **Final Area (m²)** (`rt-calc-area`):
+1. **Final Area (m²)** (`ct-calc-area`, shared with FireSprinkler):
    - `scaled = rawArea * factor`
    - `biased = scaled + bias`
    - `areaM2 = round(biased, prec, roundMode)` using epsilon `1e-9` for `"up"` (`ceil`) and `"down"` (`floor`), half-away-from-zero for `"nearest"`.
@@ -73,7 +74,7 @@ Attached to each created `MTEXT` under `-3`:
 
 ## Invariants to Check When Debugging
 
-- On `TAG_PLACED`: `mtext_handle` is non-null; `area_m2` matches `rt-calc-area`; when `chw_en` is `true`, `chw_gpm` matches `round((area_m2 / ton_factor) * 2.4, prec)` and `ton_factor > 0`; `num_after == num_before + 1`.
+- On `TAG_PLACED`: `mtext_handle` is non-null; `area_m2` matches `ct-calc-area`; when `chw_en` is `true`, `chw_gpm` matches `round((area_m2 / ton_factor) * 2.4, prec)` and `ton_factor > 0`; `num_after == num_before + 1`.
 - On `TAG_UNDONE`: `num_after == num_before - 1` (when `num_before > 0`).
 - On `EXPORT_COMPLETE`: `parsed_rows + skipped_rows == entity_count` and `total_area >= 0`.
 - Every `RUN_START` has a matching `RUN_END` or `ERROR` with the same `run_id`.
