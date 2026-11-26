@@ -4,7 +4,7 @@ Modal-dialog HVAC room area tagger (Xref-compatible) with area scaling, bias, ro
 
 ## Structure
 
-- `HvacRoom.lsp` — Entry point, module loader, and `HVACROOM` / `HVACROOMEXPORT` commands
+- `HvacRoom.lsp` — Entry point, module loader, and `HVACROOM` / `HVACAPPEND` / `HVACROOMEXPORT` / `RTDEBUG` commands
 - `src/rt_state.lsp` — Persistent session defaults and per-room-type numbering
 - `src/rt_math.lsp` — Number validation, area scaling/bias/rounding, CHW flow, pipe sizing table, and label formatting
 - `src/rt_dialog.dcl` — Modal dialog layout
@@ -21,6 +21,7 @@ Modal-dialog HVAC room area tagger (Xref-compatible) with area scaling, bias, ro
 ## Commands
 
 - `HVACROOM` — Opens the modal dialog, lets you choose target layers for both the `MTEXT` and (optionally) a persistent **Area Polyline**, highlights each detected boundary in bright green as a quick preview, and places `MTEXT` tags with attached XDATA. Type `U` to undo the last placed tag if a boundary leaks, or `D` to return to the dialog.
+- `HVACAPPEND` — Select rooms tagged by FireSprinkler **Pick Rooms**. For each one a separate HVAC tag is placed just **above** the sprinkler tag (same room name and area, same text height), with CHW / pipe size from the current dialog settings. The sprinkler tag isn't changed. Running it again updates the linked HVAC tags in place instead of adding duplicates. Also available as the dialog's **Append to Sprinkler Tags** button. Sprinkler tags made by FireSprinkler's `FFAPPEND` are skipped, since they already sit under an HVAC tag. If you select an **HVAC tag** instead (one made by `HVACAPPEND` or by `HVACROOM`), it is recalculated in place with the last dialog CHW / pipe settings; an `HVACAPPEND` tag re-reads the area from its sprinkler tag if that still exists. Updated tags keep their position and size and move to the dialog's MTEXT layer. Tags that still carry an old in-place sprinkler count are skipped (run `FFUNAPPEND` first).
 - `HVACROOMEXPORT` — Directly exports selected (or all) room tags in the drawing to a naturally sorted `.csv` file ready for Excel.
 
 ## Calculation Pipeline

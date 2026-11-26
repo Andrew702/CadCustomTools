@@ -14,6 +14,25 @@
   )
 )
 
+;; Helper: selected pipe size unit
+(defun ff-dlg-get-pipe-unit ()
+  (if (= (get_tile "pu_mm") "1") "mm" "inch")
+)
+
+;; Helper: schedule chosen in the custom_sched popup
+(defun ff-dlg-get-custom-sched (/ idx)
+  (setq idx (atoi (get_tile "custom_sched")))
+  (if (< idx (length *ff-sched-names*))
+    (nth idx *ff-sched-names*)
+    "Ordinary"
+  )
+)
+
+;; Enable the custom pipe schedule popup only for the Custom hazard
+(defun ff-dlg-sync-sched ()
+  (mode_tile "custom_sched" (if (= (ff-dlg-get-hazard) "Custom") 0 1))
+)
+
 ;; Callback: unit preset radio clicked
 (defun ff-dlg-on-preset (preset)
   (cond
@@ -45,6 +64,7 @@
     ((= haz "Extra")    (set_tile "cov_area" "9.3"))
     ((= haz "Custom")   (mode_tile "cov_area" 2))
   )
+  (ff-dlg-sync-sched)
   (ff-dlg-update-preview)
 )
 
@@ -63,12 +83,13 @@
     )
     (set_tile "h_custom" "1")
   )
+  (ff-dlg-sync-sched)
   (ff-dlg-update-preview)
 )
 
 ;; Callback: update live label preview inside dialog
 (defun ff-dlg-update-preview (/ rt sn ex prStr pr ml sep biasStr bias rmode
-                                covStr cov sampleArea sprCount)
+                                covStr cov sampleArea sprCount pipeSize)
   (setq rt      (vl-string-trim " \t" (get_tile "rtype"))
         sn      (vl-string-trim " \t" (get_tile "startnum"))
         ex      (get_tile "extra")
@@ -91,10 +112,13 @@
   ;; Sample scaled area = 24.53 m2 before bias and rounding
   (setq sampleArea (ct-calc-area 24.53 1.0 bias pr rmode)
         sprCount   (ff-calc-sprinklers sampleArea cov)
+        pipeSize   (ff-calc-pipe-size sprCount
+                     (ff-pipe-schedule (ff-dlg-get-hazard) (ff-dlg-get-custom-sched))
+                     (ff-dlg-get-pipe-unit))
   )
 
   (set_tile "preview"
-    (ff-format-label (strcat rt "#" sn) sampleArea pr sprCount ex sep)
+    (ff-format-label (strcat rt "#" sn) sampleArea pr sprCount pipeSize ex sep T)
   )
 )
 
@@ -169,6 +193,8 @@
            *ff-hazard*      (ff-dlg-get-hazard)
            *ff-cov-area*    cov
            *ff-cov-str*     covStr
+           *ff-pipe-unit*   (ff-dlg-get-pipe-unit)
+           *ff-custom-sched* (ff-dlg-get-custom-sched)
            *ff-multiline*   (get_tile "multiline")
            *ff-keepbndry*   (get_tile "keepbndry")
            *ff-fast-bndry*  (get_tile "fastbndry")
@@ -207,6 +233,7 @@
           (setq *ff-dlg-layers* (ct-get-local-layers))
           (ct-dlg-fill-list "mtext_layer" *ff-dlg-layers*)
           (ct-dlg-fill-list "bndry_layer" *ff-dlg-layers*)
+          (ct-dlg-fill-list "custom_sched" *ff-sched-names*)
 
           ;; Populate tiles from session state
           (set_tile "rtype"       *ff-rtype*)
@@ -222,6 +249,8 @@
           (set_tile "fastbndry"   *ff-fast-bndry*)
           (set_tile "mtext_layer" (itoa (ct-dlg-list-index *ff-mtext-layer* *ff-dlg-layers*)))
           (set_tile "bndry_layer" (itoa (ct-dlg-list-index *ff-bndry-layer* *ff-dlg-layers*)))
+          (set_tile "custom_sched" (itoa (ct-dlg-list-index *ff-custom-sched* *ff-sched-names*)))
+          (set_tile (if (= *ff-pipe-unit* "mm") "pu_mm" "pu_inch") "1")
 
           (cond
             ((= *ff-preset* "mm") (set_tile "p_mm" "1"))
@@ -243,6 +272,7 @@
 
           ;; Initial enable/disable state
           (mode_tile "bndry_layer" (if (= *ff-keepbndry* "1") 0 1))
+          (ff-dlg-sync-sched)
           (ff-dlg-update-preview)
 
           ;; Wire tile callbacks
@@ -266,6 +296,9 @@
           (action_tile "h_extra"   "(ff-dlg-on-hazard \"Extra\")")
           (action_tile "h_custom"  "(ff-dlg-on-hazard \"Custom\")")
           (action_tile "cov_area"  "(ff-dlg-on-cov)")
+          (action_tile "custom_sched" "(ff-dlg-update-preview)")
+          (action_tile "pu_inch"   "(ff-dlg-update-preview)")
+          (action_tile "pu_mm"     "(ff-dlg-update-preview)")
           (action_tile "multiline" "(ff-dlg-update-preview)")
           (action_tile "keepbndry" "(ct-dlg-on-keepbndry-toggle)")
 

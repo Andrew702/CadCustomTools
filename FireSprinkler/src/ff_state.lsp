@@ -22,6 +22,11 @@
 (if (not *ff-cov-area*)    (setq *ff-cov-area*    18.6))      ; Coverage area per sprinkler (m2)
 (if (not *ff-cov-str*)     (setq *ff-cov-str*     "18.6"))    ; Display string for coverage input
 
+;; NFPA 13 pipe schedule (steel) options
+(if (not *ff-pipe-unit*)    (setq *ff-pipe-unit*    "inch"))     ; "inch" or "mm"
+(if (not *ff-custom-sched*) (setq *ff-custom-sched* "Ordinary")) ; schedule used when hazard = "Custom"
+(setq *ff-sched-names* '("Light" "Ordinary" "Extra"))             ; custom_sched popup items
+
 ;; Output & layer options
 (if (not *ff-multiline*)   (setq *ff-multiline*   "0"))          ; "1" = Multi-line, "0" = Single-line
 (if (not *ff-keepbndry*)   (setq *ff-keepbndry*   "0"))          ; "1" = Keep area polyline, "0" = Delete

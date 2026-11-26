@@ -77,6 +77,12 @@ For every JSONL file being audited:
   6. Counter consistency: `num_after == num_before + 1`.
 - **`TAG_UNDONE`**:
   - If `num_before > 0`, `num_after` must equal `num_before - 1`.
+- **`APPEND_ITEM`** (HVACAPPEND / dialog Append to Sprinkler Tags):
+  - When `action` is `"created"` or `"updated"`: `rt_handle` non-empty and `!= src_handle`. When `"refreshed"` (the selected HVAC tag itself; `source` `LINKED_TAG`/`OWN_XDATA`): `rt_handle == src_handle`. In all three: if `chw_en == true`, `chw_gpm == round_nearest((area_m2 / ton_factor) * 2.4, prec)`; if `pipe_en == true`, `pipe_size` non-empty and matches the EDRC table.
+  - `source == "NONE"` means the selected MTEXT was neither a Pick Rooms sprinkler tag nor an HVAC tag (FFAPPEND tag with live link, old in-place tag, plain text, or no area). A high rate is worth pointing out.
+  - Within one run, the same `src_handle` should not be `"created"` twice.
+- **`APPEND_COMPLETE`**:
+  - `created + updated + refreshed + skipped == selected_count`.
 - **`EXPORT_COMPLETE`**:
   - `parsed_rows + skipped_rows == entity_count`.
   - Flag if `skipped_rows > 0` (corrupted/legacy XDATA).
@@ -89,11 +95,14 @@ For every JSONL file being audited:
   3. Flag if `cov_area <= 0` or `area_m2 <= 0`.
   4. Recompute `expected_spr = max(1, math.ceil(area_m2 / cov_area - 1e-9))` for `area_m2 > 0`; flag if `sprinklers != expected_spr`.
   5. Counter consistency: `num_after == num_before + 1`.
+  6. `pipe_size` matches the NFPA 13 steel pipe schedule for `sprinklers` on `pipe_schedule` and `pipe_unit` (table in the `fire-sprinkler` skill): first row with `sprinklers <= max`, else `">" + largest size`.
 - **`APPEND_ITEM`**:
-  - When `updated == true`, verify `sprinklers == max(1, math.ceil(area_m2 / cov_area - 1e-9))`.
-  - Flag high rates of `updated == false` (`source == "NONE"`).
+  - When `action` is `"created"` or `"updated"`: `ff_handle` non-empty, `src_handle` non-empty and different from `ff_handle`. When `"refreshed"` (the selected sprinkler tag itself; `source` `LINKED_TAG`/`OWN_XDATA`): `ff_handle == src_handle`. In all three: `sprinklers == max(1, math.ceil(area_m2 / cov_area - 1e-9))`; `pipe_size` matches the schedule table for `sprinklers` on `schedule`.
+  - Flag high rates of `action == "skipped"` (`source == "NONE"`: no room area data, an HVACAPPEND HVAC tag whose sprinkler tag still exists, or an old in-place appended tag with both apps that needs FFUNAPPEND). Selected sprinkler tags are not skipped; they show `action == "refreshed"`.
+  - Within one run, the same `src_handle` should not be `"created"` twice (would mean a duplicate sprinkler tag).
+- **`PIPE_OVER_SCHEDULE`** (WARN): room exceeds the schedule's last row; `pipe_size` starts with `">"`. Expected for very large rooms, worth pointing out.
 - **`APPEND_COMPLETE`**:
-  - `updated + skipped == selected_count`.
+  - `created + updated + refreshed + skipped == selected_count`.
 - **`EXPORT_COMPLETE`**:
   - `parsed_rows + skipped_rows == entity_count`.
 

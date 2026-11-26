@@ -118,24 +118,30 @@
 (setq *ff-loaded* (ff-load-modules))
 
 ;; Helper: compute area/sprinklers, place MTEXT, print status, bump counter
-(defun ff-place-room-tag (placePt rawArea / areaM2 sprCount roomName sep labelStr mtextEnt numBefore)
+(defun ff-place-room-tag (placePt rawArea / areaM2 sprCount pipeSched pipeSize
+                                             roomName sep labelStr mtextEnt numBefore)
   (setq numBefore *ff-num*
         areaM2    (ct-calc-area rawArea *ff-factor* *ff-bias* *ff-prec* *ff-round-mode*)
         sprCount  (ff-calc-sprinklers areaM2 *ff-cov-area*)
+        pipeSched (ff-pipe-schedule *ff-hazard* *ff-custom-sched*)
+        pipeSize  (ff-calc-pipe-size sprCount pipeSched *ff-pipe-unit*)
         roomName  (strcat *ff-rtype* "#" (itoa *ff-num*))
         sep       (if (= *ff-multiline* "1") "\\P" " ")
-        labelStr  (ff-format-label roomName areaM2 *ff-prec* sprCount *ff-extra* sep)
+        labelStr  (ff-format-label roomName areaM2 *ff-prec* sprCount pipeSize *ff-extra* sep nil)
         mtextEnt  (ff-create-room-mtext
-                    placePt *ff-height* labelStr roomName *ff-rtype* areaM2
-                    *ff-hazard* *ff-cov-area* sprCount *ff-mtext-layer*
+                    placePt *ff-height* labelStr 5 *ff-mtext-layer*
+                    (ff-build-xdata-app roomName *ff-rtype* areaM2 *ff-hazard* *ff-cov-area*
+                                        sprCount pipeSched pipeSize *ff-pipe-unit* nil)
                   )
   )
   (princ
     (strcat "\nPlaced: " roomName
             " -> " (rtos areaM2 2 *ff-prec*) " m2"
             " | " *ff-hazard*
-            " | Sprinklers: " (itoa sprCount))
+            " | Sprinklers: " (itoa sprCount)
+            " | Pipe: " pipeSize)
   )
+  (if mtextEnt (ff-log-pipe-over roomName sprCount pipeSched pipeSize))
   (ff-set-count *ff-rtype* *ff-num*)
   (setq *ff-num* (1+ *ff-num*))
   (ff-log-event (if mtextEnt "INFO" "ERROR") "TAG_PLACED"
@@ -153,6 +159,9 @@
       (cons "hazard"       *ff-hazard*)
       (cons "cov_area"     (float *ff-cov-area*))
       (cons "sprinklers"   sprCount)
+      (cons "pipe_schedule" pipeSched)
+      (cons "pipe_unit"    *ff-pipe-unit*)
+      (cons "pipe_size"    pipeSize)
       (cons "layer"        *ff-mtext-layer*)
       (cons "mtext_handle" (ff-log-handle mtextEnt))
       (cons "label"        labelStr)
@@ -168,6 +177,7 @@
                         ent selRes previewEnt previewOwned lastMtext
                         placedCnt undoneCnt undoHandle numBefore outcome)
   (defun *error* (msg)
+    (if ct-undo-end (ct-undo-end))
     (if previewEnt (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if ff-log-error
@@ -249,7 +259,7 @@
                  keepLoop nil
            )
           )
-          ;; Append Sprinklers to existing MTEXT area tags
+          ;; Append: create/update a separate sprinkler tag under each room tag
           ((= rc 3)
            (ff-append-sprinklers-to-selection)
            (setq outcome  "appended"
@@ -441,10 +451,11 @@
 )
 
 ;; --------------------------------------------------------------------------
-;; COMMAND: FFAPPEND (direct shortcut to append sprinklers to selected tags)
+;; COMMAND: FFAPPEND (direct shortcut: sprinkler tags under selected room tags)
 ;; --------------------------------------------------------------------------
 (defun c:FFAPPEND (/ *error*)
   (defun *error* (msg)
+    (if ct-undo-end (ct-undo-end))
     (if ff-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
         (ff-log-error msg)

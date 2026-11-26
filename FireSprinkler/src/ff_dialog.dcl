@@ -76,14 +76,30 @@ ffsprinkler_dlg : dialog {
       : radio_button { key = "h_extra";  label = "Extra (9.3)"; }
       : radio_button { key = "h_custom"; label = "Custom"; }
     }
-    : edit_box {
-      key = "cov_area";
-      label = "Area / Sprinkler (m2):";
-      edit_width = 12;
+    : row {
+      : edit_box {
+        key = "cov_area";
+        label = "Area / Sprinkler (m2):";
+        edit_width = 12;
+      }
+      : popup_list {
+        key = "custom_sched";
+        label = "Custom Pipe Schedule:";
+        edit_width = 12;
+      }
+    }
+    : radio_row {
+      label = "Pipe Size Unit:";
+      : radio_button { key = "pu_inch"; label = "Inch"; }
+      : radio_button { key = "pu_mm";   label = "mm"; }
     }
     : text {
       key = "ff_hint";
       label = "Sprinklers = ceil(Room Area / Area per Sprinkler)  [rounded UP]";
+    }
+    : text {
+      key = "ff_pipe_hint";
+      label = "Pipe = NFPA 13 pipe schedule (steel) for the room's sprinkler count";
     }
   }
 
@@ -138,8 +154,8 @@ ffsprinkler_dlg : dialog {
     }
     : button {
       key = "append";
-      label = "Append to Tags";
-      width = 16;
+      label = "Append Sprinkler Tags";
+      width = 22;
     }
     : button {
       key = "export";

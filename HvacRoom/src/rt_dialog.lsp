@@ -202,7 +202,7 @@
   )
 )
 
-;; Show modal dialog (returns: 1 = Pick Rooms, 2 = Export CSV, 0 = Cancel)
+;; Show modal dialog (returns: 1 = Pick Rooms, 2 = Export CSV, 3 = Append to Sprinkler Tags, 0 = Cancel)
 (defun rt-show-dialog (/ dclPath dclId rc)
   (setq dclPath (strcat *rt-root-dir* "src/rt_dialog.dcl"))
   (if (not (findfile dclPath))
@@ -295,6 +295,7 @@
           (action_tile "keepbndry" "(ct-dlg-on-keepbndry-toggle)")
 
           (action_tile "pick"   "(if (rt-dlg-validate-and-save) (done_dialog 1))")
+          (action_tile "append" "(if (rt-dlg-validate-and-save) (done_dialog 3))")
           (action_tile "export" "(done_dialog 2)")
           (action_tile "cancel" "(done_dialog 0)")
 

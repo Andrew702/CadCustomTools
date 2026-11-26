@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; HvacRoom/HvacRoom.lsp - Entry Point & Module Loader for HvacRoom (ZWCAD)
-;;; Commands: HVACROOM, HVACROOMEXPORT, RTDEBUG
+;;; Commands: HVACROOM, HVACAPPEND, HVACROOMEXPORT, RTDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -132,8 +132,9 @@
         sep       (if (= *rt-multiline* "1") "\\P" " ")
         labelStr  (rt-format-label roomName areaM2 *rt-prec* *rt-extra* sep chwEn chwGpm pipeStr nil)
         mtextEnt  (rt-create-room-mtext
-                    placePt *rt-height* labelStr roomName *rt-rtype* areaM2
-                    chwEn chwGpm *rt-ton-factor* pipeStr *rt-mtext-layer*
+                    placePt *rt-height* labelStr 5 *rt-mtext-layer*
+                    (rt-build-xdata-app roomName *rt-rtype* areaM2
+                                        chwEn chwGpm *rt-ton-factor* pipeStr nil)
                   )
   )
   (setq statusMsg (strcat "\nPlaced: " roomName " -> " (rtos areaM2 2 *rt-prec*) " m2"))
@@ -180,6 +181,7 @@
                      ent selRes previewEnt previewOwned lastMtext
                      placedCnt undoneCnt undoHandle numBefore outcome)
   (defun *error* (msg)
+    (if ct-undo-end (ct-undo-end))
     (if previewEnt (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if rt-log-error
@@ -261,6 +263,13 @@
           ((= rc 2)
            (rt-do-export)
            (setq outcome  "exported"
+                 keepLoop nil
+           )
+          )
+          ;; Append: create/update a linked HVAC tag above each sprinkler tag
+          ((= rc 3)
+           (rt-append-to-sprinkler-tags)
+           (setq outcome  "appended"
                  keepLoop nil
            )
           )
@@ -448,6 +457,44 @@
 )
 
 ;; --------------------------------------------------------------------------
+;; COMMAND: HVACAPPEND (HVAC tags above selected FireSprinkler room tags)
+;; --------------------------------------------------------------------------
+(defun c:HVACAPPEND (/ *error*)
+  (defun *error* (msg)
+    (if ct-undo-end (ct-undo-end))
+    (if rt-log-error
+      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+        (rt-log-error msg)
+        (rt-log-end "cancelled" nil)
+      )
+    )
+    (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+      (princ (strcat "\nError: " msg))
+    )
+    (princ)
+  )
+  (if (not *rt-loaded*)
+    (setq *rt-loaded* (rt-load-modules))
+  )
+  (if *rt-loaded*
+    (progn
+      (regapp "ROOMTAG_DATA")
+      (rt-log-begin "HVACAPPEND"
+        (list
+          (cons "chw_en"     (rt-log-bool (= *rt-chw-en* "1")))
+          (cons "ton_factor" (float *rt-ton-factor*))
+          (cons "pipe_en"    (rt-log-bool (= *rt-pipe-en* "1")))
+        )
+      )
+      (rt-append-to-sprinkler-tags)
+      (rt-log-end "done" nil)
+    )
+    (princ "\nHvacRoom modules are not loaded.")
+  )
+  (princ)
+)
+
+;; --------------------------------------------------------------------------
 ;; COMMAND: HVACROOMEXPORT (direct shortcut without opening dialog)
 ;; --------------------------------------------------------------------------
 (defun c:HVACROOMEXPORT (/ *error*)
@@ -492,6 +539,6 @@
 )
 
 (if *rt-loaded*
-  (princ "\nHvacRoom loaded. Commands: HVACROOM, HVACROOMEXPORT, RTDEBUG\n")
+  (princ "\nHvacRoom loaded. Commands: HVACROOM, HVACAPPEND, HVACROOMEXPORT, RTDEBUG\n")
 )
 (princ)

@@ -144,4 +144,116 @@
   )
 )
 
+;; --------------------------------------------------------------------------
+;; Linked tags (one tool's tag placed next to another tool's tag)
+;; --------------------------------------------------------------------------
+
+;; Replace appName's XDATA on ent with xdApp ("APPNAME" (code . val) ...),
+;; keeping every other app's XDATA. Returns entmod's result (nil on failure).
+(defun ct-replace-xdata-app (ent xdApp / appUp edata oldXd otherXd newXd)
+  (regapp (car xdApp))
+  (setq appUp   (strcase (car xdApp))
+        edata   (entget ent '("*"))
+        oldXd   (cdr (assoc -3 edata))
+        otherXd (vl-remove-if '(lambda (x) (= (strcase (car x)) appUp)) oldXd)
+        newXd   (cons -3 (append otherXd (list xdApp)))
+  )
+  (if (assoc -3 edata)
+    (entmod (subst newXd (assoc -3 edata) edata))
+    (entmod (append edata (list newXd)))
+  )
+)
+
+;; 1005 link handle stored in ent's appName XDATA, or nil
+(defun ct-xdata-link-handle (ent appName)
+  (cdr (assoc 1005 (cdr (assoc appName (cdr (assoc -3 (entget ent (list appName))))))))
+)
+
+;; Rewrite an existing tag in place: XDATA first (exports read it, so it must
+;; never lag the text), then the label text, then the layer (layerChoice via
+;; ct-resolve-layer; "<Current>" moves it to CLAYER). Position and height kept.
+;; Returns T on success, nil if any step failed (e.g. locked layer).
+(defun ct-update-tag (ent xdApp labelStr layerChoice / obj lay)
+  (setq obj (vlax-ename->vla-object ent)
+        lay (ct-resolve-layer layerChoice)
+  )
+  (if (null lay) (setq lay (getvar "CLAYER")))
+  (and (entget ent)
+       (ct-replace-xdata-app ent xdApp)
+       (not (vl-catch-all-error-p
+              (vl-catch-all-apply 'vla-put-TextString (list obj labelStr))))
+       (not (vl-catch-all-error-p
+              (vl-catch-all-apply 'vla-put-Layer (list obj lay))))
+  )
+)
+
+;; T when ent's appName XDATA links (1005) to an entity that still exists
+(defun ct-xdata-link-alive-p (ent appName / h e)
+  (and (setq h (ct-xdata-link-handle ent appName))
+       (setq e (handent h))
+       (entget e)
+       T)
+)
+
+;; All MTEXT whose appName XDATA carries a 1005 link:
+;; list of (UPPER_SOURCE_HANDLE . ename)
+(defun ct-linked-tag-map (appName / ss i e h out)
+  (setq ss (ssget "_X" (list '(0 . "MTEXT") (list -3 (list appName))))
+        i  0
+  )
+  (if ss
+    (repeat (sslength ss)
+      (setq e (ssname ss i)
+            h (ct-xdata-link-handle e appName)
+      )
+      (if h (setq out (cons (cons (strcase h) e) out)))
+      (setq i (1+ i))
+    )
+  )
+  out
+)
+
+;; Insertion point (UCS) next to a tag, from its WCS bounding box:
+;;   side "below": bbox bottom-centre minus half a text height (use attach 2 Top-Center)
+;;   side "above": bbox top-centre plus half a text height (use attach 8 Bottom-Center)
+;; Returns nil if the bounding box can't be read.
+(defun ct-point-next-to-tag (obj height side / res minPt maxPt p1 p2)
+  (setq res (vl-catch-all-apply 'vla-GetBoundingBox (list obj 'minPt 'maxPt)))
+  (if (vl-catch-all-error-p res)
+    nil
+    (progn
+      (setq p1 (vlax-safearray->list minPt)
+            p2 (vlax-safearray->list maxPt)
+      )
+      (trans
+        (list (/ (+ (car p1) (car p2)) 2.0)
+              (if (= side "above")
+                (+ (cadr p2) (* 0.5 height))
+                (- (cadr p1) (* 0.5 height)))
+              (caddr p1))
+        0 1
+      )
+    )
+  )
+)
+
+;; --------------------------------------------------------------------------
+;; Undo grouping for batch edits. *ct-undo-open* is common's own flag so a
+;; tool's *error* handler can close a group left open by a cancel/error.
+;; --------------------------------------------------------------------------
+(defun ct-undo-begin ()
+  (ct-undo-end) ; close a stale group left open by an earlier failed run
+  (vla-StartUndoMark (vla-get-ActiveDocument (vlax-get-acad-object)))
+  (setq *ct-undo-open* T)
+)
+
+(defun ct-undo-end ()
+  (if *ct-undo-open*
+    (progn
+      (vla-EndUndoMark (vla-get-ActiveDocument (vlax-get-acad-object)))
+      (setq *ct-undo-open* nil)
+    )
+  )
+)
+
 (princ)

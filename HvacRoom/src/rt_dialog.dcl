@@ -152,6 +152,11 @@ roomtag_dlg : dialog {
       width = 14;
     }
     : button {
+      key = "append";
+      label = "Append to Sprinkler Tags";
+      width = 24;
+    }
+    : button {
       key = "export";
       label = "Export Excel (CSV)";
       width = 18;

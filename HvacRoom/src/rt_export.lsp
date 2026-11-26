@@ -6,7 +6,8 @@
 
 ;; Parse a single MTEXT entity's ROOMTAG_DATA XDATA into a row list:
 ;;   (roomName rtype areaM2 chwEnabled chwGpm pipeEnabled pipeSize)
-;; Backward-compatible with v1 (3-item) and v1.1 (6-item) tags.
+;; Backward-compatible with v1 (3-item) and v1.1 (6-item) tags; item 8 (1005
+;; link on HVACAPPEND tags, v3+) is ignored here.
 (defun rt-parse-xdata (xd / name rtype area chwEn chwGpm pipeEn pipeSize)
   (if (and xd (>= (length xd) 3))
     (progn

@@ -1,6 +1,6 @@
 ---
 name: hvac-room
-description: Technical documentation and debugging reference for the ZWCAD HvacRoom AutoLISP tool (HVACROOM, HVACROOMEXPORT, RTDEBUG). Use when modifying, troubleshooting, or auditing HvacRoom behavior, CHW flow/pipe sizing calculations, ROOMTAG_DATA XDATA, or HvacRoom JSONL debug logs.
+description: Technical documentation and debugging reference for the ZWCAD HvacRoom AutoLISP tool (HVACROOM, HVACAPPEND, HVACROOMEXPORT, RTDEBUG). Use when modifying, troubleshooting, or auditing HvacRoom behavior, CHW flow/pipe sizing calculations, ROOMTAG_DATA XDATA, or HvacRoom JSONL debug logs.
 ---
 
 # HvacRoom (ZWCAD AutoLISP Tool)
@@ -13,19 +13,20 @@ All symbols use the isolated `rt-` / `*rt-*` namespace so `HvacRoom` can be load
 
 | File | Responsibility |
 | --- | --- |
-| `HvacRoom/HvacRoom.lsp` | Entry point, root-directory resolver (`rt-resolve-root-dir`), module loader (`rt-load-modules`, which loads `common/` first via `rt-load-common`), tag placement helper (`rt-place-room-tag`), and commands `HVACROOM`, `HVACROOMEXPORT`, `RTDEBUG`. |
+| `HvacRoom/HvacRoom.lsp` | Entry point, root-directory resolver (`rt-resolve-root-dir`), module loader (`rt-load-modules`, which loads `common/` first via `rt-load-common`), tag placement helper (`rt-place-room-tag`), and commands `HVACROOM`, `HVACAPPEND`, `HVACROOMEXPORT`, `RTDEBUG`. |
 | `common/ct_*.lsp` (shared) | Loaded before `src/`. Used here: validators/rounding/area (`ct-valid-number-p`, `ct-valid-uint-p`, `ct-round-val`, `ct-calc-area`), layers/boundary/preview (`ct-get-local-layers`, `ct-resolve-layer`, `ct-get-area-at` via `_.-boundary`, `ct-get-area-from-ent` via `vla-get-Area`, `ct-show-preview`, `ct-clear-preview`), dialog helpers (`ct-dlg-*`), CSV/sort (`ct-csv-escape`, `ct-compare-room-rows`: `Cafe#2` < `Cafe#10`). See the `common-runtime` skill. |
 | `HvacRoom/src/rt_log.lsp` | Thin wrapper over the shared logger `common/ct_log.lsp`: registers `"HvacRoom"` (`ct-log-register`) and maps `rt-log-begin/event/end/error/bool/handle/debug-cmd` to the `ct-log-*` functions. Writes `HvacRoom/logs/hvacroom_YYYYMMDD.jsonl` (fallback `TEMPPREFIX`). |
 | `HvacRoom/src/rt_state.lsp` | Persistent session defaults (`*rt-*`) and per-room-type counters `rt-get-count` / `rt-set-count` (wrappers binding `*rt-counts*` to `ct-get-count` / `ct-set-count`). |
 | `HvacRoom/src/rt_math.lsp` | CHW GPM (`rt-calc-chw`), `EDRC-STD-H-PD-001` pipe table (`*rt-pipe-table*`, `rt-calc-pipe-size`), and label formatting (`rt-format-label`). |
-| `HvacRoom/src/rt_cad.lsp` | `MTEXT` + `ROOMTAG_DATA` XDATA creation (`rt-create-room-mtext`). |
+| `HvacRoom/src/rt_cad.lsp` | XDATA builder (`rt-build-xdata-app`), `MTEXT` creation (`rt-create-room-mtext`), FireSprinkler source reader (`rt-read-sprinkler-room`), self-refresh reader (`rt-read-self-info`), and batch append (`rt-append-to-sprinkler-tags`, using the shared `ct-replace-xdata-app`, `ct-linked-tag-map`, `ct-point-next-to-tag`, `ct-undo-begin/end`). |
 | `HvacRoom/src/rt_dialog.dcl` | Static modal dialog layout (`roomtag_dlg`). |
-| `HvacRoom/src/rt_dialog.lsp` | Dialog initialization, preset/unit sync, live ASCII preview, input validation (`rt-dlg-validate-and-save`), and `rt-show-dialog` (returns `1`=Pick, `2`=Export, `0`=Cancel). |
+| `HvacRoom/src/rt_dialog.lsp` | Dialog initialization, preset/unit sync, live ASCII preview, input validation (`rt-dlg-validate-and-save`), and `rt-show-dialog` (returns `1`=Pick, `2`=Export, `3`=Append to Sprinkler Tags, `0`=Cancel). |
 | `HvacRoom/src/rt_export.lsp` | Backward-compatible `ROOMTAG_DATA` XDATA parsing (`rt-parse-xdata`) and Excel CSV export with `=SUM(...)` totals (`rt-do-export`). |
 
 ## Commands
 
 - `HVACROOM`: Opens `roomtag_dlg`, then loops in Point-Pick (`getpoint` + `_.-boundary`) or Select (`entsel` + `vla-get-Area`) mode. Supports `[Select/Pick/Undo/Dialog] <Done>`.
+- `HVACAPPEND` (also the dialog's **Append to Sprinkler Tags** button): select FireSprinkler tags; for each **Pick Rooms** sprinkler tag (`FFSPRINKLER_DATA` with no live 1005 link and no `ROOMTAG_DATA`; an FFAPPEND tag whose HVAC tag was erased qualifies again) a separate HVAC tag is placed **above** it (Bottom-Center at bbox top-centre plus half a text height; text height copied; dialog MTEXT layer). Room name, rtype and area come from the sprinkler tag as-is; CHW / pipe use the current dialog settings. The new tag's `ROOMTAG_DATA` item 8 is `(1005 . sprinklerTagHandle)`; re-running updates that linked tag in place (position kept). Sprinkler tags are never modified. FFAPPEND-made sprinkler tags are skipped (they already sit under an HVAC tag), and FFAPPEND in turn skips HVAC tags whose linked sprinkler tag still exists. Selecting an **HVAC tag** instead recalculates that tag itself with the last dialog CHW / pipe settings (`rt-read-self-info`): HVACAPPEND tags take name/area from their linked sprinkler tag while it exists (`source = "LINKED_TAG"`), else their own XDATA (`"OWN_XDATA"`, link kept); HVACROOM Pick tags use their own XDATA. Old in-place appended tags (both `ROOMTAG_DATA` and `FFSPRINKLER_DATA`) are skipped; clean them with FFUNAPPEND first. Every updated or refreshed tag goes through `ct-update-tag` (XDATA, then text, then layer = dialog MTEXT layer, `<Current>` = CLAYER); position and height are kept.
 - `HVACROOMEXPORT`: Directly runs `rt-do-export` without opening the dialog (prompts to select tags or press Enter for all `ROOMTAG_DATA` MTEXT entities in drawing).
 - `RTDEBUG`: Interactive debug logger control `[On/Off/Path/Clear/Status] <Status>`.
 
@@ -58,6 +59,7 @@ Attached to each created `MTEXT` under `-3`:
 - `5`: `(1040 . tonFactor)` — Area Ton Factor (v1.1+)
 - `6`: `(1070 . pipeEnInt)` — `1` or `0` (v2+)
 - `7`: `(1000 . pipeSize)` — e.g. `"20mm"`, `"1\""`, or `""` (v2+)
+- `8`: `(1005 . srcHandle)` — HVACAPPEND tags only: handle of the linked FireSprinkler tag (v3+)
 
 `rt-parse-xdata` gracefully reads legacy v1 (3-item) and v1.1 (6-item) tags.
 
@@ -70,6 +72,8 @@ Attached to each created `MTEXT` under `-3`:
 - `BOUNDARY_DETECT`: `mode`, `success`, `raw_area`, `ent_handle`, `fast_bndry`
 - `TAG_PLACED`: full calculation inputs + outputs (`raw_area`, `factor`, `bias`, `round_mode`, `prec`, `area_m2`, `chw_en`, `ton_factor`, `chw_gpm`, `pipe_en`, `pipe_unit`, `pipe_min_idx`, `pipe_size`, `num_before`, `num_after`, `mtext_handle`, `layer`, `label`)
 - `TAG_UNDONE` / `UNDO_EMPTY`: `undone_handle`, `rtype`, `num_before`, `num_after`
+- `APPEND_ITEM`: `src_handle`, `rt_handle`, `room_name`, `area_m2`, `chw_en`, `ton_factor`, `chw_gpm`, `pipe_en`, `pipe_size`, `action` (`"created"` / `"updated"` / `"refreshed"` / `"skipped"`; skipped non-sources log only `src_handle`, `source: "NONE"`, `action`)
+- `APPEND_COMPLETE`: `selected_count`, `created`, `updated`, `refreshed`, `skipped`, `chw_en`, `pipe_en`
 - `EXPORT_COMPLETE` / `EXPORT_EMPTY` / `EXPORT_CANCELLED` / `EXPORT_ERROR`
 
 ## Invariants to Check When Debugging
@@ -77,4 +81,5 @@ Attached to each created `MTEXT` under `-3`:
 - On `TAG_PLACED`: `mtext_handle` is non-null; `area_m2` matches `ct-calc-area`; when `chw_en` is `true`, `chw_gpm` matches `round((area_m2 / ton_factor) * 2.4, prec)` and `ton_factor > 0`; `num_after == num_before + 1`.
 - On `TAG_UNDONE`: `num_after == num_before - 1` (when `num_before > 0`).
 - On `EXPORT_COMPLETE`: `parsed_rows + skipped_rows == entity_count` and `total_area >= 0`.
+- On `APPEND_ITEM` with `action` `created`/`updated`: `rt_handle` non-null and `!= src_handle` (with `refreshed`: `rt_handle == src_handle`); CHW/pipe match the formulas above. On `APPEND_COMPLETE`: `created + updated + refreshed + skipped == selected_count`.
 - Every `RUN_START` has a matching `RUN_END` or `ERROR` with the same `run_id`.

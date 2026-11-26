@@ -19,14 +19,79 @@
 )
 
 ;; --------------------------------------------------------------------------
-;; Label Formatting (shared by MTEXT creation and Dialog live preview)
-;;   sep: "\\P" for multi-line MTEXT, " | " for preview, " " for single-line
+;; NFPA 13 Pipe Schedule (steel), per hazard class.
+;;   Row: (maxSprinklers inchLabel mmLabel); the first row whose max >= count
+;;   gives the size. Above the last row -> ">" + largest size.
 ;; --------------------------------------------------------------------------
-(defun ff-format-label (roomName areaM2 prec sprCount extra sep / out)
+(setq *ff-pipe-tables*
+  (list
+    (cons "Light"
+      '((2 "1\""     "25mm") (3 "1-1/4\"" "32mm") (5 "1-1/2\"" "40mm")
+        (10 "2\""    "50mm") (30 "2-1/2\"" "65mm") (60 "3\""    "80mm")
+        (100 "3-1/2\"" "90mm"))
+    )
+    (cons "Ordinary"
+      '((2 "1\""     "25mm") (3 "1-1/4\"" "32mm") (5 "1-1/2\"" "40mm")
+        (10 "2\""    "50mm") (20 "2-1/2\"" "65mm") (40 "3\""    "80mm")
+        (65 "3-1/2\"" "90mm") (100 "4\""  "100mm") (160 "5\""  "125mm")
+        (275 "6\""   "150mm"))
+    )
+    (cons "Extra"
+      '((1 "1\""     "25mm") (2 "1-1/4\"" "32mm") (5 "1-1/2\"" "40mm")
+        (8 "2\""     "50mm") (15 "2-1/2\"" "65mm") (27 "3\""    "80mm")
+        (40 "3-1/2\"" "90mm") (55 "4\""   "100mm") (90 "5\""   "125mm")
+        (150 "6\""   "150mm"))
+    )
+  )
+)
+
+;; Schedule used for sizing: the hazard itself, or customSched for "Custom"
+(defun ff-pipe-schedule (hazard customSched)
+  (if (= hazard "Custom") customSched hazard)
+)
+
+;; Pipe size label for sprCount on schedule ("Light"/"Ordinary"/"Extra"),
+;; unit "inch" or "mm". "" when count <= 0 or schedule unknown.
+(defun ff-calc-pipe-size (sprCount schedule unit / rows found col)
+  (setq rows (cdr (assoc schedule *ff-pipe-tables*))
+        col  (if (= unit "mm") 2 1)
+  )
+  (cond
+    ((or (null rows) (null sprCount) (<= sprCount 0)) "")
+    (T
+     (foreach r rows
+       (if (and (null found) (<= sprCount (car r)))
+         (setq found (nth col r))
+       )
+     )
+     (if found
+       found
+       (strcat ">" (nth col (last rows)))
+     )
+    )
+  )
+)
+
+;; T when the pipe label is an over-schedule ">" value
+(defun ff-pipe-over-p (pipeSize)
+  (and pipeSize (> (strlen pipeSize) 0) (= (substr pipeSize 1 1) ">"))
+)
+
+;; --------------------------------------------------------------------------
+;; Label Formatting (shared by MTEXT creation and Dialog live preview)
+;;   sep: "\P" for multi-line MTEXT, " | " for preview, " " for single-line
+;;   pipeSize: "" omits the Pipe line
+;;   isPreview: non-nil for ASCII-safe DCL preview ("phi "), nil for MTEXT
+;;              (\U+03D5 phi, same symbol HvacRoom uses)
+;; --------------------------------------------------------------------------
+(defun ff-format-label (roomName areaM2 prec sprCount pipeSize extra sep isPreview / out)
   (setq out
     (strcat roomName sep
             "Area: " (rtos areaM2 2 prec) "m2" sep
             "Sprinklers: " (itoa sprCount))
+  )
+  (if (and pipeSize (/= pipeSize ""))
+    (setq out (strcat out sep "Pipe: " (if isPreview "phi " "\\U+03D5 ") pipeSize))
   )
   (if (and extra (/= extra ""))
     (setq out (strcat out sep extra))
@@ -69,43 +134,6 @@
         )
         nil
       )
-    )
-  )
-)
-
-;; --------------------------------------------------------------------------
-;; Append "Sprinklers: <N>" to an existing MTEXT string, or update it in-place
-;; if "Sprinklers:" is already present.
-;; --------------------------------------------------------------------------
-(defun ff-append-or-replace-sprinklers (txt sprCount preferMultiline
-                                        / up pos prefix after len i ch sep)
-  (setq up  (strcase txt)
-        pos (vl-string-search "SPRINKLERS:" up)
-  )
-  (if pos
-    (progn
-      (setq prefix (if (> pos 0) (substr txt 1 pos) "")
-            after  (substr txt (+ pos 12))
-            len    (strlen after)
-            i      1
-      )
-      ;; Skip leading spaces and existing integer digits after "Sprinklers:"
-      (while (and (<= i len) (or (= (substr after i 1) " ") (= (substr after i 1) "\t")))
-        (setq i (1+ i))
-      )
-      (while (and (<= i len)
-                  (>= (ascii (substr after i 1)) 48)
-                  (<= (ascii (substr after i 1)) 57))
-        (setq i (1+ i))
-      )
-      (strcat prefix "Sprinklers: " (itoa sprCount)
-              (if (<= i len) (substr after i) ""))
-    )
-    (progn
-      (setq sep (if (or preferMultiline (vl-string-search "\\P" txt) (vl-string-search "\\p" txt))
-                  "\\P"
-                  " "))
-      (strcat txt sep "Sprinklers: " (itoa sprCount))
     )
   )
 )

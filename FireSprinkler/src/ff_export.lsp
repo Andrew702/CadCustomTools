@@ -5,7 +5,8 @@
 ;; Shared helpers used here live in common/ct_export.lsp (ct-csv-escape, ct-room-sort-key, ct-compare-room-rows).
 
 ;; Parse FFSPRINKLER_DATA XDATA into a row list:
-;;   (roomName rtype areaM2 hazardLabel covArea sprCount)
+;;   (roomName rtype areaM2 hazardLabel covArea sprCount pipeSize)
+;; pipeSize is item 7 (v3+); older 6-item tags give "".
 (defun ff-parse-xdata (xd)
   (if (and xd (>= (length xd) 6))
     (list
@@ -15,6 +16,9 @@
       (cdr (nth 3 xd))
       (cdr (nth 4 xd))
       (cdr (nth 5 xd))
+      (if (and (>= (length xd) 8) (eq (type (cdr (nth 7 xd))) 'STR))
+        (cdr (nth 7 xd))
+        "")
     )
     nil
   )
@@ -76,7 +80,7 @@
               (princ (strcat "\nError: Could not open CSV file for writing: " csvPath))
             )
             (progn
-              (write-line "Room Name,Room Type,Area (m2),Hazard,Sprinklers" fp)
+              (write-line "Room Name,Room Type,Area (m2),Hazard,Sprinklers,Pipe Size" fp)
               (setq rowIdx 1)
               (foreach r rows
                 (setq line
@@ -84,13 +88,14 @@
                           (ct-csv-escape (nth 1 r)) ","
                           (rtos (nth 2 r) 2 *ff-prec*) ","
                           (ct-csv-escape (nth 3 r)) ","
-                          (itoa (nth 5 r)))
+                          (itoa (nth 5 r)) ","
+                          (ct-csv-escape (nth 6 r)))
                 )
                 (write-line line fp)
                 (setq rowIdx (1+ rowIdx))
               )
               (write-line
-                (strcat "TOTAL,,=SUM(C2:C" (itoa rowIdx) "),,=SUM(E2:E" (itoa rowIdx) ")")
+                (strcat "TOTAL,,=SUM(C2:C" (itoa rowIdx) "),,=SUM(E2:E" (itoa rowIdx) "),")
                 fp
               )
               (close fp)
