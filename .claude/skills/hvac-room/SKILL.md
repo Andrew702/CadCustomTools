@@ -26,14 +26,14 @@ All symbols use the isolated `rt-` / `*rt-*` namespace so `HvacRoom` can be load
 
 ## Commands
 
-- `HVACROOM`: Opens `roomtag_dlg`, then loops in Point-Pick (`getpoint` + `_.-boundary`) or Select (`entsel` + `vla-get-Area`) mode. Supports `[Select/Pick/Undo/Dialog] <Done>`.
+- `HVACROOM`: Opens `roomtag_dlg`, then loops in Point-Pick (`getpoint` + `_.-boundary`) or Select (`entsel` + `vla-get-Area`) mode. Supports `[Select/Pick/UPdate/Undo/Dialog] <Done>`. **Update mode** (`UPdate`, sticky until `New`): pick/select the room, then `rt-select-update-tag` (MTEXT with `ROOMTAG_DATA`; tags also carrying `FFSPRINKLER_DATA` are refused), then `rt-update-room-tag` rewrites it via `ct-update-tag` (position/height kept, layer = dialog MTEXT layer). Name kept when `*rt-upd-keep-name* = "1"` (counter unchanged), else `*rt-rtype*#*rt-num*` and the counter advances. The 1005 link is kept; walls nil (Wall Areas off or skipped) keeps the tag's existing walls block. Values come from `rt-calc-tag-values`, shared with `rt-place-room-tag`. One-step undo record `lastAction`: `("new" ent)` or `("update" ent oldText oldXdApp oldLayer numBefore renamed)`, restored by `rt-undo-update`.
 - `HVACAPPEND` (also the dialog's **Append to Sprinkler Tags** button): select FireSprinkler tags; for each **Pick Rooms** sprinkler tag (`FFSPRINKLER_DATA` with no live 1005 link and no `ROOMTAG_DATA`; an FFAPPEND tag whose HVAC tag was erased qualifies again) a separate HVAC tag is placed **above** it (Bottom-Center at bbox top-centre plus half a text height; text height copied; dialog MTEXT layer). Room name, rtype and area come from the sprinkler tag as-is; CHW / pipe use the current dialog settings. The new tag's `ROOMTAG_DATA` item 8 is `(1005 . sprinklerTagHandle)`; re-running updates that linked tag in place (position kept). Sprinkler tags are never modified. FFAPPEND-made sprinkler tags are skipped (they already sit under an HVAC tag), and FFAPPEND in turn skips HVAC tags whose linked sprinkler tag still exists. Selecting an **HVAC tag** instead recalculates that tag itself with the last dialog CHW / pipe settings (`rt-read-self-info`): HVACAPPEND tags take name/area from their linked sprinkler tag while it exists (`source = "LINKED_TAG"`), else their own XDATA (`"OWN_XDATA"`, link kept); HVACROOM Pick tags use their own XDATA. Old in-place appended tags (both `ROOMTAG_DATA` and `FFSPRINKLER_DATA`) are skipped; clean them with FFUNAPPEND first. Every updated or refreshed tag goes through `ct-update-tag` (XDATA, then text, then layer = dialog MTEXT layer, `<Current>` = CLAYER); position and height are kept.
 - `HVACROOMEXPORT`: Directly runs `rt-do-export` without opening the dialog (prompts to select tags or press Enter for all `ROOMTAG_DATA` MTEXT entities in drawing).
 - `RTDEBUG`: Interactive debug logger control `[On/Off/Path/Clear/Status] <Status>`.
 
 ## Persistent Session Globals (`*rt-*`)
 
-- Room & text: `*rt-counts*` (alist `(UPPER_TYPE . lastNum)`), `*rt-rtype*` (`"Cafe"`), `*rt-num*` (`1`), `*rt-extra*` (`""`), `*rt-height*` (`TEXTSIZE` or `250.0`).
+- Room & text: `*rt-counts*` (alist `(UPPER_TYPE . lastNum)`), `*rt-rtype*` (`"Cafe"`), `*rt-num*` (`1`), `*rt-extra*` (`""`), `*rt-height*` (`TEXTSIZE` or `250.0`), `*rt-upd-keep-name*` (`"1"` = Update keeps tag names).
 - Area math: `*rt-preset*` (`"mm"`/`"cm"`/`"m"`/`"custom"`), `*rt-factor*` (`1e-6`), `*rt-factor-str*` (`"1e-6"`), `*rt-bias*` (`0.0`), `*rt-round-mode*` (`"nearest"`/`"up"`/`"down"`), `*rt-prec*` (`2`, range `0..6`).
 - CHW & pipe: `*rt-chw-en*` (`"0"`/`"1"`), `*rt-ton-factor*` (`15.0` m²/ton), `*rt-pipe-en*` (`"0"`/`"1"`), `*rt-pipe-unit*` (`"mm"`/`"inch"`), `*rt-pipe-min-idx*` (`0..20`).
 - Walls (HAP): `*rt-wall-en*` (`"0"`/`"1"`, default off), `*rt-wall-height*` (`3.0` m), `*rt-wall-min-edge*` (`0.30` m), `*rt-wall-height-str*` / `*rt-wall-min-str*` (typed text, shown on reopen), `*rt-north-ang*` (`(dwgFullName angle)` session fallback for North), `*rt-wall-osm*` (OSMODE saved while picking walls; running osnaps are off during the pick).
@@ -74,12 +74,13 @@ Attached to each created `MTEXT` under `-3`:
 ## Debug Log Events (`HvacRoom/logs/hvacroom_YYYYMMDD.jsonl`)
 
 - `MODULE_LOAD`: `root_dir`, `ok`
-- `RUN_START` / `RUN_END` / `ERROR`: lifecycle envelope (`clayer`, `textsize`, `insunits`, `outcome`, `placed_count`, `undone_count`, `elapsed_ms`)
+- `RUN_START` / `RUN_END` / `ERROR`: lifecycle envelope (`clayer`, `textsize`, `insunits`, `outcome`, `placed_count`, `updated_count`, `undone_count`, `elapsed_ms`)
 - `DIALOG_CLOSE`, `DIALOG_VALIDATION_FAIL`, `DIALOG_ERROR`
-- `MODE_SWITCH`: `mode` (`"point"` / `"select"`)
+- `MODE_SWITCH`: `mode` (`"point"` / `"select"`), `update` (Update mode on/off); `BOUNDARY_DETECT` also has `update`
+- `TAG_UPDATED`: `tag_handle`, `old_name`, `new_name`, `name_kept`, `num_before`, `num_after`, `old_area_m2`, `raw_area`, `factor`, `bias`, `round_mode`, `prec`, `area_m2`, `chw_en`, `ton_factor`, `chw_gpm`, `pipe_en`, `pipe_size`, `link_handle`, `wall_en` (walls re-measured), `walls_kept`, `layer`, `success`, `label`
 - `BOUNDARY_DETECT`: `mode`, `success`, `raw_area`, `ent_handle`, `fast_bndry`
 - `TAG_PLACED`: full calculation inputs + outputs (`raw_area`, `factor`, `bias`, `round_mode`, `prec`, `area_m2`, `chw_en`, `ton_factor`, `chw_gpm`, `pipe_en`, `pipe_unit`, `pipe_min_idx`, `pipe_size`, `num_before`, `num_after`, `mtext_handle`, `layer`, `label`)
-- `TAG_UNDONE` / `UNDO_EMPTY`: `undone_handle`, `rtype`, `num_before`, `num_after`
+- `TAG_UNDONE` / `UNDO_EMPTY`: `action` (`"placed"` / `"updated"`), `undone_handle`, `rtype`, `num_before`, `num_after` (`renamed` for updates; WARN with `success: false` when the tag couldn't be restored)
 - `APPEND_ITEM`: `src_handle`, `rt_handle`, `room_name`, `area_m2`, `chw_en`, `ton_factor`, `chw_gpm`, `pipe_en`, `pipe_size`, `action` (`"created"` / `"updated"` / `"refreshed"` / `"skipped"`; skipped non-sources log only `src_handle`, `source: "NONE"`, `action`)
 - `APPEND_COMPLETE`: `selected_count`, `created`, `updated`, `refreshed`, `skipped`, `chw_en`, `pipe_en`
 - `NORTH_SET`: `p1`, `p2` (WCS XY), `angle_deg`
@@ -90,7 +91,8 @@ Attached to each created `MTEXT` under `-3`:
 ## Invariants to Check When Debugging
 
 - On `TAG_PLACED`: `mtext_handle` is non-null; `area_m2` matches `ct-calc-area`; when `chw_en` is `true`, `chw_gpm` matches `round((area_m2 / ton_factor) * 2.4, prec)` and `ton_factor > 0`; `num_after == num_before + 1`.
-- On `TAG_UNDONE`: `num_after == num_before - 1` (when `num_before > 0`).
+- On `TAG_UNDONE` with `action` `placed`: `num_after == num_before - 1` (when `num_before > 0`); with `updated`: `num_after == num_before - 1` if `renamed`, else equal.
+- On `TAG_UPDATED` (success): `area_m2` matches `ct-calc-area`; if `name_kept` then `new_name == old_name` and `num_after == num_before`, else `num_after == num_before + 1`.
 - On `WALLS_CALC`: `exterior_count <= eligible_count <= edge_count`; Σ `areas` ≈ `exterior_len_m * height_m`.
 - On `EXPORT_COMPLETE`: `parsed_rows + skipped_rows == entity_count` and `total_area >= 0`.
 - On `APPEND_ITEM` with `action` `created`/`updated`: `rt_handle` non-null and `!= src_handle` (with `refreshed`: `rt_handle == src_handle`); CHW/pipe match the formulas above. On `APPEND_COMPLETE`: `created + updated + refreshed + skipped == selected_count`.

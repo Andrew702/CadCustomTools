@@ -82,8 +82,15 @@ For every JSONL file being audited:
   - `exterior_count == 0` means all 8 `areas` are 0 (interior room, Enter with no picks).
   - `len_factor ** 2` should equal the run's area `factor` (from `DIALOG_CLOSE`); `height_m > 0`, `min_edge_m > 0`, `0 <= north_deg < 360`.
 - **`NORTH_SET`**: `angle_deg` must equal the angle of `p2 - p1` (degrees, CCW from +X, normalised to 0..360).
+- **`TAG_UPDATED`** (HVACROOM Update mode: existing tag rewritten in place):
+  1. When `success == true`: `tag_handle` non-empty; recompute `area_m2` from `raw_area` exactly as for `TAG_PLACED`; CHW / pipe checks as for `TAG_PLACED`.
+  2. When `success == true`: `name_kept == true` means `new_name == old_name` and `num_after == num_before`; `name_kept == false` means `num_after == num_before + 1`. When `success == false`, `num_after == num_before` always.
+  3. `wall_en` and `walls_kept` are never both true. `wall_en == true` must be preceded by a `WALLS_CALC` INFO event in the same run.
+  4. `success == false` (ERROR) usually means a locked layer; any partial write was rolled back, so the tag should be unchanged.
+  5. A big jump between `old_area_m2` and `area_m2` is worth pointing out (wrong room picked, or a changed scale factor).
 - **`TAG_UNDONE`**:
-  - If `num_before > 0`, `num_after` must equal `num_before - 1`.
+  - `action == "placed"` (or missing, older logs): if `num_before > 0`, `num_after` must equal `num_before - 1`.
+  - `action == "updated"`: `num_after == num_before - 1` when `renamed == true`, else `num_after == num_before`. WARN with `success: false` means the tag couldn't be fully restored (erased or locked layer); the undo record is kept, so a retry may follow.
 - **`APPEND_ITEM`** (HVACAPPEND / dialog Append to Sprinkler Tags):
   - When `action` is `"created"` or `"updated"`: `rt_handle` non-empty and `!= src_handle`. When `"refreshed"` (the selected HVAC tag itself; `source` `LINKED_TAG`/`OWN_XDATA`): `rt_handle == src_handle`. In all three: if `chw_en == true`, `chw_gpm == round_nearest((area_m2 / ton_factor) * 2.4, prec)`; if `pipe_en == true`, `pipe_size` non-empty and matches the EDRC table.
   - `source == "NONE"` means the selected MTEXT was neither a Pick Rooms sprinkler tag nor an HVAC tag (FFAPPEND tag with live link, old in-place tag, plain text, or no area). A high rate is worth pointing out.

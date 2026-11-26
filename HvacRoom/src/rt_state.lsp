@@ -33,6 +33,10 @@
 ;; *rt-north-ang* : (dwgFullName angle) session fallback for North (the drawing copy lives in vlax-ldata)
 ;; *rt-wall-osm*  : OSMODE saved while picking exterior walls (restored by *error*)
 
+;; Update mode (HVACROOM [UPdate]): "1" = updated tags keep their name,
+;; "0" = they get the dialog's Room Type and next number
+(if (not *rt-upd-keep-name*) (setq *rt-upd-keep-name* "1"))
+
 ;; Output & layer options
 (if (not *rt-multiline*)   (setq *rt-multiline*   "0"))          ; "1" = Multi-line, "0" = Single-line
 (if (not *rt-keepbndry*)   (setq *rt-keepbndry*   "0"))          ; "1" = Keep area polyline, "0" = Delete

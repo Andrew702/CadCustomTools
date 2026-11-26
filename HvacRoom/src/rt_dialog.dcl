@@ -162,6 +162,10 @@ roomtag_dlg : dialog {
       key = "fastbndry";
       label = "Fast Boundary (Skip Islands - click near wall)";
     }
+    : toggle {
+      key = "upd_keepname";
+      label = "Update keeps tag name (off = next number)";
+    }
   }
 
   : boxed_column {

@@ -118,17 +118,194 @@
 
 (setq *rt-loaded* (rt-load-modules))
 
+;; Helper: area / CHW / pipe from a raw CAD area with the current dialog
+;; settings. Returns (areaM2 chwEn chwGpm pipeEn pipeStr); shared by new tags
+;; and Update so both always compute the same values.
+(defun rt-calc-tag-values (rawArea / areaM2 chwEn chwGpm pipeEn)
+  (setq areaM2 (ct-calc-area rawArea *rt-factor* *rt-bias* *rt-prec* *rt-round-mode*)
+        chwEn  (= *rt-chw-en* "1")
+        chwGpm (if chwEn (rt-calc-chw areaM2 *rt-ton-factor* *rt-prec*) 0.0)
+        pipeEn (and chwEn (= *rt-pipe-en* "1"))
+  )
+  (list areaM2 chwEn chwGpm pipeEn
+        (if pipeEn (rt-calc-pipe-size chwGpm *rt-pipe-min-idx* *rt-pipe-unit*) nil))
+)
+
+;; Helper: status line text shared by new and updated tags
+(defun rt-tag-status (roomName areaM2 chwEn chwGpm pipeStr walls / msg)
+  (setq msg (strcat roomName " -> " (rtos areaM2 2 *rt-prec*) " m2"))
+  (if chwEn   (setq msg (strcat msg " | CHW: " (rtos chwGpm 2 *rt-prec*) " gpm")))
+  (if pipeStr (setq msg (strcat msg " | phi " pipeStr)))
+  (if walls   (setq msg (strcat msg " | Walls: " (rt-walls-text walls))))
+  msg
+)
+
+;; Prompt for the HVAC room tag to update. Returns its ename, or nil on Enter.
+;; Only MTEXT with ROOMTAG_DATA qualifies; old in-place appended tags (also
+;; carrying FFSPRINKLER_DATA) are refused, as in HVACAPPEND.
+(defun rt-select-update-tag (/ sel ent xdList done result)
+  (while (not done)
+    (setvar "ERRNO" 0)
+    (setq sel (entsel "\nSelect HVAC room tag to update <Cancel>: "))
+    (cond
+      ((and (null sel) (= (getvar "ERRNO") 7))
+       (princ "\nNothing selected. Try again or press Enter to cancel.")
+      )
+      ((null sel) (setq done T))
+      (T
+       (setq ent    (car sel)
+             xdList (cdr (assoc -3 (entget ent '("ROOMTAG_DATA" "FFSPRINKLER_DATA"))))
+       )
+       (cond
+         ((or (/= (cdr (assoc 0 (entget ent))) "MTEXT")
+              (not (assoc "ROOMTAG_DATA" xdList)))
+          (princ "\nThat is not an HVAC room tag.")
+         )
+         ((assoc "FFSPRINKLER_DATA" xdList)
+          (princ "\nThis tag still has an old in-place sprinkler count. Run FFUNAPPEND first.")
+         )
+         (T (setq result ent done T))
+       )
+      )
+    )
+  )
+  result
+)
+
+;; Rewrite an existing HVAC room tag in place from a re-measured room.
+;; Name: kept when *rt-upd-keep-name* = "1", otherwise current Room Type and
+;; next number (counter advances). The 1005 sprinkler link is kept. walls nil
+;; (Wall Areas off or skipped) keeps the wall data already on the tag.
+;; Position and height are kept; layer = dialog MTEXT layer (ct-update-tag).
+;; Returns an undo record
+;;   ("update" ent oldText oldXdApp oldLayer numBefore renamed)
+;; or nil if the tag couldn't be rewritten (e.g. locked layer).
+(defun rt-update-room-tag (tagEnt rawArea walls / obj ed oldXdApp xd oldText oldLayer
+                                                  oldName oldArea linkH keepName roomName rtype
+                                                  vals areaM2 chwEn chwGpm pipeEn pipeStr
+                                                  wallsKept sep labelStr ok numBefore rec)
+  (setq obj       (vlax-ename->vla-object tagEnt)
+        ed        (entget tagEnt '("ROOMTAG_DATA"))
+        oldXdApp  (assoc "ROOMTAG_DATA" (cdr (assoc -3 ed)))
+        xd        (cdr oldXdApp)
+        oldText   (vla-get-TextString obj)
+        oldLayer  (cdr (assoc 8 ed))
+        oldName   (cdr (nth 0 xd))
+        oldArea   (cdr (nth 2 xd))
+        linkH     (cdr (assoc 1005 xd))
+        keepName  (and (= *rt-upd-keep-name* "1") (= (type oldName) 'STR) (/= oldName ""))
+        numBefore *rt-num*
+        wallsKept (and (null walls) (rt-xdata-walls xd) T)
+  )
+  (if (null walls) (setq walls (rt-xdata-walls xd)))
+  (if keepName
+    (setq roomName oldName
+          rtype    (if (= (type (cdr (nth 1 xd))) 'STR) (cdr (nth 1 xd)) *rt-rtype*))
+    (setq roomName (strcat *rt-rtype* "#" (itoa *rt-num*))
+          rtype    *rt-rtype*)
+  )
+  (setq vals     (rt-calc-tag-values rawArea)
+        areaM2   (nth 0 vals)
+        chwEn    (nth 1 vals)
+        chwGpm   (nth 2 vals)
+        pipeEn   (nth 3 vals)
+        pipeStr  (nth 4 vals)
+        sep      (if (= *rt-multiline* "1") "\\P" " ")
+        labelStr (rt-format-label roomName areaM2 *rt-prec* *rt-extra* sep chwEn chwGpm pipeStr nil)
+        ok       (ct-update-tag tagEnt
+                   (rt-build-xdata-app roomName rtype areaM2 chwEn chwGpm *rt-ton-factor*
+                                       pipeStr linkH walls)
+                   labelStr *rt-mtext-layer*)
+  )
+  ;; ct-update-tag can fail after writing part of the tag (e.g. the layer
+  ;; step): put the old XDATA / text / layer back so "nothing changed" holds
+  (if (and (not ok) (entget tagEnt))
+    (rt-undo-update (list "update" tagEnt oldText oldXdApp oldLayer numBefore nil))
+  )
+  (if (and ok (not keepName))
+    (progn
+      (rt-set-count *rt-rtype* *rt-num*)
+      (setq *rt-num* (1+ *rt-num*))
+    )
+  )
+  (if ok
+    (progn
+      (princ (strcat "\nUpdated: " (rt-tag-status roomName areaM2 chwEn chwGpm pipeStr walls)
+                     (if keepName "" (strcat " (was " (if (= (type oldName) 'STR) oldName "?") ")"))))
+      (setq rec (list "update" tagEnt oldText oldXdApp oldLayer numBefore (not keepName)))
+    )
+    (princ "\nCould not update the tag (locked layer?). Nothing changed.")
+  )
+  (rt-log-event (if ok "INFO" "ERROR") "TAG_UPDATED"
+    (list
+      (cons "tag_handle"   (rt-log-handle tagEnt))
+      (cons "old_name"     (if (= (type oldName) 'STR) oldName ""))
+      (cons "new_name"     roomName)
+      (cons "name_kept"    (rt-log-bool keepName))
+      (cons "num_before"   numBefore)
+      (cons "num_after"    *rt-num*)
+      (cons "old_area_m2"  (if (numberp oldArea) (float oldArea) nil))
+      (cons "raw_area"     (float rawArea))
+      (cons "factor"       (float *rt-factor*))
+      (cons "bias"         (float *rt-bias*))
+      (cons "round_mode"   *rt-round-mode*)
+      (cons "prec"         *rt-prec*)
+      (cons "area_m2"      (float areaM2))
+      (cons "chw_en"       (rt-log-bool chwEn))
+      (cons "ton_factor"   (float *rt-ton-factor*))
+      (cons "chw_gpm"      (float chwGpm))
+      (cons "pipe_en"      (rt-log-bool pipeEn))
+      (cons "pipe_size"    (if pipeStr pipeStr ""))
+      (cons "link_handle"  linkH)
+      (cons "wall_en"      (rt-log-bool (and walls (not wallsKept))))
+      (cons "walls_kept"   (rt-log-bool wallsKept))
+      (cons "layer"        *rt-mtext-layer*)
+      (cons "success"      (rt-log-bool ok))
+      (cons "label"        labelStr)
+    )
+  )
+  rec
+)
+
+;; Restore a tag from an rt-update-room-tag undo record. Returns T on success.
+;; The counter goes back as soon as the XDATA (the tag's identity) is restored,
+;; even if the text or layer step then fails; the caller keeps the record on
+;; failure so Undo can be retried.
+(defun rt-undo-update (rec / ent obj xdOk ok)
+  (setq ent (nth 1 rec))
+  (if (and ent (entget ent))
+    (progn
+      (setq obj  (vlax-ename->vla-object ent)
+            xdOk (and (ct-replace-xdata-app ent (nth 3 rec)) T)
+            ok   (and xdOk
+                      (not (vl-catch-all-error-p
+                             (vl-catch-all-apply 'vla-put-TextString (list obj (nth 2 rec)))))
+                      (not (vl-catch-all-error-p
+                             (vl-catch-all-apply 'vla-put-Layer (list obj (nth 4 rec)))))
+                      T)
+      )
+      (if (and xdOk (nth 6 rec))
+        (progn
+          (setq *rt-num* (nth 5 rec))
+          (rt-set-count *rt-rtype* (max 0 (1- *rt-num*)))
+        )
+      )
+      ok
+    )
+    nil
+  )
+)
+
 ;; Helper: compute area/CHW/pipe, place MTEXT, print status, bump counter
-(defun rt-place-room-tag (placePt rawArea walls / areaM2 chwEn chwGpm pipeEn pipeStr roomName sep
+(defun rt-place-room-tag (placePt rawArea walls / vals areaM2 chwEn chwGpm pipeEn pipeStr roomName sep
                                             labelStr statusMsg mtextEnt numBefore)
   (setq numBefore *rt-num*
-        areaM2    (ct-calc-area rawArea *rt-factor* *rt-bias* *rt-prec* *rt-round-mode*)
-        chwEn     (= *rt-chw-en* "1")
-        chwGpm    (if chwEn (rt-calc-chw areaM2 *rt-ton-factor* *rt-prec*) 0.0)
-        pipeEn    (and chwEn (= *rt-pipe-en* "1"))
-        pipeStr   (if pipeEn
-                    (rt-calc-pipe-size chwGpm *rt-pipe-min-idx* *rt-pipe-unit*)
-                    nil)
+        vals      (rt-calc-tag-values rawArea)
+        areaM2    (nth 0 vals)
+        chwEn     (nth 1 vals)
+        chwGpm    (nth 2 vals)
+        pipeEn    (nth 3 vals)
+        pipeStr   (nth 4 vals)
         roomName  (strcat *rt-rtype* "#" (itoa *rt-num*))
         sep       (if (= *rt-multiline* "1") "\\P" " ")
         labelStr  (rt-format-label roomName areaM2 *rt-prec* *rt-extra* sep chwEn chwGpm pipeStr nil)
@@ -138,16 +315,7 @@
                                         chwEn chwGpm *rt-ton-factor* pipeStr nil walls)
                   )
   )
-  (setq statusMsg (strcat "\nPlaced: " roomName " -> " (rtos areaM2 2 *rt-prec*) " m2"))
-  (if chwEn
-    (setq statusMsg (strcat statusMsg " | CHW: " (rtos chwGpm 2 *rt-prec*) " gpm"))
-  )
-  (if pipeStr
-    (setq statusMsg (strcat statusMsg " | phi " pipeStr))
-  )
-  (if walls
-    (setq statusMsg (strcat statusMsg " | Walls: " (rt-walls-text walls)))
-  )
+  (setq statusMsg (strcat "\nPlaced: " (rt-tag-status roomName areaM2 chwEn chwGpm pipeStr walls)))
   (princ statusMsg)
   (rt-set-count *rt-rtype* *rt-num*)
   (setq *rt-num* (1+ *rt-num*))
@@ -182,9 +350,9 @@
 ;; --------------------------------------------------------------------------
 ;; COMMAND: HVACROOM
 ;; --------------------------------------------------------------------------
-(defun c:HVACROOM (/ *error* oldEcho keepLoop rc pickLoop pickMode inp res
-                     ent selRes previewEnt previewOwned lastMtext
-                     placedCnt undoneCnt undoHandle numBefore outcome)
+(defun c:HVACROOM (/ *error* oldEcho keepLoop rc pickLoop pickMode updMode inp res
+                     ent selRes previewEnt previewOwned lastAction detRes tagEnt updRec
+                     placedCnt updatedCnt undoneCnt undoHandle numBefore outcome)
   (defun *error* (msg)
     (if ct-undo-end (ct-undo-end))
     (redraw) ; clear exterior-wall pick vectors
@@ -198,8 +366,9 @@
         (rt-log-error msg)
         (rt-log-end "cancelled"
           (list
-            (cons "placed_count" (if placedCnt placedCnt 0))
-            (cons "undone_count" (if undoneCnt undoneCnt 0))
+            (cons "placed_count"  (if placedCnt placedCnt 0))
+            (cons "updated_count" (if updatedCnt updatedCnt 0))
+            (cons "undone_count"  (if undoneCnt undoneCnt 0))
           )
         )
       )
@@ -220,9 +389,11 @@
       (setq oldEcho      (getvar "CMDECHO")
             previewEnt   nil
             previewOwned nil
-            lastMtext    nil
+            lastAction   nil
             pickMode     "point"
+            updMode      nil
             placedCnt    0
+            updatedCnt   0
             undoneCnt    0
             outcome      "done"
       )
@@ -289,67 +460,130 @@
           ((= rc 4)
            (rt-pick-north)
           )
-          ;; Pick / Select Rooms
+          ;; Pick / Select Rooms: new tags, or (Update mode) rewrite existing tags.
+          ;; lastAction is the one-step undo record: ("new" mtextEnt) or the
+          ;; ("update" ...) record from rt-update-room-tag.
           ((= rc 1)
-           (setq pickLoop  T
-                 lastMtext nil
+           (setq pickLoop   T
+                 lastAction nil
            )
            (while pickLoop
-             (if (= pickMode "select")
-               (progn
-                 (setvar "ERRNO" 0)
-                 (initget "Pick Undo Dialog")
-                 (setq inp (entsel (strcat "\nSelect closed polyline for " *rt-rtype* "#" (itoa *rt-num*) " [Pick/Undo/Dialog] <Done>: ")))
+             (setq detRes nil)
+             (cond
+               ((and updMode (= pickMode "select"))
+                (setvar "ERRNO" 0)
+                (initget "Pick New Undo Dialog")
+                (setq inp (entsel "\nUPDATE - select closed polyline of the room [Pick/New/Undo/Dialog] <Done>: "))
                )
-               (progn
-                 (initget "Select Undo Dialog")
-                 (setq inp (getpoint (strcat "\nPick inside room for " *rt-rtype* "#" (itoa *rt-num*) " [Select/Undo/Dialog] <Done>: ")))
+               (updMode
+                (initget "Select New Undo Dialog")
+                (setq inp (getpoint "\nUPDATE - pick inside the room [Select/New/Undo/Dialog] <Done>: "))
+               )
+               ((= pickMode "select")
+                (setvar "ERRNO" 0)
+                (initget "Pick UPdate Undo Dialog")
+                (setq inp (entsel (strcat "\nSelect closed polyline for " *rt-rtype* "#" (itoa *rt-num*) " [Pick/UPdate/Undo/Dialog] <Done>: ")))
+               )
+               (T
+                (initget "Select UPdate Undo Dialog")
+                (setq inp (getpoint (strcat "\nPick inside room for " *rt-rtype* "#" (itoa *rt-num*) " [Select/UPdate/Undo/Dialog] <Done>: ")))
                )
              )
              (cond
                ((= inp "Select")
                 (setq pickMode "select")
-                (rt-log-event "INFO" "MODE_SWITCH" (list (cons "mode" "select")))
+                (rt-log-event "INFO" "MODE_SWITCH" (list (cons "mode" "select") (cons "update" (rt-log-bool updMode))))
                )
                ((= inp "Pick")
                 (setq pickMode "point")
-                (rt-log-event "INFO" "MODE_SWITCH" (list (cons "mode" "point")))
+                (rt-log-event "INFO" "MODE_SWITCH" (list (cons "mode" "point") (cons "update" (rt-log-bool updMode))))
+               )
+               ((= inp "UPdate")
+                (setq updMode T)
+                (rt-log-event "INFO" "MODE_SWITCH" (list (cons "mode" pickMode) (cons "update" (rt-log-bool T))))
+                (princ (strcat "\nUpdate mode: pick a room, then the tag to rewrite ("
+                               (if (= *rt-upd-keep-name* "1") "tag names kept" "tags renamed to the next number")
+                               "). New = back to new tags."))
+               )
+               ((= inp "New")
+                (setq updMode nil)
+                (rt-log-event "INFO" "MODE_SWITCH" (list (cons "mode" pickMode) (cons "update" (rt-log-bool nil))))
                )
                ((= inp "Undo")
-                (if (and lastMtext (entget lastMtext))
-                  (progn
-                    (setq undoHandle (rt-log-handle lastMtext)
-                          numBefore  *rt-num*
-                    )
-                    (entdel lastMtext)
-                    (setq lastMtext nil)
-                    (if previewEnt
-                      (progn
-                        ;; Delete if we created it; only unhighlight if pre-existing
-                        (ct-clear-preview previewEnt nil nil previewOwned)
-                        (setq previewEnt   nil
-                              previewOwned nil
-                        )
-                      )
-                    )
-                    (if (> *rt-num* 0)
-                      (setq *rt-num* (1- *rt-num*))
-                    )
-                    (rt-set-count *rt-rtype* (max 0 (1- *rt-num*)))
-                    (setq undoneCnt (1+ undoneCnt))
-                    (rt-log-event "INFO" "TAG_UNDONE"
-                      (list
-                        (cons "undone_handle" undoHandle)
-                        (cons "rtype"         *rt-rtype*)
-                        (cons "num_before"    numBefore)
-                        (cons "num_after"     *rt-num*)
-                      )
-                    )
-                    (princ (strcat "\nUndid last tag. Next room: " *rt-rtype* "#" (itoa *rt-num*)))
+                (cond
+                  ;; Undo a new tag: delete it and step the counter back
+                  ((and lastAction (= (car lastAction) "new")
+                        (cadr lastAction) (entget (cadr lastAction)))
+                   (setq undoHandle (rt-log-handle (cadr lastAction))
+                         numBefore  *rt-num*
+                   )
+                   (entdel (cadr lastAction))
+                   (setq lastAction nil)
+                   (if previewEnt
+                     (progn
+                       ;; Delete if we created it; only unhighlight if pre-existing
+                       (ct-clear-preview previewEnt nil nil previewOwned)
+                       (setq previewEnt   nil
+                             previewOwned nil
+                       )
+                     )
+                   )
+                   (if (> *rt-num* 0)
+                     (setq *rt-num* (1- *rt-num*))
+                   )
+                   (rt-set-count *rt-rtype* (max 0 (1- *rt-num*)))
+                   (setq undoneCnt (1+ undoneCnt))
+                   (rt-log-event "INFO" "TAG_UNDONE"
+                     (list
+                       (cons "action"        "placed")
+                       (cons "undone_handle" undoHandle)
+                       (cons "rtype"         *rt-rtype*)
+                       (cons "num_before"    numBefore)
+                       (cons "num_after"     *rt-num*)
+                     )
+                   )
+                   (princ (strcat "\nUndid last tag. Next room: " *rt-rtype* "#" (itoa *rt-num*)))
                   )
-                  (progn
-                    (rt-log-event "INFO" "UNDO_EMPTY" nil)
-                    (princ "\nNothing to undo in this pick session.")
+                  ;; Undo an update: restore the tag's text, XDATA and layer
+                  ((and lastAction (= (car lastAction) "update"))
+                   (setq undoHandle (rt-log-handle (nth 1 lastAction))
+                         numBefore  *rt-num*
+                   )
+                   (if previewEnt
+                     (progn
+                       (ct-clear-preview previewEnt nil nil previewOwned)
+                       (setq previewEnt   nil
+                             previewOwned nil
+                       )
+                     )
+                   )
+                   (if (rt-undo-update lastAction)
+                     (progn
+                       (setq undoneCnt (1+ undoneCnt))
+                       (rt-log-event "INFO" "TAG_UNDONE"
+                         (list
+                           (cons "action"        "updated")
+                           (cons "undone_handle" undoHandle)
+                           (cons "renamed"       (rt-log-bool (nth 6 lastAction)))
+                           (cons "rtype"         *rt-rtype*)
+                           (cons "num_before"    numBefore)
+                           (cons "num_after"     *rt-num*)
+                         )
+                       )
+                       (princ "\nUndid last update: tag restored.")
+                       (setq lastAction nil)
+                     )
+                     (progn
+                       (rt-log-event "WARN" "TAG_UNDONE"
+                         (list (cons "action" "updated") (cons "undone_handle" undoHandle)
+                               (cons "success" (rt-log-bool nil))))
+                       (princ "\nCould not fully restore the tag (erased or locked layer). Undo again to retry.")
+                     )
+                   )
+                  )
+                  (T
+                   (rt-log-event "INFO" "UNDO_EMPTY" nil)
+                   (princ "\nNothing to undo in this pick session.")
                   )
                 )
                )
@@ -362,8 +596,8 @@
                     )
                   )
                 )
-                (setq lastMtext nil
-                      pickLoop  nil
+                (setq lastAction nil
+                      pickLoop   nil
                 )
                )
                ((null inp)
@@ -400,6 +634,7 @@
                 (rt-log-event (if selRes "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
                     (cons "mode"       "select")
+                    (cons "update"     (rt-log-bool updMode))
                     (cons "ent_handle" (rt-log-handle ent))
                     (cons "success"    (rt-log-bool selRes))
                     (cons "raw_area"   (if selRes (float (car selRes)) 0.0))
@@ -409,12 +644,9 @@
                   (progn
                     (setq previewEnt   ent
                           previewOwned nil
+                          detRes       (list (car selRes) (cadr selRes) ent)
                     )
                     (redraw ent 3) ; Highlight selected polyline
-                    (setq lastMtext (rt-place-room-tag (cadr selRes) (car selRes)
-                                      (if (= *rt-wall-en* "1") (rt-calc-room-walls ent) nil))
-                          placedCnt (1+ placedCnt)
-                    )
                   )
                   (princ "\nSelected object has no closed area. Select a closed polyline, circle, region, or hatch.")
                 )
@@ -433,6 +665,7 @@
                 (rt-log-event (if res "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
                     (cons "mode"       "point")
+                    (cons "update"     (rt-log-bool updMode))
                     (cons "fast_bndry" (rt-log-bool (= *rt-fast-bndry* "1")))
                     (cons "success"    (rt-log-bool res))
                     (cons "raw_area"   (if res (float (car res)) 0.0))
@@ -443,15 +676,45 @@
                   (progn
                     (setq previewEnt   (cadr res)
                           previewOwned T
+                          detRes       (list (car res) inp (cadr res))
                     )
                     (ct-show-preview previewEnt)
-                    (setq lastMtext (rt-place-room-tag inp (car res)
-                                      (if (= *rt-wall-en* "1") (rt-calc-room-walls previewEnt) nil))
-                          placedCnt (1+ placedCnt)
-                    )
                   )
                   (princ "\nCould not detect a closed boundary. Ensure the full room is visible and has no gaps.")
                 )
+               )
+             )
+             ;; A room was measured: detRes = (rawArea placePt boundaryEnt)
+             (if detRes
+               (if updMode
+                 ;; Update: room first, then the tag to rewrite, then walls
+                 (progn
+                   (setq updRec nil)
+                   (if (setq tagEnt (rt-select-update-tag))
+                     (if (setq updRec (rt-update-room-tag tagEnt (car detRes)
+                                        (if (= *rt-wall-en* "1") (rt-calc-room-walls (caddr detRes)) nil)))
+                       (setq lastAction updRec
+                             updatedCnt (1+ updatedCnt)
+                       )
+                     )
+                     (princ "\nNo tag selected. Nothing updated.")
+                   )
+                   ;; Cancelled or failed: drop this attempt's boundary preview so a
+                   ;; later Undo only ever touches the action it undoes
+                   (if (and (null updRec) previewEnt)
+                     (progn
+                       (ct-clear-preview previewEnt nil nil previewOwned)
+                       (setq previewEnt   nil
+                             previewOwned nil
+                       )
+                     )
+                   )
+                 )
+                 (setq lastAction (list "new"
+                                        (rt-place-room-tag (cadr detRes) (car detRes)
+                                          (if (= *rt-wall-en* "1") (rt-calc-room-walls (caddr detRes)) nil)))
+                       placedCnt  (1+ placedCnt)
+                 )
                )
              )
            )
@@ -465,8 +728,9 @@
       (setvar "CMDECHO" oldEcho)
       (rt-log-end outcome
         (list
-          (cons "placed_count" placedCnt)
-          (cons "undone_count" undoneCnt)
+          (cons "placed_count"  placedCnt)
+          (cons "updated_count" updatedCnt)
+          (cons "undone_count"  undoneCnt)
         )
       )
     )
