@@ -1,0 +1,71 @@
+HAP main window and the spaces list
+
+HAP49 - [NOVA-02]
+ahk_class ThunderRT6FormDC
+ahk_exe HAP49.exe
+ahk_pid 16988
+ahk_id 2625794
+
+ClassNN:	ListView20WndClass1
+
+the menu or right-click command that copies or duplicates a space (screenshot of the menu)
+
+ahk_class #32768
+ahk_exe HAP49.exe
+ahk_pid 16988
+ahk_id 10425506
+
+Space dialog: its title, the Name box, the Floor Area box, the tab bar
+Space Properties - [TEMPLATE]
+ahk_class ThunderRT6FormDC
+ahk_exe HAP49.exe
+ahk_pid 16988
+ahk_id 41160656
+
+For Name
+ClassNN:	ThunderRT6TextBox6
+
+For Area
+ClassNN:	ThunderRT6TextBox5
+
+For average ceiling Height
+ClassNN:	ThunderRT6TextBox4
+
+For space usage
+ClassNN:	ThunderRT6ComboBox3
+
+For Tab bar
+ClassNN:	SSTabCtlWndClass1
+
+Walls tab: the Exposure cell and Gross Area cell in row 1 and row 2 (to see whether they are separate controls or one grid), and the OK button
+for the Exposure cell in rows 1, 2, 3, 4
+ClassNN:	ThunderRT6ComboBox29
+ClassNN:	ThunderRT6ComboBox28
+ClassNN:	ThunderRT6ComboBox27
+ClassNN:	ThunderRT6ComboBox26
+
+For the Gross area in rows 1, 2, 3, 4
+
+ClassNN:	ThunderRT6TextBox47
+ClassNN:	ThunderRT6TextBox44
+ClassNN:	ThunderRT6TextBox41
+ClassNN:	ThunderRT6TextBox38
+
+For the Window1 Quantity 
+
+ClassNN:	ThunderRT6TextBox16
+ClassNN:	ThunderRT6TextBox17
+ClassNN:	ThunderRT6TextBox18
+ClassNN:	ThunderRT6TextBox19
+
+The OK button
+ClassNN:	ThunderRT6CommandButton15
+
+The max char in space name is 24 characters exactly
+
+
+
+
+
+
+

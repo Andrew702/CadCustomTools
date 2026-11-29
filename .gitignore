@@ -6,3 +6,9 @@
 .claude/settings.local.json
 __pycache__/
 *.pyc
+
+# HAP_Automation run logs and probe output
+HAP_Automation/logs/
+# HAP_Automation project data (per project, not tool code) and Office lock files
+HAP_Automation/*.xlsx
+~$*
