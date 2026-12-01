@@ -43,11 +43,59 @@ HAP only stores a value when the cell loses focus. It checks wall area against w
 - clicks into every Gross Area cell once more and Tabs out after all walls are filled (`TouchGrossAfterWindows=1`)
 - if the dialog doesn't close after OK: closes any HAP message, re-touches every red cell and presses OK again with the real mouse, up to `OKRetries` times. Every open HAP window gets logged in the trace.
 
-## New project
-- Point `SourceWorkbook` / `OutputWorkbook` in `[Settings]` at the new files.
-- `[Floors]`: one `SheetName=Code` line per sheet, from the bottom floor up. Sheets that aren't listed are skipped, and the Report says so.
-- `[Abbreviations]`: `Long=Short` replacements, used only for names longer than `MaxNameLen`. If a name is still too long, the room-type part is cut and `#n` is kept.
-- The source sheets need the headers `Room Name`, `Area (m2)`, `Wall Height (m)`, `N Wall (m2)` ... `NW Wall (m2)`. Column order doesn't matter. If A1 is blank, column A is taken as the name. `TOTAL` rows are used only for the checks.
+## Preparing All.xlsx
+Build the workbook in this format and `hap_config.ini` needs no changes apart from the floor list (see [New project](#new-project-config-changes)).
+
+**File.** `All.xlsx` in this folder, next to `hap_config.ini`. Save it in Excel: the script reads the values Excel last calculated, so the `TOTAL` row's `=SUM(...)` formulas need a save to have values.
+
+**Sheets: one per floor, named with the floor code.** The sheet name is the code that starts every HAP space name (`GF-Office#12`), so there is nothing to map:
+
+| Level | Sheet name |
+|---|---|
+| Basements | `B1`, `B2`, `B3`, … (B1 is the one just below ground) |
+| Ground | `GF` |
+| Floors above ground | `F1`, `F2`, `F3`, … |
+| Roof | `RF` |
+
+- Use the codes exactly (capital letters, no spaces). Not `Ground`, `GR`, `First` or `FirstFloor`.
+- Any other level (mezzanine, upper roof) gets its own short code, which you add to `[Floors]`.
+- The order of the sheets in the workbook doesn't matter. `[Floors]` sets the row order.
+- Don't keep extra sheets (notes, old copies) in the workbook. Each one shows up as a `WARN`.
+
+**The easy way to get the names right:** in ZWCAD run `HVACROOMEXPORT` once per floor and save the CSV under the floor code (`B1.csv`, `GF.csv`, `F1.csv`, …). Open each CSV in Excel and use **Move or Copy → To book: All.xlsx** to copy it into All.xlsx. Excel names the sheet after the CSV, so it already has the right name.
+
+**Columns.** Row 1 is the header row, exactly as `HVACROOMEXPORT` writes it. The script uses these columns (any column order, header case doesn't matter):
+
+| Header | Used for | If missing |
+|---|---|---|
+| `Room Name` | Space name (after the `<Code>-` prefix) | If A1 is blank, column A is used |
+| `Area (m2)` (any header starting with `Area`) | Floor Area | `ERROR` for the sheet |
+| `Wall Height (m)` (any header containing `height`) | Avg Ceiling Height | The `TEMPLATE` value is kept, with a `WARN` |
+| `N Wall (m2)`, `NE Wall (m2)`, `E Wall (m2)`, `SE Wall (m2)`, `S Wall (m2)`, `SW Wall (m2)`, `W Wall (m2)`, `NW Wall (m2)` | One wall row per exposure with area > 0 | Taken as 0, with a `WARN` |
+
+Other columns (`Room Type`, `CHW Flow (gpm)`, `Pipe Size`) are ignored and can stay.
+
+**Rows.**
+- One row per room. Rows with a blank name are skipped.
+- A row named `TOTAL` is not a space: it is only compared with the sum of the rooms (`OK`/`WARN` in the Report). Leave the export's `TOTAL` row in.
+- Areas and heights must be numbers, not text. Every room needs an area > 0.
+- `<Code>-<Room Name>` must be unique across the whole workbook and fit in 24 characters (`MaxNameLen`). Longer names are shortened (see `[Abbreviations]`).
+- Two sheets with the same rooms and areas get a `WARN`. That usually means one floor was exported twice under two names.
+
+## New project: config changes
+Change only what the table says. With All.xlsx in the format above, `[Floors]` is usually the only edit.
+
+| Section / key | When to change | What to do |
+|---|---|---|
+| `[Floors]` | **Every project** | Keep one `Code=Code` line per floor the building has, from the bottom floor up (e.g. `B1=B1`, `GF=GF`, `F1=F1` … `RF=RF`). Delete the lines for floors the project doesn't have: each one left in gives a harmless `WARN` "listed in [Floors] but missing from workbook". Add a line for any extra code (e.g. `M1=M1`). |
+| `[Abbreviations]` | When the Report has `RENAME` rows you don't like, or `ERROR` "cannot fit" | Add `Long=Short` lines, e.g. `Electrical Room=ElecRm`. They are applied in order, and only to names longer than `MaxNameLen`. If a name is still too long, the room-type part is cut and `#n` is kept. Old project entries can stay: they don't touch names that already fit. |
+| `SourceWorkbook` / `OutputWorkbook` | Only if the files aren't named `All.xlsx` / `HAP_Input.xlsx` | Path relative to this folder. |
+| `TemplateName` | Only if the HAP template space isn't called `TEMPLATE` | The exact space name in HAP. |
+| `Delay*`, `InputMode`, `OKRetries` | Only if HAP is slow on this PC or `HAP_Fill` fails | Raise the delays first. |
+| `MaxNameLen`, `Separator`, `WindowQtyMode`, `TouchGrossAfterWindows` | Not per project | Leave them as they are. |
+| `[HAP]` | Only when the HAP version or its dialog changes | See Calibration. |
+
+Then run `python hap_prep.py` and check the Report. A clean run has only `OK` and `INFO` rows, plus any `RENAME` rows you've accepted.
 
 ## Calibration (only when HAP's dialog changes)
 The control names in `[HAP]` came from AutoHotkey **Window Spy** (Start → AutoHotkey → Window Spy): hover a field and copy the **ClassNN** under "Control Under Mouse Position".
