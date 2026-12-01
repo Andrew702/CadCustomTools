@@ -14,7 +14,8 @@ Revit-style Create Similar: pick a source object, its draw command starts with t
 - Blocks/text (phase 2): rotation and scale from the source, user picks only the point; text and attribute content start empty.
 - Unsupported types → `COPY` of the source. Placement repeats until Esc / a pass that creates nothing.
 - One undo group per pass (`ct-undo-begin`/`ct-undo-end`).
-- Phases: 1 curves (done), 2 TEXT/MTEXT/INSERT, 3 dimensions/LEADER/MULTILEADER, 4 HATCH/TABLE/WIPEOUT. Planned types use the COPY fallback with `reason` `"planned"` until their phase lands.
+- Phase 2 (confirmed): MTEXT box drawn by the user (style, height, rotation, attachment, line spacing, background mask copied); Aligned/Fit TEXT keeps its justification and the user picks two points; block attributes match the source's look by tag (layer, color, linetype, lineweight, style, height, width factor, oblique, invisible); values start empty/default.
+- Phases: 1 curves (done), 2 TEXT/MTEXT/INSERT (done), 3 dimensions/LEADER/MULTILEADER, 4 HATCH/TABLE/WIPEOUT. Planned types use the COPY fallback with `reason` `"planned"` until their phase lands.
 
 ## Module Architecture (`CreateSimilar/`, `cs-` namespace)
 
@@ -25,6 +26,7 @@ Revit-style Create Similar: pick a source object, its draw command starts with t
 | `src/cs_settings.lsp` | `*cs-own-xdata-apps*`, `cs-get-xdata-mode`, `cs-set-xdata-mode`, `cs-settings-prompt`. |
 | `src/cs_sysvar.lsp` | `*cs-sysvars*`, `cs-sysvar-save/restore/set`, `cs-cecolor-values` (`RGB:r,g,b` then ACI), `cs-transparency-value` (DXF 440), `cs-general-presets`, `cs-sysvar-apply-presets`. |
 | `src/cs_map.lsp` | `cs-map-source` → spec alist (`kind` `command`/`copy`, `label`, `cmd`, `presets`, `props`, `reason`), `*cs-planned-types*`, `cs-xref-insert-p`. |
+| `src/cs_types.lsp` | Runners `cs-run-text` (asks the point(s) with `getpoint` *before* TEXT starts, because Enter at TEXT's own start prompt means "continue below last text" and skips height/rotation; Enter ends CS; Justify keyword from 72/73, height only if the style height is 0, rotation via `angtos`; Align/Fit take two points), `cs-run-insert` (`-INSERT <EffectiveName>` point, X [Y unless uniform], rotation; attribute prompts left to the user). Post fns `(srcObj newObj) -> (applied failed)`: `cs-copy-mtext-bg` (DXF 90/63/421/431/45/441), `cs-copy-dyn-props` (two passes, skips Origin/read-only), `cs-match-attribs`. |
 | `src/cs_apply.lsp` | `cs-new-ents` (entnext from marker, skips VERTEX/SEQEND/ATTRIB), `cs-copy-props` (applied/skipped/failed), `cs-copy-transparency-dxf`, `cs-copy-xdata`, `cs-strip-xdata` (COPY fallback; `None` keeps only `ACAD`), `cs-apply-pass`. |
 
 ## Run flow (`cs-run`)
@@ -38,13 +40,17 @@ Revit-style Create Similar: pick a source object, its draw command starts with t
 
 LINE/ARC/CIRCLE/POINT → same command (THICKNESS, `Thickness`). ELLIPSE, SPLINE, XLINE, RAY → same command. LWPOLYLINE → `PLINE` (PLINEWID from 43, PLINEGEN from 70 bit 128, THICKNESS; props `ConstantWidth Elevation Thickness LinetypeGeneration`). POLYLINE: bit 8 → `3DPOLY`; bits 16/64 (mesh) → COPY; else `PLINE`. Xref INSERT → COPY `xref`. Others → COPY `unsupported`.
 
+## Type map (phase 2)
+
+TEXT → runner `cs-run-text`, presets TEXTSTYLE/TEXTSIZE, props per justification (`cs-text-props`). MTEXT → `MTEXT` (user box), presets TEXTSTYLE/TEXTSIZE, post `cs-copy-mtext-bg`. INSERT (not xref, not MINSERT) → runner `cs-run-insert`, presets ATTREQ 1 / ATTDIA 0, props X/Y/Z scale + Rotation, post `cs-copy-dyn-props`, `cs-match-attribs`. MINSERT → COPY `minsert`. Anonymous (`*U…`, non-dynamic) or xref-dependent (`A|B`) block names → COPY `anonymous` (`cs-insertable-name-p`). Uniform scaling: VLA `BlockScaling`, fallback BLOCK_RECORD DXF 281. Left TEXT sends `_J _Left` explicitly. Dynamic props are copied one by one, each in its own error trap (`cs-copy-dyn-prop`).
+
 ## Debug Log Events (`CreateSimilar/logs/createsimilar_YYYYMMDD.jsonl`)
 
 - `MODULE_LOAD`: `root_dir`, `common_dir`, `ok`
 - `RUN_START` (`pickfirst`, `clayer`, `cecolor`, `xdata_mode`) / `RUN_END` (`outcome` `done`/`no_objects`/`no_selection`/`cancelled`/`saved`, `kind`, `passes`, `created_count`, `clayer_after`) / `ERROR`
 - `CS_SOURCE`: `handle`, `type`, `label`, `kind`, `cmd`, `source`, `layer`, `layer_locked`, `xdata_mode`
 - `CS_PRESET` (WARN if any failed): `set`, `failed`
-- `CS_FALLBACK_COPY`: `handle`, `label`, `reason` (`planned`/`unsupported`/`xref`/`mesh`)
+- `CS_FALLBACK_COPY`: `handle`, `label`, `reason` (`planned`/`unsupported`/`xref`/`mesh`/`minsert`/`anonymous`)
 - `CS_CREATE`: `pass`, `count`, `handles`, `cancelled`, `error`
 - `CS_APPLY` (WARN if any failed): `pass`, `kind`, `count`, `applied`, `skipped`, `failed`, `xdata_apps`
 - `CS_SETTINGS`: `xdata_mode_before`, `xdata_mode_after`

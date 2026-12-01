@@ -9,7 +9,10 @@
 (vl-load-com)
 
 ;; DXF groups dumped for every entity
-(setq *zwt-groups* '(8 62 420 430 6 48 370 440 39 43 38 70 210))
+(setq *zwt-groups*
+  '(8 62 420 430 6 48 370 440 39 43 38 70 210
+    1 2 7 40 41 42 44 50 51 71 72 73 90 63)
+)
 
 ;; Sysvars snapshotted before a case and compared after it
 (setq *zwt-sysvars*
@@ -115,7 +118,21 @@
                 (list (strcat "\"xdata_apps\":["
                               (zwt-join (mapcar 'zwt-val (mapcar 'car (cdr (assoc -3 ed)))) ",")
                               "]"))))
+  (if (and (= (cdr (assoc 0 ed)) "INSERT") (= (cdr (assoc 66 ed)) 1))
+    (setq parts (append parts
+                  (list (strcat "\"attribs\":[" (zwt-join (zwt-attribs-json e) ",") "]"))))
+  )
   (strcat "{" (zwt-join parts ",") "}")
+)
+
+;; ATTRIBs following an INSERT, as JSON objects (tag in "2").
+(defun zwt-attribs-json (e / out ed)
+  (setq e (entnext e))
+  (while (and e (= (cdr (assoc 0 (setq ed (entget e)))) "ATTRIB"))
+    (setq out (cons (zwt-ent-json e) out)
+          e   (entnext e))
+  )
+  (reverse out)
 )
 
 (defun zwt-sysvars-json (/ parts)
@@ -202,6 +219,16 @@
         (zwt-fail (strcat "zwt-set " (itoa g) ": value refused"))
       )
     )
+  )
+  (princ)
+)
+
+;; Make block name use uniform scaling (records a setup error if refused).
+(defun zwt-block-uniform (name / r)
+  (setq r (vl-catch-all-apply 'vla-put-BlockScaling
+            (list (vla-item (vla-get-Blocks (zwt-doc)) name) 1)))
+  (if (vl-catch-all-error-p r)
+    (zwt-fail (strcat "BlockScaling refused: " (vl-catch-all-error-message r)))
   )
   (princ)
 )

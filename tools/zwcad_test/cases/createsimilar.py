@@ -126,6 +126,104 @@ CASES = [
     xdata_case("None", []),
     xdata_case("ThirdParty", ["ZWT_OTHER"]),
     xdata_case("All", ["ROOMTAG_DATA", "ZWT_OTHER"]),
+    # ---------------- phase 2: TEXT, MTEXT, INSERT ----------------
+    {
+        "id": "text_left",
+        "doc": "TEXT Left: style, height, width factor, oblique, 30 deg rotation; content typed",
+        "setup": ["(entmake '((0 . \"TEXT\") (8 . \"ZWT_A\") (62 . 3) (7 . \"Standard\") "
+                  "(10 0.0 0.0 0.0) (40 . 2.5) (1 . \"SRC\") (50 . 0.523599) (41 . 0.8) (51 . 0.2)))"],
+        # ZWCAD's entsel misses text between glyph strokes, so this case
+        # preselects the source (also covers CS's single-pickfirst path)
+        "input": "(sssetfirst nil (ssadd *zwt-src*))\nCS\n20,20\nNEW\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "TEXT",
+                   "same_as_source": ["8", "62", "7", "40", "41", "50", "51", "72", "73"],
+                   "new_groups": {"1": "NEW"}},
+    },
+    {
+        "id": "text_middle_center",
+        "doc": "TEXT justified MC keeps its justification",
+        "setup": ["(entmake '((0 . \"TEXT\") (8 . \"ZWT_B\") (62 . 5) (10 5.0 5.0 0.0) "
+                  "(11 5.0 5.0 0.0) (40 . 2.0) (1 . \"MID\") (72 . 1) (73 . 2)))"],
+        "input": "CS\n5,5\n20,20\nMC\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "TEXT",
+                   "same_as_source": ["8", "62", "7", "40", "50", "72", "73"]},
+    },
+    {
+        "id": "text_left_after_mc",
+        "doc": "Left TEXT right after an MC run stays Left (TEXT may remember justification)",
+        "setup": ["(entmake '((0 . \"TEXT\") (8 . \"ZWT_A\") (62 . 2) (10 0.0 0.0 0.0) "
+                  "(40 . 2.0) (1 . \"LEFT\")))"],
+        "input": "(sssetfirst nil (ssadd *zwt-src*))\nCS\n20,20\nL2\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "TEXT",
+                   "same_as_source": ["8", "62", "7", "40", "72", "73"],
+                   "new_groups": {"1": "L2"}},
+    },
+    {
+        "id": "text_aligned",
+        "doc": "TEXT Aligned keeps its justification; the two picked points set size/angle",
+        "setup": ["(entmake '((0 . \"TEXT\") (8 . \"ZWT_A\") (62 . 1) (10 0.0 0.0 0.0) "
+                  "(11 10.0 0.0 0.0) (40 . 2.0) (1 . \"ALIGN\") (72 . 3) (73 . 0)))"],
+        "input": "CS\n5,1\n20,0\n30,0\nAL\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "TEXT",
+                   "same_as_source": ["8", "62", "7", "72", "73"]},
+    },
+    {
+        "id": "mtext",
+        "doc": "MTEXT: user draws the box; style, height, attachment, line spacing copied",
+        "setup": ["(entmake '((0 . \"MTEXT\") (100 . \"AcDbEntity\") (8 . \"ZWT_B\") (62 . 1) "
+                  "(100 . \"AcDbMText\") (10 0.0 0.0 0.0) (40 . 3.0) (41 . 20.0) (71 . 5) "
+                  "(1 . \"SRC\") (7 . \"Standard\") (44 . 1.5)))"],
+        "input": "CS\n0,0\n30,30\n50,20\nM1\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "MTEXT",
+                   "same_as_source": ["8", "62", "7", "40", "71", "44"]},
+        "timeout": 20,
+    },
+]
+
+BLOCK_DEF = (
+    "(if (not (tblsearch \"BLOCK\" \"ZWT_BLK\")) (progn "
+    "(entmake '((0 . \"BLOCK\") (2 . \"ZWT_BLK\") (70 . 2) (10 0.0 0.0 0.0))) "
+    "(entmake '((0 . \"LINE\") (8 . \"0\") (10 0.0 0.0 0.0) (11 2.0 0.0 0.0))) "
+    "(entmake '((0 . \"ATTDEF\") (100 . \"AcDbEntity\") (8 . \"0\") (100 . \"AcDbText\") "
+    "(10 0.0 1.0 0.0) (40 . 0.5) (1 . \"D\") (100 . \"AcDbAttributeDefinition\") "
+    "(3 . \"Tag1?\") (2 . \"TAG1\") (70 . 0))) "
+    "(entmake '((0 . \"ENDBLK\")))))"
+)
+
+
+def insert_case(case_id, doc, xscale, pick, yscale="3.0", block="ZWT_BLK", extra=None):
+    return {
+        "id": case_id,
+        "doc": doc,
+        "setup": [
+            BLOCK_DEF.replace("ZWT_BLK", block),
+        ] + (extra or []) + [
+            "(entmake '((0 . \"INSERT\") (100 . \"AcDbEntity\") (8 . \"ZWT_A\") (62 . 4) "
+            "(100 . \"AcDbBlockReference\") (66 . 1) (2 . \"%s\") (10 0.0 0.0 0.0) "
+            "(41 . %s) (42 . %s) (43 . %s) (50 . 0.5)))" % (block, xscale, yscale,
+                                                            "1.0" if block == "ZWT_BLK" else xscale),
+            # source attribute differs from the definition: layer, color, height
+            "(entmake '((0 . \"ATTRIB\") (100 . \"AcDbEntity\") (8 . \"ZWT_B\") (62 . 1) "
+            "(100 . \"AcDbText\") (10 0.0 3.0 0.0) (40 . 1.0) (1 . \"A\") "
+            "(100 . \"AcDbAttribute\") (2 . \"TAG1\") (70 . 0)))",
+            "(entmake '((0 . \"SEQEND\")))",
+        ],
+        # pick the block's line (local x 0..2, scaled by X, rotated 0.5 rad)
+        "input": "CS\n%s\n40,40\nNEWVAL\n" % pick + ESC,
+        "expect": {"new_count": 1, "new_type": "INSERT",
+                   "same_as_source": ["2", "8", "62", "41", "42", "43", "50"],
+                   "attribs_same_as_source": ["8", "62", "40"]},
+    }
+
+
+CASES += [
+    insert_case("insert_attrib", "Block: X/Y scale 2/3, rotation 0.5 rad, attribute look by tag",
+                "2.0", "1.7552,0.9589"),
+    insert_case("insert_mirrored", "Mirrored block (X scale -2) keeps the negative scale",
+                "-2.0", "-1.7552,-0.9589"),
+    insert_case("insert_uniform", "Uniform-scale block: -INSERT asks one scale factor",
+                "2.0", "1.7552,0.9589", yscale="2.0", block="ZWT_UBLK",
+                extra=['(zwt-block-uniform "ZWT_UBLK")']),
     {
         "id": "dimension_copy",
         "doc": "DIMENSION (planned for phase 3) falls back to COPY",

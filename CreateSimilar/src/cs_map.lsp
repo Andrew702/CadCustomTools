@@ -7,15 +7,16 @@
 ;;;   "cmd"     command name for "command" specs, e.g. "_.PLINE"
 ;;;   "presets" type sysvar presets ((name cand1 cand2 ...) ...)
 ;;;   "props"   VLA properties copied from source after creation
-;;;   "reason"  why a "copy" spec falls back (unsupported / planned / xref / mesh)
+;;;   "reason"  why a "copy" spec falls back (unsupported / planned / xref / mesh / minsert / anonymous)
+;;;   "run"     optional runner symbol (cs_types.lsp) used instead of plain "cmd"
+;;;   "post"    optional list of post-apply symbols (cs_types.lsp)
 ;;;
-;;; Phase 1 handles curves. Types listed in *cs-planned-types* get their own
-;;; spec in a later phase; until then they use the COPY fallback.
+;;; Phase 1: curves. Phase 2: TEXT, MTEXT, INSERT. Types in *cs-planned-types*
+;;; get their own spec in a later phase; until then they use the COPY fallback.
 ;;; ==========================================================================
 
 (setq *cs-planned-types*
-  '("TEXT" "MTEXT" "INSERT"                                 ; phase 2
-    "DIMENSION" "ARC_DIMENSION" "LEADER" "MULTILEADER"      ; phase 3
+  '("DIMENSION" "ARC_DIMENSION" "LEADER" "MULTILEADER"      ; phase 3
     "HATCH" "TABLE" "ACAD_TABLE" "WIPEOUT")                 ; phase 4
 )
 
@@ -42,6 +43,13 @@
 )
 
 (defun cs-spec-get (spec key) (cdr (assoc key spec)))
+
+(defun cs-spec-put (spec key val)
+  (if (assoc key spec)
+    (subst (cons key val) (assoc key spec) spec)
+    (append spec (list (cons key val)))
+  )
+)
 
 ;; INSERT of an Xref (block table record flag 4)
 (defun cs-xref-insert-p (ed / blk)
@@ -100,6 +108,34 @@
      ))
     ((cs-xref-insert-p ed)
      (cs-spec-copy "XREF" "xref"))
+    ((= typ "TEXT")
+     (cs-spec-put
+       (cs-spec-command "TEXT" "_.TEXT"
+         (list (list "TEXTSTYLE" (cdr (assoc 7 ed)))
+               (list "TEXTSIZE"  (cdr (assoc 40 ed))))
+         (cs-text-props ed))
+       "run" 'cs-run-text))
+    ((= typ "MTEXT")
+     (cs-spec-put
+       (cs-spec-command "MTEXT" "_.MTEXT"
+         (list (list "TEXTSTYLE" (cdr (assoc 7 ed)))
+               (list "TEXTSIZE"  (cdr (assoc 40 ed))))
+         '("StyleName" "Height" "Rotation" "AttachmentPoint" "LineSpacingFactor"
+           "LineSpacingStyle" "DrawingDirection"))
+       "post" '(cs-copy-mtext-bg)))
+    ((and (= typ "INSERT")
+          (not (cs-insertable-name-p (cs-block-name (vlax-ename->vla-object (cdr (assoc -1 ed))) ed))))
+     (cs-spec-copy "BLOCK" "anonymous"))
+    ((= typ "INSERT")
+     (if (cs-insert-block-p ed)
+       (cs-spec-put
+         (cs-spec-put
+           (cs-spec-command "BLOCK" "_.-INSERT"
+             (list (list "ATTREQ" 1) (list "ATTDIA" 0))
+             '("XScaleFactor" "YScaleFactor" "ZScaleFactor" "Rotation"))
+           "run" 'cs-run-insert)
+         "post" '(cs-copy-dyn-props cs-match-attribs))
+       (cs-spec-copy "MINSERT" "minsert")))
     ((member typ *cs-planned-types*)
      (cs-spec-copy typ "planned"))
     (T

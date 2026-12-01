@@ -89,6 +89,7 @@
       (setq modules '("src/cs_log.lsp"
                       "src/cs_settings.lsp"
                       "src/cs_sysvar.lsp"
+                      "src/cs_types.lsp"
                       "src/cs_map.lsp"
                       "src/cs_apply.lsp")
       )
@@ -168,9 +169,10 @@
 ;; One placement pass: start the command (or COPY), then hand every prompt to
 ;; the user until the command ends.
 (defun cs-run-pass (spec src)
-  (if (= (cs-spec-get spec "kind") "copy")
-    (command "_.COPY" src "")
-    (command (cs-spec-get spec "cmd"))
+  (cond
+    ((= (cs-spec-get spec "kind") "copy") (command "_.COPY" src ""))
+    ((cs-spec-get spec "run") (apply (cs-spec-get spec "run") (list spec src)))
+    (T (command (cs-spec-get spec "cmd")))
   )
   ;; bit 1 only: bits 4 (script) / 8 (dialog) can stay set and would loop forever
   (while (= 1 (logand 1 (getvar "CMDACTIVE")))

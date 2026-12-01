@@ -192,6 +192,17 @@ def check_expect(case, d):
             allowed = allowed if isinstance(allowed, list) else [allowed]
             if not any(same(e.get(g), v) for v in allowed):
                 fails.append("[%s] group %s: %r not in %r" % (h, g, e.get(g), allowed))
+        if "attribs_same_as_source" in exp:
+            src_att = {a.get("2"): a for a in src.get("attribs", [])}
+            new_att = e.get("attribs", [])
+            if len(new_att) != len(src_att):
+                fails.append("[%s] %d attribs, source has %d" % (h, len(new_att), len(src_att)))
+            for a in new_att:
+                s = src_att.get(a.get("2"))
+                for g in exp["attribs_same_as_source"]:
+                    if s is not None and not same(a.get(g), s.get(g)):
+                        fails.append("[%s] attrib %s group %s: %r != source %r"
+                                     % (h, a.get("2"), g, a.get(g), s.get(g)))
         if "xdata_apps" in exp and sorted(e["xdata_apps"]) != sorted(exp["xdata_apps"]):
             fails.append("[%s] xdata_apps %s != %s" % (h, e["xdata_apps"], exp["xdata_apps"]))
     for lay, locked in exp.get("layers_locked", {}).items():

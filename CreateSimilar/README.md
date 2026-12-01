@@ -7,6 +7,7 @@ Revit-style **Create Similar** for ZWCAD (ZWCAD 2024 has no `ADDSELECTED`). Pick
 - `CreateSimilar.lsp` — Entry point, module loader, and the `CS` / `CREATESIMILAR` / `CSSETTINGS` / `CSDEBUG` commands
 - `src/cs_map.lsp` — Object type → draw command, type sysvar presets and type properties
 - `src/cs_sysvar.lsp` — Save / preset / restore of the current settings (CLAYER, CECOLOR, CELTYPE, ...)
+- `src/cs_types.lsp` — Text / block runners (justification, scale, rotation) and extras: MText background mask, dynamic block properties, attribute look
 - `src/cs_apply.lsp` — Makes new objects match the source (properties, XDATA)
 - `src/cs_settings.lsp` — The XDATA setting (`CSSETTINGS`)
 - `src/cs_log.lsp` — JSONL debug logging
@@ -35,9 +36,11 @@ Your current layer, color, linetype and other settings are restored when CS ends
 | Supported | Ellipse, Spline, Xline, Ray | `ELLIPSE`, `SPLINE`, `XLINE`, `RAY` |
 | Supported | Polyline, old-style 2D polyline | `PLINE` (+ constant width, elevation, thickness, linetype generation) |
 | Supported | 3D polyline | `3DPOLY` |
-| Coming next | Text, MText, Block reference | uses `COPY` until then |
+| Supported | Text | `TEXT`: same style, height, width factor, oblique, rotation and justification; you pick the point (two points for Aligned/Fit) and type the text |
+| Supported | MText | `MTEXT`: you draw the box and type; style, height, rotation, attachment, line spacing and background mask come from the source |
+| Supported | Block reference | `-INSERT` of the same block (dynamic blocks by their real name) with the source's X/Y/Z scale and rotation; you pick the point and answer the attribute prompts. Dynamic properties are copied, and each attribute takes the source attribute's layer, color, style, height, width factor and visibility (matched by tag) |
 | Coming later | Dimensions, Leader, Multileader, Hatch, Table, Wipeout | uses `COPY` until then |
-| COPY fallback | Xref, 3D solid, region, image, mesh and any other type | `COPY` of the source (XDATA still follows the `CSSETTINGS` mode) |
+| COPY fallback | Xref, MINSERT array, anonymous block (`*U…`), xref-dependent block (`A|B`), 3D solid, region, image, mesh and any other type | `COPY` of the source (XDATA still follows the `CSSETTINGS` mode) |
 
 ## Debug Logging
 
