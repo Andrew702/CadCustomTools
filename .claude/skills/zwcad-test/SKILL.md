@@ -25,6 +25,6 @@ Dumps include `vla_<Prop>` keys (`*zwt-vla-props*` in zwt.lsp) for overrides tha
 ## Suites
 | Suite | Tool | Cases |
 | --- | --- | --- |
-| `createsimilar` | CreateSimilar | general props, LWPOLYLINE width/plinegen, CIRCLE thickness, ARC, ELLIPSE, ByLayer/ByBlock, locked layer, XDATA None/ThirdParty/All, TEXT Left/MC/Left-after-MC/Aligned, MTEXT, block with attribute (normal, mirrored, uniform scale), REGION → COPY, DIMLINEAR/DIMALIGNED/DIMRADIUS/DIMORDINATE with style ZWT_DS + DIMCLRD override, LEADER, MULTILEADER |
+| `createsimilar` | CreateSimilar | general props, LWPOLYLINE width/plinegen, CIRCLE thickness, ARC, ELLIPSE, ByLayer/ByBlock, locked layer, XDATA None/ThirdParty/All, TEXT Left/MC/Left-after-MC/Aligned, MTEXT, block with attribute (normal, mirrored, uniform scale), REGION → COPY, DIMLINEAR/DIMALIGNED/DIMRADIUS/DIMORDINATE with style ZWT_DS + DIMCLRD override, LEADER, MULTILEADER (+ non-current style), LEADER with MTEXT, override leak, DIMDIAMETER/DIMANGULAR/DIMARC/DIMJOGGED, old 2D POLYLINE, HATCH pattern/solid, gradient skip, TABLE, WIPEOUT |
 
 New tool or command: add or extend `cases/<suite>.py`, and add a row here.

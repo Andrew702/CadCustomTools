@@ -325,4 +325,138 @@
     "TextLeftAttachmentType" "TextRightAttachmentType")
 )
 
+;; --------------------------------------------------------------------------
+;; Phase 4: HATCH, TABLE, WIPEOUT (confirmed by Andrew)
+;; - pattern / solid hatch: -HATCH with the source's pattern, scale, angle,
+;;   spacing, double and associativity preset; the user picks internal points;
+;;   origin is copied afterwards. Gradient hatch: skipped (nothing created).
+;; - table: same style, row/column counts, every column width and row height
+;;   and merged cells; contents empty; cell-level formats not copied.
+;; - wipeout: WIPEOUT, the user picks the frame points.
+;; --------------------------------------------------------------------------
+
+(defun cs-gradient-hatch-p (ed)
+  (= (cdr (assoc 450 ed)) 1)
+)
+
+;; HP* presets from the hatch DXF: 2 pattern name, 76 type (0 user-defined,
+;; 1 predefined, 2 custom), 41 scale/spacing, 52 angle, 77 double, 71 assoc.
+(defun cs-hatch-presets (ed / typ)
+  (setq typ (cdr (assoc 76 ed)))
+  (append
+    (list
+      (list "HPNAME"  (if (= typ 0) "_USER" (cdr (assoc 2 ed))))
+      (list "HPANG"   (if (assoc 52 ed) (cdr (assoc 52 ed)) 0.0))
+      (list "HPASSOC" (if (= (cdr (assoc 71 ed)) 1) 1 0))
+    )
+    (if (= typ 0)
+      (list (list "HPSPACE"  (if (assoc 41 ed) (cdr (assoc 41 ed)) 1.0))
+            (list "HPDOUBLE" (if (= (cdr (assoc 77 ed)) 1) 1 0)))
+      (list (list "HPSCALE"  (if (assoc 41 ed) (cdr (assoc 41 ed)) 1.0)))
+    )
+  )
+)
+
+;; If ZWCAD refused the HPNAME preset (custom .pat not found, "_USER" not
+;; accepted) -HATCH used the current pattern: set the source's pattern on the
+;; new hatch and copy the pattern props again (SetPattern resets them).
+(defun cs-hatch-pattern (srcObj newObj / s n)
+  (setq s (entget (vlax-vla-object->ename srcObj))
+        n (entget (vlax-vla-object->ename newObj)))
+  (if (and (= (strcase (cdr (assoc 2 s))) (strcase (cdr (assoc 2 n))))
+           (= (cdr (assoc 76 s)) (cdr (assoc 76 n))))
+    (list nil nil)
+    (if (vl-catch-all-error-p
+          (vl-catch-all-apply 'vla-SetPattern (list newObj (cdr (assoc 76 s)) (cdr (assoc 2 s)))))
+      (list nil '("Pattern"))
+      (progn
+        (cs-copy-props srcObj newObj '("PatternScale" "PatternAngle" "PatternSpace" "PatternDouble"))
+        (list '("Pattern") nil)
+      )
+    )
+  )
+)
+
+;; Re-evaluate after Origin / pattern props were set, so the hatch redraws.
+(defun cs-hatch-evaluate (srcObj newObj)
+  (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-Evaluate (list newObj)))
+    (list nil '("Evaluate"))
+    (list '("Evaluate") nil)
+  )
+)
+
+;; Space the user is drawing in (model, or paper outside a viewport).
+(defun cs-active-space (/ doc)
+  (setq doc (vla-get-ActiveDocument (vlax-get-acad-object)))
+  (if (or (= (getvar "TILEMODE") 1) (> (getvar "CVPORT") 1))
+    (vla-get-ModelSpace doc)
+    (vla-get-PaperSpace doc)
+  )
+)
+
+;; Merged ranges of a table: list of (minRow maxRow minCol maxCol), unique.
+(defun cs-table-merges (tbl / rows cols r c out mr xr mc xc rng)
+  (setq rows (vla-get-Rows tbl) cols (vla-get-Columns tbl) r 0)
+  (while (< r rows)
+    (setq c 0)
+    (while (< c cols)
+      (if (= (vla-IsMergedCell tbl r c 'mr 'xr 'mc 'xc) :vlax-true)
+        (progn
+          (setq rng (list mr xr mc xc))
+          (if (not (member rng out)) (setq out (cons rng out)))
+        )
+      )
+      (setq c (1+ c))
+    )
+    (setq r (1+ r))
+  )
+  (reverse out)
+)
+
+;; TABLE has no command-line creation path: ask the point, then AddTable.
+(defun cs-run-table (spec src / s pt tbl rows cols i rng)
+  (setq s  (vlax-ename->vla-object src)
+        pt (getpoint "\nTable insertion point: ")
+  )
+  (if pt
+    (progn
+      (setq rows (vla-get-Rows s)
+            cols (vla-get-Columns s)
+            tbl  (vla-AddTable (cs-active-space) (vlax-3d-point (trans pt 1 0))
+                   rows cols (vla-GetRowHeight s 0) (vla-GetColumnWidth s 0)))
+      (vl-catch-all-apply 'vla-put-StyleName (list tbl (vla-get-StyleName s)))
+      ;; a style can add or remove title / header rows: force the counts again
+      (vl-catch-all-apply 'vla-put-Rows (list tbl rows))
+      (vl-catch-all-apply 'vla-put-Columns (list tbl cols))
+      (setq i 0)
+      (repeat cols
+        (vl-catch-all-apply 'vla-SetColumnWidth (list tbl i (vla-GetColumnWidth s i)))
+        (setq i (1+ i)))
+      (setq i 0)
+      (repeat rows
+        (vl-catch-all-apply 'vla-SetRowHeight (list tbl i (vla-GetRowHeight s i)))
+        (setq i (1+ i)))
+      ;; empty contents: clear what the style put in (e.g. a title)
+      (cs-table-clear tbl)
+      ;; merges exactly as the source: drop the style's own (e.g. title row) first
+      (foreach rng (cs-table-merges tbl)
+        (vl-catch-all-apply 'vla-UnmergeCells (list tbl (nth 0 rng) (nth 1 rng) (nth 2 rng) (nth 3 rng)))
+      )
+      (foreach rng (cs-table-merges s)
+        (vl-catch-all-apply 'vla-MergeCells (list tbl (nth 0 rng) (nth 1 rng) (nth 2 rng) (nth 3 rng)))
+      )
+    )
+  )
+)
+
+(defun cs-table-clear (tbl / r c)
+  (setq r 0)
+  (repeat (vla-get-Rows tbl)
+    (setq c 0)
+    (repeat (vla-get-Columns tbl)
+      (vl-catch-all-apply 'vla-SetText (list tbl r c ""))
+      (setq c (1+ c)))
+    (setq r (1+ r)))
+)
+
 (princ)

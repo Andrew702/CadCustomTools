@@ -162,6 +162,7 @@ Full list in the `create-similar` skill. Main checks:
 - `xdata_mode == "None"` with `kind == "command"` → `CS_APPLY.xdata_apps` empty; `ThirdParty` never copies `ROOMTAG_DATA` / `FFSPRINKLER_DATA`.
 - `CS_PRESET` / `CS_APPLY` WARN: list `failed` names; a sysvar ZWCAD doesn't know (e.g. `CETRANSPARENCY`) is expected, a failed `Layer`/`TrueColor` is a bug.
 - `CS_FALLBACK_COPY` with `reason == "planned"`: a type whose phase isn't built yet (not a bug).
+- `CS_SKIPPED` (gradient hatch): the run has no `CS_CREATE`, `RUN_END.outcome == "skipped"`, `passes == 0`, `created_count == 0`. `CS_SOURCE.kind == "skip"` with an empty `cmd`.
 
 ## Step 3: Reporting Format
 

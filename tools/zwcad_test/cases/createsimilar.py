@@ -246,6 +246,11 @@ DS_ON = [
     '(setvar "DIMCLRD" 1)',
 ]
 DS_OFF = ['(command "_.-DIMSTYLE" "_R" "Standard")']
+# Two closed 10x10 rectangles: hatch source in the first, CS fills the second.
+RECTS = ["(entmake '((0 . \"LWPOLYLINE\") (100 . \"AcDbEntity\") (8 . \"ZWT_A\") "
+         "(100 . \"AcDbPolyline\") (90 . 4) (70 . 1) (10 0.0 0.0) (10 10.0 0.0) (10 10.0 10.0) (10 0.0 10.0)))",
+         "(entmake '((0 . \"LWPOLYLINE\") (100 . \"AcDbEntity\") (8 . \"ZWT_A\") "
+         "(100 . \"AcDbPolyline\") (90 . 4) (70 . 1) (10 20.0 0.0) (10 30.0 0.0) (10 30.0 10.0) (10 20.0 10.0)))"]
 DIM_SAME = ["3", "8", "vla_StyleName", "vla_ArrowheadSize", "vla_DimensionLineColor", "xd_ACAD"]
 
 
@@ -362,6 +367,75 @@ CASES += [
                    "same_as_source": ["8", "62"], "xdata_apps": ["ZWT_OTHER"],
                    "new_groups": {"38": "5", "70": "128"}},
     },
+    # ---------------- phase 4: HATCH, TABLE, WIPEOUT ----------------
+    {
+        "id": "hatch_pattern",
+        "doc": "ANSI31 hatch, scale 2, angle 0.5 rad: HP* presets, user picks an internal point",
+        # source via VLA in the (0,0) rectangle (RECTS reversed: it is made last);
+        # the setup -HATCH with ANSI31 made no hatch in ZWCAD 2024 (run 2026-12-01)
+        "setup": RECTS[::-1] + ['(zwt-hatch "ANSI31" 2.0 0.5)',
+                                '(setvar "HPNAME" "ANSI37")', '(setvar "HPSCALE" 1.0)',
+                                '(setvar "HPANG" 0.0)'],
+        "input": PRE + "CS\n25,5\n\n" + ESC,
+        "expect": {"source_type": "HATCH", "new_count": 1, "new_type": "HATCH",
+                   "same_as_source": ["2", "8", "41", "52", "76", "vla_PatternScale",
+                                      "vla_PatternAngle"]},
+        "timeout": 20,
+    },
+    {
+        "id": "hatch_solid",
+        "doc": "SOLID hatch with color 3",
+        "setup": RECTS + ['(setvar "HPNAME" "SOLID")', '(command "_.-HATCH" "5,5" "")',
+                          "(zwt-set 62 3)", '(setvar "HPNAME" "ANSI37")'],
+        "input": PRE + "CS\n25,5\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "HATCH", "same_as_source": ["2", "8", "62"]},
+        "timeout": 20,
+    },
+    {
+        "id": "hatch_gradient_skip",
+        "doc": "Gradient hatch: CS creates nothing (no COPY) and logs CS_SKIPPED",
+        "setup": ["(zwt-gradient)"],
+        "input": PRE + "CS\n" + ESC,
+        "expect": {"new_count": 0, "new_groups": {}},
+        "log": {"outcome": "skipped"},
+    },
+    {
+        "id": "table",
+        "doc": "TABLE: style, rows/columns, column widths, row heights, merged cells; empty contents",
+        "setup": ["(zwt-table)"],
+        "input": PRE + "CS\n40,0\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "ACAD_TABLE",
+                   "same_as_source": ["8", "vla_StyleName", "vla_Rows", "vla_Columns",
+                                      "tbl_widths", "tbl_heights", "tbl_merged"],
+                   "new_groups": {"tbl_has_text": "no"}},
+    },
+    {
+        "id": "table_unmerged_title",
+        "doc": "Source table whose title row was unmerged: new table must not keep the style's title merge",
+        "setup": ["(zwt-table)", "(zwt-table-unmerge-title)"],
+        "input": PRE + "CS\n40,0\n" + ESC,
+        "expect": {"source_type": "ACAD_TABLE", "new_count": 1, "new_type": "ACAD_TABLE",
+                   "same_as_source": ["vla_Rows", "vla_Columns", "tbl_widths", "tbl_heights",
+                                      "tbl_merged"]},
+    },
+    {
+        "id": "hatch_user",
+        "doc": "User-defined hatch: spacing 2, double, angle 0.3 (HPNAME _USER / SetPattern)",
+        "setup": RECTS[::-1] + ["(zwt-hatch-user)", '(setvar "HPNAME" "ANSI37")'],
+        "input": PRE + "CS\n25,5\n\n" + ESC,
+        "expect": {"source_type": "HATCH", "new_count": 1, "new_type": "HATCH",
+                   "same_as_source": ["2", "8", "41", "52", "76", "77"]},
+        "timeout": 20,
+    },
+    {
+        "id": "wipeout",
+        "doc": "WIPEOUT on layer ZWT_A: user picks the frame points",
+        "setup": ['(setvar "CLAYER" "ZWT_A")', '(command "_.WIPEOUT" "0,0" "10,0" "10,10" "")',
+                  '(setvar "CLAYER" "0")'],
+        "input": PRE + "CS\n20,0\n30,0\n30,10\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "WIPEOUT", "same_as_source": ["8"]},
+        "timeout": 20,
+    },
 ]
 
 
@@ -399,6 +473,9 @@ def check_log(case, events):
         bad = [f for f in (a.get("failed") or []) if f not in allowed] if a else []
         if bad:
             fails.append("pass %s: CS_APPLY failed %s" % (c.get("pass"), bad))
+    want_outcome = case.get("log", {}).get("outcome")
+    if want_outcome and end_d.get("outcome") != want_outcome:
+        fails.append("outcome %r != %r" % (end_d.get("outcome"), want_outcome))
     want = case.get("log", {}).get("fallback_reason")
     fb = [e["data"] for e in ev if e.get("event") == "CS_FALLBACK_COPY"]
     if want and (not fb or fb[0].get("reason") != want):

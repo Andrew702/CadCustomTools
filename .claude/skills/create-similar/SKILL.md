@@ -16,7 +16,8 @@ Revit-style Create Similar: pick a source object, its draw command starts with t
 - One undo group per pass (`ct-undo-begin`/`ct-undo-end`).
 - Phase 2 (confirmed): MTEXT box drawn by the user (style, height, rotation, attachment, line spacing, background mask copied); Aligned/Fit TEXT keeps its justification and the user picks two points; block attributes match the source's look by tag (layer, color, linetype, lineweight, style, height, width factor, oblique, invisible); values start empty/default.
 - Phase 3 (confirmed): dim text override (group 1) NOT copied; rotated linear dims get a normal DIMLINEAR. Current dim style is never changed (would drop the user's unsaved overrides): style via VLA `StyleName` + overrides via the ACAD XDATA after creation, so the placement preview uses the current style.
-- Phases: 1 curves (done), 2 TEXT/MTEXT/INSERT (done), 3 dims/LEADER/MULTILEADER (done), 4 HATCH/TABLE/WIPEOUT. Planned types use the COPY fallback with `reason` `"planned"` until their phase lands.
+- Phase 4 (confirmed): pattern/user-defined/solid HATCH via `-HATCH` with HP* presets (HPNAME, HPSCALE or HPSPACE+HPDOUBLE, HPANG, HPASSOC), user picks internal points, then Origin/pattern props + `vla-Evaluate`. **Gradient hatch (DXF 450 = 1): skipped, nothing created, no COPY** (spec kind `"skip"`, `CS_SKIPPED`, RUN_END outcome `skipped`). `cs-hatch-pattern` checks DXF 2/76 after creation and calls `vla-SetPattern` if the HPNAME preset was refused (custom `.pat`, `_USER`). TABLE: `getpoint` + `vla-AddTable`, same style, row/column counts, every column width / row height; the new table's own merges (e.g. the style's title) are unmerged, then the source's merges applied; contents cleared; `Direction` copied (rotation from the source, as for blocks/text); cell formats not copied. WIPEOUT: `WIPEOUT` command.
+- Phases: 1 curves, 2 TEXT/MTEXT/INSERT, 3 dims/LEADER/MULTILEADER, 4 HATCH/TABLE/WIPEOUT, all done. `*cs-planned-types*` is empty; a type added there later uses COPY with `reason` `"planned"`.
 
 ## Module Architecture (`CreateSimilar/`, `cs-` namespace)
 
@@ -58,6 +59,7 @@ In `cs-apply-pass`, a new object whose type is not in the spec's `"types"` (defa
 - `CS_SOURCE`: `handle`, `type`, `label`, `kind`, `cmd`, `source`, `layer`, `layer_locked`, `xdata_mode`
 - `CS_PRESET` (WARN if any failed): `set`, `failed`
 - `CS_FALLBACK_COPY`: `handle`, `label`, `reason` (`planned`/`unsupported`/`xref`/`mesh`/`minsert`/`anonymous`)
+- `CS_SKIPPED`: `handle`, `label`, `reason` (`gradient`); the run then has `passes == 0`, `created_count == 0`, `outcome == "skipped"`
 - `CS_CREATE`: `pass`, `count`, `handles`, `cancelled`, `error`
 - `CS_APPLY` (WARN if any failed): `pass`, `kind`, `count`, `applied`, `skipped`, `failed`, `xdata_apps`
 - `CS_SETTINGS`: `xdata_mode_before`, `xdata_mode_after`

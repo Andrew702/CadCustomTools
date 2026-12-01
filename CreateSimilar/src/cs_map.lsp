@@ -14,13 +14,13 @@
 ;;;             the source's type). Other new objects are by-products (e.g. a
 ;;;             LEADER's MTEXT) and get the general props only.
 ;;;
-;;; Phase 1: curves. Phase 2: TEXT, MTEXT, INSERT. Phase 3: dimensions, LEADER, MULTILEADER. Types in *cs-planned-types*
-;;; get their own spec in a later phase; until then they use the COPY fallback.
+;;; Phase 1: curves. Phase 2: TEXT, MTEXT, INSERT. Phase 3: dimensions, LEADER,
+;;; MULTILEADER. Phase 4: HATCH (gradients skipped), TABLE, WIPEOUT.
+;;; Types in *cs-planned-types* would use the COPY fallback with reason
+;;; "planned" until their spec exists (empty now that all phases are done).
 ;;; ==========================================================================
 
-(setq *cs-planned-types*
-  '("HATCH" "TABLE" "ACAD_TABLE" "WIPEOUT")                 ; phase 4
-)
+(setq *cs-planned-types* nil)
 
 (defun cs-spec-command (label cmd presets props)
   (list
@@ -31,6 +31,11 @@
     (cons "props"   props)
     (cons "reason"  "")
   )
+)
+
+;; "skip": nothing is created (CS_SKIPPED), e.g. gradient hatches.
+(defun cs-spec-skip (label reason)
+  (cs-spec-put (cs-spec-put (cs-spec-copy label reason) "kind" "skip") "cmd" "")
 )
 
 (defun cs-spec-copy (label reason)
@@ -157,6 +162,20 @@
      (cs-spec-command "MULTILEADER" "_.MLEADER"
        (if (cs-mleader-style ed) (list (list "CMLEADERSTYLE" (cs-mleader-style ed))))
        *cs-mleader-props*))
+    ((and (= typ "HATCH") (cs-gradient-hatch-p ed))
+     (cs-spec-skip "GRADIENT HATCH" "gradient"))
+    ((= typ "HATCH")
+     (cs-spec-put
+       (cs-spec-command "HATCH" "_.-HATCH" (cs-hatch-presets ed)
+         '("PatternScale" "PatternAngle" "PatternSpace" "PatternDouble"
+           "ISOPenWidth" "Origin" "BackgroundColor"))
+       "post" '(cs-hatch-pattern cs-hatch-evaluate)))
+    ((= typ "ACAD_TABLE")                 ; Direction: rotation from the source
+     (cs-spec-put
+       (cs-spec-command "TABLE" "" nil '("FlowDirection" "Direction"))
+       "run" 'cs-run-table))
+    ((= typ "WIPEOUT")
+     (cs-spec-command "WIPEOUT" "_.WIPEOUT" nil nil))
     ((member typ *cs-planned-types*)
      (cs-spec-copy typ "planned"))
     (T

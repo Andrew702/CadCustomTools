@@ -42,9 +42,12 @@ Your current layer, color, linetype and other settings are restored when CS ends
 | Supported | Dimensions (linear, aligned, angular, radius, diameter, ordinate, arc length, jogged) | The matching `DIM…` command; you pick the points as usual (a rotated linear dimension gets a normal `DIMLINEAR`). The new dimension gets the source's dimension style **and its overrides**; overridden text (e.g. `EQ`) is not copied, so it shows its own measurement. Your current dimension style is not changed, so the preview while placing uses it |
 | Supported | Leader | `LEADER`; dimension style and overrides copied; you choose the annotation |
 | Supported | Multileader | `MLEADER` with the source's multileader style current; arrowhead, leader line, landing, dogleg and text settings copied; you type the content |
-| Coming later | Hatch, Table, Wipeout | uses `COPY` until then |
+| Supported | Hatch (pattern, user-defined, solid) | `-HATCH` with the source's pattern, scale (or spacing/double), angle and associativity current; you pick internal points (or type `S` to select objects). Origin and background color are copied afterwards |
+| Not supported | Gradient hatch | CS prints "not supported" and creates nothing |
+| Supported | Table | You pick the insertion point; a table with the same style, row and column counts, every column width and row height and the same merged cells is created, with empty cells. Per-cell formatting is not copied |
+| Supported | Wipeout | `WIPEOUT`; you pick the frame points |
 | COPY fallback | Xref, MINSERT array, anonymous block (`*U…`), xref-dependent block (`A|B`), 3D solid, region, image, mesh and any other type | `COPY` of the source (XDATA still follows the `CSSETTINGS` mode) |
 
 ## Debug Logging
 
-Every run is logged to `CreateSimilar/logs/createsimilar_YYYYMMDD.jsonl` (gitignored). Events: `CS_SOURCE`, `CS_PRESET`, `CS_FALLBACK_COPY`, `CS_CREATE`, `CS_APPLY`, `CS_SETTINGS`.
+Every run is logged to `CreateSimilar/logs/createsimilar_YYYYMMDD.jsonl` (gitignored). Events: `CS_SOURCE`, `CS_PRESET`, `CS_FALLBACK_COPY`, `CS_SKIPPED`, `CS_CREATE`, `CS_APPLY`, `CS_SETTINGS`.

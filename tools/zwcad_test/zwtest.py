@@ -177,6 +177,9 @@ def check_expect(case, d):
     fails += ["setup: " + e for e in d.get("errors", [])]
     if src is None:
         return ["source fixture missing (setup failed?)"]
+    if "source_type" in exp and src.get("type") != exp["source_type"]:
+        return fails + ["setup: source is %s, expected %s (fixture not created)"
+                        % (src.get("type"), exp["source_type"])]
     if "new_count" in exp and len(new) != exp["new_count"]:
         fails.append("new_count %d != %d" % (len(new), exp["new_count"]))
     if "new_type" in exp:

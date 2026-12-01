@@ -11,13 +11,14 @@
 ;; DXF groups dumped for every entity
 (setq *zwt-groups*
   '(8 62 420 430 6 48 370 440 39 43 38 70 210
-    1 2 3 7 40 41 42 44 50 51 71 72 73 90 63)
+    1 2 3 7 40 41 42 44 50 51 52 71 72 73 76 77 90 63 450)
 )
 
 ;; Sysvars snapshotted before a case and compared after it
 (setq *zwt-sysvars*
   '("CLAYER" "CECOLOR" "CELTYPE" "CELTSCALE" "CELWEIGHT" "CETRANSPARENCY"
-    "THICKNESS" "PLINEWID" "PLINEGEN" "CMDECHO")
+    "THICKNESS" "PLINEWID" "PLINEGEN" "CMDECHO" "HPNAME" "HPSCALE" "HPANG"
+    "HPSPACE" "HPDOUBLE" "HPASSOC")
 )
 
 ;; Name of the harness drawing; zwtest.py sets it right after loading this file.
@@ -41,7 +42,8 @@
 ;; or string (overrides that don't show in plain DXF groups).
 (setq *zwt-vla-props*
   '("StyleName" "ArrowheadSize" "DimensionLineColor" "TextHeight" "LandingGap"
-    "DoglegLength" "ExtensionLineColor" "TextColor")
+    "DoglegLength" "ExtensionLineColor" "TextColor" "PatternScale" "PatternAngle"
+    "Rows" "Columns")
 )
 
 (defun zwt-doc (/ found)
@@ -134,6 +136,9 @@
       (setq parts (append parts
                     (list (strcat "\"xd_" (car a) "\":" (zwt-val (cdr a))))))
     )
+  )
+  (if (= (cdr (assoc 0 ed)) "ACAD_TABLE")
+    (setq parts (append parts (zwt-table-json e)))
   )
   (if (and (= (cdr (assoc 0 ed)) "INSERT") (= (cdr (assoc 66 ed)) 1))
     (setq parts (append parts
@@ -310,6 +315,121 @@
         (zwt-fail "mleader StyleName refused"))
       (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-ArrowheadSize (list o 4.0)))
         (zwt-fail "ArrowheadSize refused"))
+    )
+  )
+  (princ)
+)
+
+;; Table structure: column widths, row heights, merged ranges, any text.
+(defun zwt-table-json (e / t1 rows cols i r c w h m txt mr xr mc xc)
+  (setq t1 (vlax-ename->vla-object e)
+        rows (vla-get-Rows t1) cols (vla-get-Columns t1) i 0)
+  (repeat cols (setq w (cons (vla-GetColumnWidth t1 i) w) i (1+ i)))
+  (setq i 0)
+  (repeat rows (setq h (cons (vla-GetRowHeight t1 i) h) i (1+ i)))
+  (setq r 0)
+  (repeat rows
+    (setq c 0)
+    (repeat cols
+      (if (= (vla-IsMergedCell t1 r c 'mr 'xr 'mc 'xc) :vlax-true)
+        (if (not (member (list mr xr mc xc) m)) (setq m (cons (list mr xr mc xc) m))))
+      (if (/= (vla-GetText t1 r c) "") (setq txt T))
+      (setq c (1+ c)))
+    (setq r (1+ r)))
+  (list (strcat "\"tbl_widths\":" (zwt-val (reverse w)))
+        (strcat "\"tbl_heights\":" (zwt-val (reverse h)))
+        (strcat "\"tbl_merged\":"
+                (zwt-val (zwt-join (mapcar '(lambda (x) (zwt-join (mapcar 'itoa x) ":"))
+                                           (vl-sort m '(lambda (a b) (< (car a) (car b)))))
+                                   " ")))
+        (strcat "\"tbl_has_text\":" (zwt-val (if txt "yes" "no"))))
+)
+
+;; 3 rows x 2 columns table at (0,0), widths 20/30, row heights 8/6/6,
+;; second row cells merged, text in a few cells.
+(defun zwt-table (/ t1)
+  (setq t1 (vl-catch-all-apply 'vla-AddTable
+             (list (vla-get-ModelSpace (zwt-doc)) (vlax-3d-point '(0.0 0.0 0.0)) 3 2 6.0 20.0)))
+  (if (vl-catch-all-error-p t1)
+    (zwt-fail (strcat "AddTable: " (vl-catch-all-error-message t1)))
+    (progn
+      (vla-SetColumnWidth t1 1 30.0)
+      (vla-SetRowHeight t1 0 8.0)
+      (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-MergeCells (list t1 1 1 0 1)))
+        (zwt-fail "MergeCells refused"))
+      (vl-catch-all-apply 'vla-SetText (list t1 2 0 "A"))
+      (vla-put-Layer t1 "ZWT_B")
+    )
+  )
+  (princ)
+)
+
+;; Pattern hatch via VLA inside the closed polyline that is the last entity
+;; (more reliable as a fixture than -HATCH); scale and angle (radians) set.
+(defun zwt-hatch (pat scale ang / ms bnd arr h)
+  (setq ms  (vla-get-ModelSpace (zwt-doc))
+        bnd (vlax-ename->vla-object (entlast))
+        h   (vl-catch-all-apply 'vla-AddHatch (list ms 1 pat :vlax-true 0)))
+  (if (vl-catch-all-error-p h)
+    (zwt-fail (strcat "AddHatch " pat ": " (vl-catch-all-error-message h)))
+    (progn
+      (setq arr (vlax-make-safearray vlax-vbObject '(0 . 0)))
+      (vlax-safearray-put-element arr 0 bnd)
+      (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-AppendOuterLoop (list h arr)))
+        (zwt-fail "AppendOuterLoop refused"))
+      (vl-catch-all-apply 'vla-put-PatternScale (list h scale))
+      (vl-catch-all-apply 'vla-put-PatternAngle (list h ang))
+      (vl-catch-all-apply 'vla-Evaluate (list h))
+      (setq *zwt-src* (vlax-vla-object->ename h))
+    )
+  )
+  (princ)
+)
+
+;; Unmerge row 0 (the title) of the last table: source without a title merge.
+(defun zwt-table-unmerge-title (/ t1)
+  (setq t1 (vlax-ename->vla-object (entlast)))
+  (if (vl-catch-all-error-p
+        (vl-catch-all-apply 'vla-UnmergeCells (list t1 0 0 0 (1- (vla-get-Columns t1)))))
+    (zwt-fail "UnmergeCells refused"))
+  (princ)
+)
+
+;; User-defined hatch (spacing 2, double, angle 0.3) in the last entity.
+(defun zwt-hatch-user (/ ms bnd arr h)
+  (setq ms  (vla-get-ModelSpace (zwt-doc))
+        bnd (vlax-ename->vla-object (entlast))
+        h   (vl-catch-all-apply 'vla-AddHatch (list ms 0 "_USER" :vlax-true 0)))
+  (if (vl-catch-all-error-p h)
+    (zwt-fail (strcat "AddHatch _USER: " (vl-catch-all-error-message h)))
+    (progn
+      (setq arr (vlax-make-safearray vlax-vbObject '(0 . 0)))
+      (vlax-safearray-put-element arr 0 bnd)
+      (vl-catch-all-apply 'vla-AppendOuterLoop (list h arr))
+      (vl-catch-all-apply 'vla-put-PatternSpace (list h 2.0))
+      (vl-catch-all-apply 'vla-put-PatternDouble (list h :vlax-true))
+      (vl-catch-all-apply 'vla-put-PatternAngle (list h 0.3))
+      (vl-catch-all-apply 'vla-Evaluate (list h))
+      (setq *zwt-src* (vlax-vla-object->ename h))
+    )
+  )
+  (princ)
+)
+
+;; Gradient hatch in a circle at (0,0) r5 (ZWCAD -HATCH can't make one).
+(defun zwt-gradient (/ ms cir arr h)
+  (setq ms  (vla-get-ModelSpace (zwt-doc))
+        cir (vla-AddCircle ms (vlax-3d-point '(0.0 0.0 0.0)) 5.0)
+        h   (vl-catch-all-apply 'vla-AddHatch (list ms 0 "LINEAR" :vlax-true 1)))
+  (if (vl-catch-all-error-p h)
+    (zwt-fail (strcat "AddHatch gradient: " (vl-catch-all-error-message h)))
+    (progn
+      (setq arr (vlax-make-safearray vlax-vbObject '(0 . 0)))
+      (vlax-safearray-put-element arr 0 cir)
+      (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-AppendOuterLoop (list h arr)))
+        (zwt-fail "AppendOuterLoop refused")
+        (vl-catch-all-apply 'vla-Evaluate (list h)))
+      (setq *zwt-src* (vlax-vla-object->ename h))
     )
   )
   (princ)

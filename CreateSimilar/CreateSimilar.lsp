@@ -288,8 +288,19 @@
               (cons "xdata_mode"   mode)
             )
           )
-          (if (= kind "copy")
-            (progn
+          (cond
+            ((= kind "skip")
+              ;; confirmed by Andrew: e.g. gradient hatches create nothing (no COPY)
+              (princ (strcat "\nCS: " label " is not supported; nothing created."))
+              (cs-log-event "INFO" "CS_SKIPPED"
+                (list
+                  (cons "handle" (cs-log-handle src))
+                  (cons "label"  label)
+                  (cons "reason" (cs-spec-get spec "reason"))
+                )
+              )
+            )
+            ((= kind "copy")
               (princ (strcat "\nCS: " label
                              (if (= (cs-spec-get spec "reason") "planned")
                                " is not supported yet; using COPY."
@@ -302,7 +313,7 @@
                 )
               )
             )
-            (progn
+            (T
               (setq presetRes (cs-sysvar-apply-presets
                                 (append (cs-general-presets ed) (cs-spec-get spec "presets"))))
               (cs-log-event (if (cadr presetRes) "WARN" "INFO") "CS_PRESET"
@@ -317,7 +328,7 @@
 
           ;; Prompts must be visible while the user places objects.
           (setvar "CMDECHO" 1)
-          (setq more T)
+          (setq more (/= kind "skip"))
           (while more
             (setq passes  (1+ passes)
                   errMsg  nil
@@ -346,7 +357,7 @@
 
           (cs-cleanup saved relockLay)
           (princ (strcat "\nCreateSimilar: " (itoa total) " object(s) created."))
-          (cs-log-end (if (> total 0) "done" "no_objects")
+          (cs-log-end (cond ((= kind "skip") "skipped") ((> total 0) "done") (T "no_objects"))
             (list
               (cons "kind"          kind)
               (cons "passes"        passes)
