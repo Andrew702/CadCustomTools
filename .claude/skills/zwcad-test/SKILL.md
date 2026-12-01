@@ -1,0 +1,28 @@
+---
+name: zwcad-test
+description: Run and extend the automated ZWCAD 2024 test harness in tools/zwcad_test (zwtest.py over COM, zwt.lsp helpers, cases/<suite>.py). Use after changing a tool that has a suite, when Andrew asks to test a tool in ZWCAD, or when adding test cases for a new or changed command.
+---
+
+# ZWCAD test harness
+
+Read `tools/zwcad_test/README.md` for how it works and how to write a suite.
+
+## Rules (confirmed by Andrew)
+- **Ask Andrew before every run.** Say which suite and cases will run, and that ZWCAD will be busy for about a minute. The run drives his live ZWCAD.
+- The harness opens a new blank drawing and closes it without saving. Never point it at, or save, one of his drawings.
+- Run: `python -I tools/zwcad_test/zwtest.py <suite> [--case id]`. For long suites, run it in the background.
+- After the run, read the terminal table. For failures, read `tools/zwcad_test/out/<suite>-<stamp>.json` (dumps per case) and the tool log with the `cad-debug-analyzer` skill.
+- A FAIL can be a tool bug or a wrong case. Check the dump before changing tool code. If a fix would change tool behaviour, ask Andrew.
+- If the driver prints a WARNING about drawings or reactivation, tell Andrew.
+
+## Probe findings (ZWCAD 2024)
+- `SendCommand` blocks until the command ends, which is why the driver uses a worker thread. ESC from a second COM connection cancels the command.
+- `chr(27)` embedded in the input string cancels too. `entsel` accepts typed points.
+- `entsel` **misses** a typed point that lands in a linetype gap. On dashed sources, pick on a dash (first run 2026-12-01: `line_general` and `arc_linetype` failed this way).
+
+## Suites
+| Suite | Tool | Cases |
+| --- | --- | --- |
+| `createsimilar` | CreateSimilar | general props, LWPOLYLINE width/plinegen, CIRCLE thickness, ARC, ELLIPSE, ByLayer/ByBlock, locked layer, XDATA None/ThirdParty/All, DIMENSION → COPY |
+
+New tool or command: add or extend `cases/<suite>.py`, and add a row here.

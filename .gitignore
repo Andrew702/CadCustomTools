@@ -7,6 +7,9 @@
 __pycache__/
 *.pyc
 
+# ZWCAD test harness reports
+tools/zwcad_test/out/
+
 # HAP_Automation run logs and probe output
 HAP_Automation/logs/
 # HAP_Automation project data (per project, not tool code) and Office lock files

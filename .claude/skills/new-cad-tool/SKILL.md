@@ -7,7 +7,7 @@ description: Scaffold a new ZWCAD AutoLISP tool in CadCustomTools (tool folder, 
 
 1. **Gather** (ask only for what is missing, in one round, per AGENTS.md):
    - what the tool does, and its commands;
-   - folder name (`PascalCase`, e.g. `DuctSizer`) and a 2–3 letter prefix that isn't taken (taken: `rt ff sf sh xlk ct`);
+   - folder name (`PascalCase`, e.g. `DuctSizer`) and a 2–3 letter prefix that isn't taken (taken: `rt ff sf sh xlk cs ct`);
    - whether it needs a dialog (static `.dcl` like HvacRoom, or generated like SmartFilter), selection, reactors, XDATA (which app name), or CSV export.
 2. **Reuse first.** Read the `common-runtime` skill. Area, rounding, layers, boundary, preview, CSV, counters and DCL helpers already exist as `ct-` functions. Don't write tool copies; the edit hook flags them. If the new tool needs something another tool already has but `common/` doesn't, move it into `common/` (and switch the other tool over) instead of copying it.
 3. **Create the files.** Use `SmartFilter/` as the model for a small tool and `HvacRoom/` for a dialog + export tool:
@@ -25,5 +25,5 @@ description: Scaffold a new ZWCAD AutoLISP tool in CadCustomTools (tool folder, 
    - Root `README.md`: a row in the Tools table, the debug command in Debug Logging, and the skill link.
    - `cad-debug-analyzer`: the log glob row plus a section with the new tool's invariants.
 5. **Check:** `python tools/hooks/check_lsp.py <Tool> common` must report 0 problems.
-6. **Test:** ask Andrew to `APPLOAD` `<Tool>/<Tool>.lsp` and run each command. Then read the newest `<Tool>/logs/*.jsonl` yourself (`cad-debug-analyzer` skill) instead of asking for a paste.
+6. **Test:** add `tools/zwcad_test/cases/<tool>.py` (`zwcad-test` skill) and, with Andrew's OK, run it. Then ask Andrew to `APPLOAD` `<Tool>/<Tool>.lsp` and run each command. Then read the newest `<Tool>/logs/*.jsonl` yourself (`cad-debug-analyzer` skill) instead of asking for a paste.
 7. **Summarise:** list the files created and anything Andrew still has to do by hand (Startup Suite, toolbar/ribbon buttons). Don't commit unless he asks.

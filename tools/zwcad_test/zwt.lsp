@@ -1,0 +1,260 @@
+;;; ==========================================================================
+;;; tools/zwcad_test/zwt.lsp - ZWCAD-side helpers for the test harness
+;;; Loaded only into the harness's blank test drawing by zwtest.py; never by a
+;;; tool. Test-only namespace zwt- / *zwt-*.
+;;; Values in the JSON dumps are always strings (numbers via rtos) so DIMZIN
+;;; can't produce invalid JSON; zwtest.py converts them.
+;;; ==========================================================================
+
+(vl-load-com)
+
+;; DXF groups dumped for every entity
+(setq *zwt-groups* '(8 62 420 430 6 48 370 440 39 43 38 70 210))
+
+;; Sysvars snapshotted before a case and compared after it
+(setq *zwt-sysvars*
+  '("CLAYER" "CECOLOR" "CELTYPE" "CELTSCALE" "CELWEIGHT" "CETRANSPARENCY"
+    "THICKNESS" "PLINEWID" "PLINEGEN" "CMDECHO")
+)
+
+;; Name of the harness drawing; zwtest.py sets it right after loading this file.
+;; Every VLA call goes through zwt-doc, which only ever returns that drawing
+;; (never ActiveDocument), so switching tabs during a run can't touch a real drawing.
+(setq *zwt-test-dwg* nil
+      *zwt-errors*   nil)
+
+(defun zwt-abort (msg)
+  (princ (strcat "\nzwt: " msg))
+  (exit)
+)
+
+;; Records a setup problem; zwt-dump reports it and the case fails.
+(defun zwt-fail (msg)
+  (setq *zwt-errors* (append *zwt-errors* (list msg)))
+  (princ (strcat "\nzwt: " msg))
+)
+
+(defun zwt-doc (/ found)
+  (if (or (null *zwt-test-dwg*)
+          (/= (strcase (getvar "DWGNAME")) (strcase *zwt-test-dwg*)))
+    (zwt-abort "not the harness test drawing; refusing to touch it")
+  )
+  (vlax-for d (vla-get-Documents (vlax-get-acad-object))
+    (if (= (strcase (vla-get-Name d)) (strcase *zwt-test-dwg*))
+      (setq found d)
+    )
+  )
+  (if found found (zwt-abort "harness test drawing not found"))
+)
+
+;; --------------------------------------------------------------------------
+;; JSON
+;; --------------------------------------------------------------------------
+
+(defun zwt-hex4 (n / h)
+  (setq h "")
+  (repeat 4
+    (setq h (strcat (substr "0123456789ABCDEF" (1+ (rem n 16)) 1) h)
+          n (/ n 16))
+  )
+  h
+)
+
+;; JSON string escaping; output is pure ASCII (control and non-ASCII bytes -> \uXXXX).
+(defun zwt-esc (s / out i c n)
+  (setq out "" i 1)
+  (while (<= i (strlen s))
+    (setq c   (substr s i 1)
+          n   (ascii c)
+          out (strcat out
+                (cond ((= c "\\") "\\\\")
+                      ((= c "\"") "\\\"")
+                      ((or (< n 32) (> n 126)) (strcat "\\u" (zwt-hex4 n)))
+                      (T c)))
+          i   (1+ i)
+    )
+  )
+  out
+)
+
+(defun zwt-join (lst sep / out first)
+  (setq out "" first T)
+  (foreach s lst
+    (setq out   (if first s (strcat out sep s))
+          first nil
+    )
+  )
+  out
+)
+
+(defun zwt-num (x) (if (numberp x) (rtos x 2 10) (vl-princ-to-string x)))
+
+(defun zwt-val (v)
+  (cond
+    ((null v) "null")
+    ((= (type v) 'STR)  (strcat "\"" (zwt-esc v) "\""))
+    ((= (type v) 'INT)  (strcat "\"" (itoa v) "\""))
+    ((= (type v) 'REAL) (strcat "\"" (rtos v 2 10) "\""))
+    ((listp v)          (strcat "\"" (zwt-join (mapcar 'zwt-num v) " ") "\""))
+    (T                  (strcat "\"" (zwt-esc (vl-princ-to-string v)) "\""))
+  )
+)
+
+(defun zwt-ent-json (e / ed parts)
+  (setq ed    (entget e '("*"))
+        parts (list (strcat "\"handle\":" (zwt-val (cdr (assoc 5 ed))))
+                    (strcat "\"type\":"   (zwt-val (cdr (assoc 0 ed)))))
+  )
+  (foreach g *zwt-groups*
+    (if (assoc g ed)
+      (setq parts (append parts
+                    (list (strcat "\"" (itoa g) "\":" (zwt-val (cdr (assoc g ed)))))))
+    )
+  )
+  (setq parts (append parts
+                (list (strcat "\"xdata_apps\":["
+                              (zwt-join (mapcar 'zwt-val (mapcar 'car (cdr (assoc -3 ed)))) ",")
+                              "]"))))
+  (strcat "{" (zwt-join parts ",") "}")
+)
+
+(defun zwt-sysvars-json (/ parts)
+  (foreach n *zwt-sysvars*
+    (setq parts (cons (strcat "\"" n "\":" (zwt-val (getvar n))) parts))
+  )
+  (strcat "{" (zwt-join (reverse parts) ",") "}")
+)
+
+(defun zwt-layers-json (/ parts)
+  (vlax-for l (vla-get-Layers (zwt-doc))
+    (setq parts (cons (strcat "\"" (zwt-esc (vla-get-Name l)) "\":"
+                              (if (= (vla-get-Lock l) :vlax-true) "true" "false"))
+                      parts))
+  )
+  (strcat "{" (zwt-join (reverse parts) ",") "}")
+)
+
+(defun zwt-write (path text / f)
+  (if (setq f (open path "w"))
+    (progn (write-line text f) (close f))
+    (princ (strcat "\nzwt: cannot write " path))
+  )
+)
+
+;; --------------------------------------------------------------------------
+;; Case lifecycle
+;; --------------------------------------------------------------------------
+
+;; Empty model space (unlocks every layer first), forget case state.
+(defun zwt-reset (/ objs)
+  (vlax-for l (vla-get-Layers (zwt-doc))
+    (vl-catch-all-apply 'vla-put-Lock (list l :vlax-false))
+  )
+  (vlax-for o (vla-get-ModelSpace (zwt-doc))
+    (setq objs (cons o objs))
+  )
+  (foreach o objs (vl-catch-all-apply 'vla-Delete (list o)))
+  ;; fixed baseline so one case's leaked sysvar can't contaminate the next
+  (foreach p '(("CLAYER" . "0") ("CECOLOR" . "BYLAYER") ("CELTYPE" . "ByLayer")
+               ("CELTSCALE" . 1.0) ("CELWEIGHT" . -1) ("CETRANSPARENCY" . "ByLayer")
+               ("THICKNESS" . 0.0) ("PLINEWID" . 0.0) ("PLINEGEN" . 0))
+    (if (getvar (car p))
+      (vl-catch-all-apply 'setvar (list (car p) (cdr p)))
+    )
+  )
+  (setq *zwt-src* nil *zwt-marker* nil *zwt-snap* nil *zwt-errors* nil)
+  (princ)
+)
+
+;; Layer with ACI color; lock = T locks it.
+(defun zwt-layer (name color lock / l)
+  (setq l (vla-Add (vla-get-Layers (zwt-doc)) name))
+  (vl-catch-all-apply 'vla-put-Color (list l color))
+  (vla-put-Lock l (if lock :vlax-true :vlax-false))
+  (princ)
+)
+
+;; Deterministic dashed linetype (no .lin file needed).
+(defun zwt-ltype-dash ()
+  (if (not (tblsearch "LTYPE" "ZWT_DASH"))
+    (entmake '((0 . "LTYPE") (100 . "AcDbSymbolTableRecord")
+               (100 . "AcDbLinetypeTableRecord") (2 . "ZWT_DASH") (70 . 0)
+               (3 . "zwt dash") (72 . 65) (73 . 2) (40 . 1.0)
+               (49 . 0.5) (74 . 0) (49 . -0.5) (74 . 0)))
+  )
+  (if (not (tblsearch "LTYPE" "ZWT_DASH"))
+    (zwt-fail "could not create linetype ZWT_DASH")
+  )
+  (princ)
+)
+
+;; Set DXF group g of the last entity (fixtures made with a command); records a
+;; setup error if ZWCAD refuses the value, so the case fails instead of passing.
+(defun zwt-set (g v / e ed)
+  (if (null (setq e (entlast)))
+    (zwt-fail (strcat "zwt-set " (itoa g) ": no entity"))
+    (progn
+      (setq ed (entget e))
+      (entmod (if (assoc g ed)
+                (subst (cons g v) (assoc g ed) ed)
+                (append ed (list (cons g v)))))
+      (if (not (equal (assoc g (entget e)) (cons g v) 1e-9))
+        (zwt-fail (strcat "zwt-set " (itoa g) ": value refused"))
+      )
+    )
+  )
+  (princ)
+)
+
+(defun zwt-src-last ()
+  (setq *zwt-src* (entlast))
+  (if (null *zwt-src*) (zwt-fail "setup made no source entity"))
+  (princ)
+)
+(defun zwt-zoom () (command "_.ZOOM" "_E") (princ))
+(defun zwt-snap () (setq *zwt-snap* (zwt-sysvars-json)) (princ))
+(defun zwt-mark () (setq *zwt-marker* (entlast)) (princ))
+
+;; Top-level entities created after zwt-mark.
+(defun zwt-new-ents (/ e out)
+  (setq e (if *zwt-marker* (entnext *zwt-marker*) (entnext)))
+  (while e
+    (if (not (member (cdr (assoc 0 (entget e))) '("VERTEX" "SEQEND" "ATTRIB")))
+      (setq out (cons e out))
+    )
+    (setq e (entnext e))
+  )
+  (reverse out)
+)
+
+;; getenv values of keys as JSON.
+(defun zwt-env-json (keys / parts)
+  (foreach k keys
+    (setq parts (cons (strcat "\"" k "\":" (zwt-val (getenv k))) parts))
+  )
+  (strcat "{" (zwt-join (reverse parts) ",") "}")
+)
+
+(defun zwt-env-write (path keys)
+  (zwt-write path (zwt-env-json keys))
+  (princ)
+)
+
+;; Everything the driver compares for one case.
+(defun zwt-dump (path envKeys)
+  (zwt-write path
+    (strcat "{\"source\":"
+            (if (and *zwt-src* (entget *zwt-src*)) (zwt-ent-json *zwt-src*) "null")
+            ",\"new\":[" (zwt-join (mapcar 'zwt-ent-json (zwt-new-ents)) ",") "]"
+            ",\"sysvars_before\":" (if *zwt-snap* *zwt-snap* "null")
+            ",\"sysvars_after\":" (zwt-sysvars-json)
+            ",\"layers_locked\":" (zwt-layers-json)
+            ",\"env\":" (zwt-env-json envKeys)
+            ",\"cmdactive\":" (zwt-val (getvar "CMDACTIVE"))
+            ",\"errors\":[" (zwt-join (mapcar 'zwt-val *zwt-errors*) ",") "]"
+            "}"))
+  (princ)
+)
+
+(princ "\nzwt.lsp test helpers loaded.")
+(princ)

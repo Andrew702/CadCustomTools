@@ -20,8 +20,8 @@ The tools need no third-party software beyond ZWCAD.
 ## How the agent kit is wired
 - `AGENTS.md` holds the project rules for any agent. `CLAUDE.md` imports it (`@AGENTS.md`) and adds the Claude-only notes.
 - `.claude/skills/<name>/SKILL.md`: one folder per skill. Edit them here only.
-  - Tool references: `hvac-room`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`.
-  - `common-runtime`, `cad-debug-analyzer`, `new-cad-tool`, `ship-tool`, `project-setup`.
+  - Tool references: `hvac-room`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`.
+  - `common-runtime`, `cad-debug-analyzer`, `new-cad-tool`, `zwcad-test`, `ship-tool`, `project-setup`.
 - `ship-tool` has `disable-model-invocation: true`: only `/ship-tool` (typed by Andrew) starts it.
 - `.claude/agents/autolisp-reviewer.md`: the read-only reviewer used by `ship-tool`.
 - `.claude/settings.json`: allows the read-only git commands, `git add`/`git commit` and `python tools/`; **denies `git push`** (no internet access; work stops at a local commit). It also wires the `PostToolUse` hook on `Edit|Write|MultiEdit` to `tools/hooks/check_lsp.py`.
