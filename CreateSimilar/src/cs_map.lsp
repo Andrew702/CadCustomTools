@@ -10,14 +10,16 @@
 ;;;   "reason"  why a "copy" spec falls back (unsupported / planned / xref / mesh / minsert / anonymous)
 ;;;   "run"     optional runner symbol (cs_types.lsp) used instead of plain "cmd"
 ;;;   "post"    optional list of post-apply symbols (cs_types.lsp)
+;;;   "types"   optional DXF types the command may legitimately create (default:
+;;;             the source's type). Other new objects are by-products (e.g. a
+;;;             LEADER's MTEXT) and get the general props only.
 ;;;
-;;; Phase 1: curves. Phase 2: TEXT, MTEXT, INSERT. Types in *cs-planned-types*
+;;; Phase 1: curves. Phase 2: TEXT, MTEXT, INSERT. Phase 3: dimensions, LEADER, MULTILEADER. Types in *cs-planned-types*
 ;;; get their own spec in a later phase; until then they use the COPY fallback.
 ;;; ==========================================================================
 
 (setq *cs-planned-types*
-  '("DIMENSION" "ARC_DIMENSION" "LEADER" "MULTILEADER"      ; phase 3
-    "HATCH" "TABLE" "ACAD_TABLE" "WIPEOUT")                 ; phase 4
+  '("HATCH" "TABLE" "ACAD_TABLE" "WIPEOUT")                 ; phase 4
 )
 
 (defun cs-spec-command (label cmd presets props)
@@ -73,8 +75,9 @@
      (cs-spec-command "CIRCLE" "_.CIRCLE" (list (cs-thickness-preset ed)) '("Thickness")))
     ((= typ "POINT")
      (cs-spec-command "POINT" "_.POINT" (list (cs-thickness-preset ed)) '("Thickness")))
-    ((= typ "ELLIPSE")
-     (cs-spec-command "ELLIPSE" "_.ELLIPSE" nil nil))
+    ((= typ "ELLIPSE")                    ; PELLIPSE=1 draws a POLYLINE
+     (cs-spec-put (cs-spec-command "ELLIPSE" "_.ELLIPSE" nil nil)
+       "types" '("ELLIPSE" "POLYLINE")))
     ((= typ "SPLINE")
      (cs-spec-command "SPLINE" "_.SPLINE" nil nil))
     ((= typ "XLINE")
@@ -83,13 +86,15 @@
      (cs-spec-command "RAY" "_.RAY" nil nil))
     ((= typ "LWPOLYLINE")
      (setq flags (cdr (assoc 70 ed)))
+     (cs-spec-put
      (cs-spec-command "LWPOLYLINE" "_.PLINE"
        (list
          (list "PLINEWID" (if (assoc 43 ed) (cdr (assoc 43 ed)) 0.0))
          (list "PLINEGEN" (if (= (logand flags 128) 128) 1 0))
          (cs-thickness-preset ed)
        )
-       '("ConstantWidth" "Elevation" "Thickness" "LinetypeGeneration")))
+       '("ConstantWidth" "Elevation" "Thickness" "LinetypeGeneration"))
+     "types" '("LWPOLYLINE" "POLYLINE")))   ; PLINETYPE 0 draws a POLYLINE
     ((= typ "POLYLINE")
      (setq flags (cdr (assoc 70 ed)))
      (cond
@@ -98,13 +103,15 @@
        ((/= (logand flags 80) 0)          ; 16 polygon mesh, 64 polyface mesh
         (cs-spec-copy "MESH" "mesh"))
        (T                                 ; old-style 2D polyline -> PLINE
+        (cs-spec-put
         (cs-spec-command "2D POLYLINE" "_.PLINE"
           (list
             (list "PLINEWID" (if (assoc 40 ed) (cdr (assoc 40 ed)) 0.0))
             (list "PLINEGEN" (if (= (logand flags 128) 128) 1 0))
             (cs-thickness-preset ed)
           )
-          '("Elevation" "Thickness" "LinetypeGeneration")))
+          '("Elevation" "Thickness" "LinetypeGeneration"))
+        "types" '("LWPOLYLINE" "POLYLINE")))
      ))
     ((cs-xref-insert-p ed)
      (cs-spec-copy "XREF" "xref"))
@@ -136,6 +143,20 @@
            "run" 'cs-run-insert)
          "post" '(cs-copy-dyn-props cs-match-attribs))
        (cs-spec-copy "MINSERT" "minsert")))
+    ((member typ '("DIMENSION" "ARC_DIMENSION" "LARGE_RADIAL_DIMENSION"))
+     (cs-spec-put
+       (cs-spec-put
+         (cs-spec-command "DIMENSION" (cs-dim-command ed) nil '("StyleName"))
+         "types" '("DIMENSION" "ARC_DIMENSION" "LARGE_RADIAL_DIMENSION"))
+       "post" '(cs-copy-dim-overrides)))
+    ((= typ "LEADER")
+     (cs-spec-put
+       (cs-spec-command "LEADER" "_.LEADER" nil '("StyleName"))
+       "post" '(cs-copy-dim-overrides)))
+    ((= typ "MULTILEADER")
+     (cs-spec-command "MULTILEADER" "_.MLEADER"
+       (if (cs-mleader-style ed) (list (list "CMLEADERSTYLE" (cs-mleader-style ed))))
+       *cs-mleader-props*))
     ((member typ *cs-planned-types*)
      (cs-spec-copy typ "planned"))
     (T

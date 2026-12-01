@@ -15,7 +15,8 @@ Revit-style Create Similar: pick a source object, its draw command starts with t
 - Unsupported types → `COPY` of the source. Placement repeats until Esc / a pass that creates nothing.
 - One undo group per pass (`ct-undo-begin`/`ct-undo-end`).
 - Phase 2 (confirmed): MTEXT box drawn by the user (style, height, rotation, attachment, line spacing, background mask copied); Aligned/Fit TEXT keeps its justification and the user picks two points; block attributes match the source's look by tag (layer, color, linetype, lineweight, style, height, width factor, oblique, invisible); values start empty/default.
-- Phases: 1 curves (done), 2 TEXT/MTEXT/INSERT (done), 3 dimensions/LEADER/MULTILEADER, 4 HATCH/TABLE/WIPEOUT. Planned types use the COPY fallback with `reason` `"planned"` until their phase lands.
+- Phase 3 (confirmed): dim text override (group 1) NOT copied; rotated linear dims get a normal DIMLINEAR. Current dim style is never changed (would drop the user's unsaved overrides): style via VLA `StyleName` + overrides via the ACAD XDATA after creation, so the placement preview uses the current style.
+- Phases: 1 curves (done), 2 TEXT/MTEXT/INSERT (done), 3 dims/LEADER/MULTILEADER (done), 4 HATCH/TABLE/WIPEOUT. Planned types use the COPY fallback with `reason` `"planned"` until their phase lands.
 
 ## Module Architecture (`CreateSimilar/`, `cs-` namespace)
 
@@ -43,6 +44,12 @@ LINE/ARC/CIRCLE/POINT → same command (THICKNESS, `Thickness`). ELLIPSE, SPLINE
 ## Type map (phase 2)
 
 TEXT → runner `cs-run-text`, presets TEXTSTYLE/TEXTSIZE, props per justification (`cs-text-props`). MTEXT → `MTEXT` (user box), presets TEXTSTYLE/TEXTSIZE, post `cs-copy-mtext-bg`. INSERT (not xref, not MINSERT) → runner `cs-run-insert`, presets ATTREQ 1 / ATTDIA 0, props X/Y/Z scale + Rotation, post `cs-copy-dyn-props`, `cs-match-attribs`. MINSERT → COPY `minsert`. Anonymous (`*U…`, non-dynamic) or xref-dependent (`A|B`) block names → COPY `anonymous` (`cs-insertable-name-p`). Uniform scaling: VLA `BlockScaling`, fallback BLOCK_RECORD DXF 281. Left TEXT sends `_J _Left` explicitly. Dynamic props are copied one by one, each in its own error trap (`cs-copy-dyn-prop`).
+
+## Type map (phase 3)
+
+DIMENSION (group 70 & 7: 0 DIMLINEAR, 1 DIMALIGNED, 2/5 DIMANGULAR, 3 DIMDIAMETER, 4 DIMRADIUS, 6 DIMORDINATE), ARC_DIMENSION → DIMARC, LARGE_RADIAL_DIMENSION → DIMJOGGED; props `StyleName`, post `cs-copy-dim-overrides` (syncs every `ACAD` / `ACAD_DSTYLE_*` app regardless of XDATA mode: writes the source's, removes ones only the new dim has; then `vla-Update`). LEADER → `LEADER`, same props/post. MULTILEADER → `MLEADER`, preset CMLEADERSTYLE (VLA StyleName), props `*cs-mleader-props*`.
+
+In `cs-apply-pass`, a new object whose type is not in the spec's `"types"` (default: the source's type) is a by-product (e.g. a LEADER's MTEXT annotation) and gets general props only: no type props, post fns or XDATA. `"types"` lists: LWPOLYLINE / 2D POLYLINE → (LWPOLYLINE POLYLINE) (PLINETYPE), ELLIPSE → (ELLIPSE POLYLINE) (PELLIPSE), dims → all three dimension types.
 
 ## Debug Log Events (`CreateSimilar/logs/createsimilar_YYYYMMDD.jsonl`)
 

@@ -20,9 +20,11 @@ Read `tools/zwcad_test/README.md` for how it works and how to write a suite.
 - `chr(27)` embedded in the input string cancels too. `entsel` accepts typed points.
 - `entsel` **misses** a typed point that lands in a linetype gap. On dashed sources, pick on a dash (first run 2026-12-01: `line_general` and `arc_linetype` failed this way). It also misses TEXT between glyph strokes; for text, preselect with `(sssetfirst nil (ssadd *zwt-src*))` before `CS`.
 
+Dumps include `vla_<Prop>` keys (`*zwt-vla-props*` in zwt.lsp) for overrides that plain DXF groups don't show, e.g. `vla_ArrowheadSize`, `vla_DimensionLineColor`.
+
 ## Suites
 | Suite | Tool | Cases |
 | --- | --- | --- |
-| `createsimilar` | CreateSimilar | general props, LWPOLYLINE width/plinegen, CIRCLE thickness, ARC, ELLIPSE, ByLayer/ByBlock, locked layer, XDATA None/ThirdParty/All, TEXT Left/MC/Left-after-MC/Aligned, MTEXT, block with attribute (normal, mirrored, uniform scale), DIMENSION → COPY |
+| `createsimilar` | CreateSimilar | general props, LWPOLYLINE width/plinegen, CIRCLE thickness, ARC, ELLIPSE, ByLayer/ByBlock, locked layer, XDATA None/ThirdParty/All, TEXT Left/MC/Left-after-MC/Aligned, MTEXT, block with attribute (normal, mirrored, uniform scale), REGION → COPY, DIMLINEAR/DIMALIGNED/DIMRADIUS/DIMORDINATE with style ZWT_DS + DIMCLRD override, LEADER, MULTILEADER |
 
 New tool or command: add or extend `cases/<suite>.py`, and add a row here.

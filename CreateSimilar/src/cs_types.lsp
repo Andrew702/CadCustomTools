@@ -255,4 +255,74 @@
   )
 )
 
+;; --------------------------------------------------------------------------
+;; Phase 3: dimensions, LEADER, MULTILEADER (confirmed by Andrew)
+;; - the user picks the points as usual; a rotated linear dim gets a normal
+;;   DIMLINEAR; dim text overrides are NOT copied (new dim shows its value);
+;; - the current dim style is not changed (that would drop the user's unsaved
+;;   overrides): style + overrides are applied to the new object afterwards.
+;; --------------------------------------------------------------------------
+
+;; DIMENSION group 70 low 3 bits -> command
+(setq *cs-dim-commands*
+  '("_.DIMLINEAR" "_.DIMALIGNED" "_.DIMANGULAR" "_.DIMDIAMETER"
+    "_.DIMRADIUS" "_.DIMANGULAR" "_.DIMORDINATE" "_.DIMLINEAR")
+)
+
+(defun cs-dim-command (ed / typ)
+  (setq typ (cdr (assoc 0 ed)))
+  (cond
+    ((= typ "ARC_DIMENSION") "_.DIMARC")
+    ((= typ "LARGE_RADIAL_DIMENSION") "_.DIMJOGGED")
+    (T (nth (logand (cdr (assoc 70 ed)) 7) *cs-dim-commands*))
+  )
+)
+
+;; Dimension / LEADER overrides live in the ACAD app XDATA (DSTYLE). The new
+;; object gets exactly the source's ACAD XDATA, or none (which clears any
+;; overrides the current settings put on it). The text override (group 1) is
+;; not touched.
+;; Overrides are spread over the ACAD app (DSTYLE) and ACAD_DSTYLE_* apps
+;; (linetypes, text fill, jog, radial extension ...). All of them are synced
+;; together, whatever the XDATA mode: the source's apps are written, and any
+;; such app the command put on the new object (from the user's current
+;; overrides) that the source lacks is removed.
+(defun cs-dim-apps (e)
+  (cdr (assoc -3 (entget e '("ACAD" "ACAD_DSTYLE_*"))))
+)
+
+(defun cs-copy-dim-overrides (srcObj newObj / sApps nApps e xd)
+  (setq e     (vlax-vla-object->ename newObj)
+        sApps (cs-dim-apps (vlax-vla-object->ename srcObj))
+        nApps (cs-dim-apps e)
+        xd    sApps
+  )
+  (foreach a nApps
+    (if (not (assoc (car a) sApps))
+      (setq xd (append xd (list (list (car a)))))
+    )
+  )
+  (cond
+    ((null xd) (list (list "DimOverrides(none)") nil))
+    ((entmod (append (entget e) (list (cons -3 xd))))
+     (vl-catch-all-apply 'vla-Update (list newObj))
+     (list (list (strcat "DimOverrides(" (itoa (length sApps)) " apps)")) nil))
+    (T (list nil '("DimOverrides")))
+  )
+)
+
+(defun cs-mleader-style (ed / s)
+  (setq s (vl-catch-all-apply 'vla-get-StyleName
+            (list (vlax-ename->vla-object (cdr (assoc -1 ed))))))
+  (if (vl-catch-all-error-p s) nil s)
+)
+
+;; MLEADER look; content (text / block) is left to the user.
+(setq *cs-mleader-props*
+  '("StyleName" "ScaleFactor" "LeaderType" "LeaderLineColor" "LeaderLineType"
+    "LeaderLineWeight" "ArrowheadType" "ArrowheadSize" "EnableLanding"
+    "EnableDogleg" "DoglegLength" "LandingGap" "TextStyleName" "TextHeight"
+    "TextLeftAttachmentType" "TextRightAttachmentType")
+)
+
 (princ)

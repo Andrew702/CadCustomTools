@@ -183,8 +183,22 @@ def check_expect(case, d):
         bad = [e["type"] for e in new if e["type"] != exp["new_type"]]
         if bad:
             fails.append("new types %s != %s" % (bad, exp["new_type"]))
+    if "new_types" in exp:
+        got = {}
+        for e in new:
+            got[e["type"]] = got.get(e["type"], 0) + 1
+        if got != exp["new_types"]:
+            fails.append("new types %s != %s" % (got, exp["new_types"]))
+    result_types = exp.get("result_types") or [src["type"]]
     for e in new:
         h = e.get("handle")
+        if e["type"] not in result_types:
+            # by-product (e.g. a LEADER's MTEXT): only these checks apply
+            for g in exp.get("byproduct_same_as_source", []):
+                if not same(e.get(g), src.get(g)):
+                    fails.append("[%s %s] group %s: %r != source %r"
+                                 % (h, e["type"], g, e.get(g), src.get(g)))
+            continue
         for g in exp.get("same_as_source", []):
             if not same(e.get(g), src.get(g)):
                 fails.append("[%s] group %s: %r != source %r" % (h, g, e.get(g), src.get(g)))
@@ -203,7 +217,8 @@ def check_expect(case, d):
                     if s is not None and not same(a.get(g), s.get(g)):
                         fails.append("[%s] attrib %s group %s: %r != source %r"
                                      % (h, a.get("2"), g, a.get(g), s.get(g)))
-        if "xdata_apps" in exp and sorted(e["xdata_apps"]) != sorted(exp["xdata_apps"]):
+        if exp.get("xdata_apps") is not None \
+                and sorted(e["xdata_apps"]) != sorted(exp["xdata_apps"]):
             fails.append("[%s] xdata_apps %s != %s" % (h, e["xdata_apps"], exp["xdata_apps"]))
     for lay, locked in exp.get("layers_locked", {}).items():
         if d.get("layers_locked", {}).get(lay) != locked:

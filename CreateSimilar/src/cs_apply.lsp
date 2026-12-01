@@ -119,7 +119,7 @@
 
 ;; Post-apply for one pass. ents = new entities. Returns a log alist.
 (defun cs-apply-pass (srcEnt spec ents mode / srcObj srcEd res applied skipped failed
-                                             xapps e newObj p props tr fn)
+                                             xapps e newObj p props tr fn sameType)
   (setq srcObj (vlax-ename->vla-object srcEnt)
         srcEd  (entget srcEnt)
   )
@@ -129,9 +129,16 @@
         (if (not (member p xapps)) (setq xapps (cons p xapps)))
       )
       (progn
-        (setq newObj (vlax-ename->vla-object e))
-        ;; type props first (Elevation etc.), general last (Layer last of all)
-        (setq props (cs-spec-get spec "props"))
+        (setq newObj   (vlax-ename->vla-object e)
+              sameType (member (cdr (assoc 0 (entget e)))
+                               (if (cs-spec-get spec "types")
+                                 (cs-spec-get spec "types")
+                                 (list (cdr (assoc 0 srcEd))))))
+        ;; type props first (Elevation etc.), general last (Layer last of all).
+        ;; A by-product (type not in the spec's "types", default the source's
+        ;; type; e.g. a LEADER's MTEXT annotation) gets
+        ;; the general props only: no type props, post fns or XDATA.
+        (setq props (if sameType (cs-spec-get spec "props")))
         (if (and (member "Elevation" props) (not (cs-same-normal-p srcEd e)))
           (setq props   (vl-remove "Elevation" props)
                 skipped (if (member "Elevation" skipped) skipped (cons "Elevation" skipped)))
@@ -152,7 +159,7 @@
           )
         )
         ;; type-specific extras (cs_types.lsp): each returns (appliedNames failedNames)
-        (foreach fn (cs-spec-get spec "post")
+        (foreach fn (if sameType (cs-spec-get spec "post"))
           (setq res (vl-catch-all-apply fn (list srcObj newObj)))
           (if (vl-catch-all-error-p res)
             (setq res (list nil (list (strcat (strcase (vl-princ-to-string fn) T) ": "
@@ -160,7 +167,7 @@
           (foreach p (car res)  (if (not (member p applied)) (setq applied (cons p applied))))
           (foreach p (cadr res) (if (not (member p failed))  (setq failed  (cons p failed))))
         )
-        (foreach p (cs-copy-xdata srcEnt e mode)
+        (foreach p (if sameType (cs-copy-xdata srcEnt e mode))
           (if (not (member p xapps)) (setq xapps (cons p xapps)))
         )
       )

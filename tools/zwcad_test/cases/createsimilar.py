@@ -225,12 +225,142 @@ CASES += [
                 "2.0", "1.7552,0.9589", yscale="2.0", block="ZWT_UBLK",
                 extra=['(zwt-block-uniform "ZWT_UBLK")']),
     {
-        "id": "dimension_copy",
-        "doc": "DIMENSION (planned for phase 3) falls back to COPY",
-        "setup": ['(command "_.DIMLINEAR" "0,0" "10,0" "5,3")'],
-        "input": "CS\n5,3\n0,0\n0,20\n\n" + ESC,
-        "expect": {"new_count": 1, "new_type": "DIMENSION", "same_as_source": ["8"]},
-        "log": {"fallback_reason": "planned"},
+        "id": "region_copy",
+        "doc": "REGION has no draw command: COPY fallback (reason unsupported)",
+        "setup": ["(entmake '((0 . \"CIRCLE\") (8 . \"ZWT_A\") (10 0.0 0.0 0.0) (40 . 5.0)))",
+                  '(command "_.REGION" (entlast) "")'],
+        "input": "CS\n5,0\n0,0\n0,20\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "REGION", "same_as_source": ["8"]},
+        "log": {"fallback_reason": "unsupported"},
+    },
+]
+
+# ---------------- phase 3: dimensions, LEADER, MULTILEADER ----------------
+# Sources are drawn with dim style ZWT_DS (arrow 3.0) plus a DIMCLRD override,
+# then Standard is made current again, so CS must apply style + override.
+PRE = "(sssetfirst nil (ssadd *zwt-src*))\n"
+DS_ON = [
+    '(if (not (tblsearch "DIMSTYLE" "ZWT_DS")) '
+    '(progn (setvar "DIMASZ" 3.0) (command "_.-DIMSTYLE" "_S" "ZWT_DS")))',
+    '(command "_.-DIMSTYLE" "_R" "ZWT_DS")',
+    '(setvar "DIMCLRD" 1)',
+]
+DS_OFF = ['(command "_.-DIMSTYLE" "_R" "Standard")']
+DIM_SAME = ["3", "8", "vla_StyleName", "vla_ArrowheadSize", "vla_DimensionLineColor", "xd_ACAD"]
+
+
+def dim_case(case_id, doc, make, user_input, extra_setup=None, expect_more=None):
+    exp = {"new_count": 1, "same_as_source": DIM_SAME, "xdata_apps": ["ACAD"],
+           "result_types": ["DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION"]}
+    exp.update(expect_more or {})
+    return {"id": case_id, "doc": doc,
+            "setup": (extra_setup or []) + DS_ON + [make] + DS_OFF,
+            "input": PRE + "CS\n" + user_input + ESC, "expect": exp}
+
+
+CASES += [
+    dim_case("dim_linear", "DIMLINEAR: style ZWT_DS + DIMCLRD override copied; text override EQ not copied",
+             '(progn (command "_.DIMLINEAR" "0,0" "10,0" "5,3") (zwt-set 1 "EQ"))',
+             "20,0\n30,0\n25,3\n", expect_more={"new_groups": {"1": [None, ""]}}),
+    dim_case("dim_aligned", "DIMALIGNED with style + override",
+             '(command "_.DIMALIGNED" "0,0" "10,5" "2,7")', "20,0\n30,5\n22,7\n"),
+    dim_case("dim_radius", "DIMRADIUS on a second circle",
+             '(command "_.DIMRADIUS" "5,0" "8,3")', "35,0\n38,3\n",
+             # ZWCAD itself adds this app to every radial dimension (source has it too)
+             expect_more={"xdata_apps": ["ACAD", "ACAD_DSTYLE_DIMRADIAL_EXTENSION"]},
+             extra_setup=["(entmake '((0 . \"CIRCLE\") (8 . \"ZWT_A\") (10 30.0 0.0 0.0) (40 . 5.0)))",
+                          "(entmake '((0 . \"CIRCLE\") (8 . \"ZWT_A\") (10 0.0 0.0 0.0) (40 . 5.0)))"]),
+    dim_case("dim_ordinate", "DIMORDINATE with style + override",
+             '(command "_.DIMORDINATE" "5,5" "8,10")', "20,5\n23,10\n"),
+    {
+        "id": "leader",
+        "doc": "LEADER (annotation None): dim style + override copied",
+        "setup": DS_ON + ['(command "_.LEADER" "0,0" "10,5" "" "" "_N")'] + DS_OFF,
+        "input": PRE + "CS\n20,0\n30,5\n\n\n_N\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "LEADER",
+                   "same_as_source": ["3", "8", "vla_StyleName", "vla_ArrowheadSize"],
+                   "xdata_apps": ["ACAD"]},
+        "timeout": 20,
+    },
+    {
+        "id": "mleader",
+        "doc": "MULTILEADER: style + arrowhead size override copied; text typed",
+        "setup": ["(zwt-mleader nil)"],
+        "input": PRE + "CS\n20,0\n30,5\nM2\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "MULTILEADER",
+                   "same_as_source": ["8", "vla_StyleName", "vla_ArrowheadSize"]},
+        "timeout": 20,
+    },
+    {
+        "id": "mleader_style",
+        "doc": "MULTILEADER on a non-current style: CMLEADERSTYLE preset + StyleName copy",
+        "setup": ['(zwt-mleader-style "ZWT_ML")', '(zwt-mleader "ZWT_ML")'],
+        "input": PRE + "CS\n20,0\n30,5\nM3\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "MULTILEADER",
+                   "same_as_source": ["8", "vla_StyleName", "vla_ArrowheadSize"]},
+        # fixture gap: ZWCAD 2024 won't give an AddObject-made style a text style
+        "log": {"allowed_failed": ["TextStyleName"]},
+        "timeout": 20,
+    },
+    {
+        "id": "leader_mtext",
+        "doc": "LEADER with MTEXT annotation: annotation gets general props only",
+        "setup": DS_ON + ['(command "_.LEADER" "0,0" "10,5" "" "SRC" "")',
+                          '(setq *zwt-src* (ssname (ssget "_X" (quote ((0 . "LEADER")))) 0))'] + DS_OFF,
+        "input": PRE + "CS\n20,0\n30,5\n\nNEW\n\n" + ESC,
+        "expect": {"new_count": 2, "new_types": {"LEADER": 1, "MTEXT": 1},
+                   "same_as_source": ["3", "8", "vla_StyleName", "vla_ArrowheadSize", "xd_ACAD"],
+                   "xdata_apps": ["ACAD"], "byproduct_same_as_source": ["8"]},
+        "timeout": 20,
+    },
+    {
+        "id": "dim_no_override",
+        "doc": "Source without overrides + current DIMCLRD override: override must not leak",
+        "setup": ['(if (not (tblsearch "DIMSTYLE" "ZWT_DS")) '
+                  '(progn (setvar "DIMASZ" 3.0) (command "_.-DIMSTYLE" "_S" "ZWT_DS")))',
+                  '(command "_.-DIMSTYLE" "_R" "ZWT_DS")',
+                  '(command "_.DIMLINEAR" "0,0" "10,0" "5,3")',
+                  '(command "_.-DIMSTYLE" "_R" "Standard")', '(setvar "DIMCLRD" 3)'],
+        "input": PRE + "CS\n20,0\n30,0\n25,3\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "DIMENSION", "same_as_source": DIM_SAME},
+    },
+    dim_case("dim_diameter", "DIMDIAMETER on a second circle",
+             '(command "_.DIMDIAMETER" "5,0" "8,3")', "35,0\n38,3\n",
+             extra_setup=["(entmake '((0 . \"CIRCLE\") (8 . \"ZWT_A\") (10 30.0 0.0 0.0) (40 . 5.0)))",
+                          "(entmake '((0 . \"CIRCLE\") (8 . \"ZWT_A\") (10 0.0 0.0 0.0) (40 . 5.0)))"],
+             expect_more={"xdata_apps": None}),
+    dim_case("dim_angular", "DIMANGULAR between two lines",
+             '(command "_.DIMANGULAR" "5,0" "4,3" "6,2")', "45,0\n44,3\n46,2\n",
+             extra_setup=["(entmake '((0 . \"LINE\") (8 . \"ZWT_A\") (10 40.0 0.0 0.0) (11 50.0 0.0 0.0)))",
+                          "(entmake '((0 . \"LINE\") (8 . \"ZWT_A\") (10 40.0 0.0 0.0) (11 48.0 6.0 0.0)))",
+                          "(entmake '((0 . \"LINE\") (8 . \"ZWT_A\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0)))",
+                          "(entmake '((0 . \"LINE\") (8 . \"ZWT_A\") (10 0.0 0.0 0.0) (11 8.0 6.0 0.0)))"],
+             expect_more={"xdata_apps": None}),
+    dim_case("dim_arc", "DIMARC (arc length) maps to ARC_DIMENSION",
+             '(command "_.DIMARC" "3.5355,3.5355" "6,6")', "33.5355,3.5355\n36,6\n",
+             extra_setup=["(entmake '((0 . \"ARC\") (8 . \"ZWT_A\") (10 30.0 0.0 0.0) (40 . 5.0) (50 . 0.0) (51 . 1.5708)))",
+                          "(entmake '((0 . \"ARC\") (8 . \"ZWT_A\") (10 0.0 0.0 0.0) (40 . 5.0) (50 . 0.0) (51 . 1.5708)))"],
+             expect_more={"xdata_apps": None}),
+    dim_case("dim_jogged", "DIMJOGGED maps to LARGE_RADIAL_DIMENSION",
+             '(command "_.DIMJOGGED" "5,0" "0,10" "8,3" "7,2")', "35,0\n30,10\n38,3\n37,2\n",
+             extra_setup=["(entmake '((0 . \"CIRCLE\") (8 . \"ZWT_A\") (10 30.0 0.0 0.0) (40 . 5.0)))",
+                          "(entmake '((0 . \"CIRCLE\") (8 . \"ZWT_A\") (10 0.0 0.0 0.0) (40 . 5.0)))"],
+             expect_more={"xdata_apps": None}),
+    {
+        "id": "pline2d_xdata",
+        "doc": "Old-style 2D POLYLINE -> LWPOLYLINE keeps elevation, plinegen and XDATA (mode All)",
+        "setup": ['(regapp "ZWT_OTHER")',
+                  "(entmake '((0 . \"POLYLINE\") (8 . \"ZWT_A\") (62 . 4) (66 . 1) (10 0.0 0.0 5.0) "
+                  "(70 . 128) (-3 (\"ZWT_OTHER\" (1000 . \"x\")))))",
+                  "(entmake '((0 . \"VERTEX\") (8 . \"ZWT_A\") (10 0.0 0.0 5.0)))",
+                  "(entmake '((0 . \"VERTEX\") (8 . \"ZWT_A\") (10 10.0 0.0 5.0)))",
+                  "(entmake '((0 . \"SEQEND\")))",
+                  '(setenv "CS_XDATA_MODE" "All")'],
+        "input": "CS\n5,0\n0,20\n10,20\n\n" + ESC,
+        "expect": {"new_count": 1, "new_type": "LWPOLYLINE",
+                   "result_types": ["LWPOLYLINE", "POLYLINE"],
+                   "same_as_source": ["8", "62"], "xdata_apps": ["ZWT_OTHER"],
+                   "new_groups": {"38": "5", "70": "128"}},
     },
 ]
 
@@ -265,8 +395,10 @@ def check_log(case, events):
         a = applies.get(c.get("pass"))
         if c.get("count") and (a is None or a.get("count") != c.get("count")):
             fails.append("pass %s: CS_APPLY.count != CS_CREATE.count" % c.get("pass"))
-        if a and a.get("failed"):
-            fails.append("pass %s: CS_APPLY failed %s" % (c.get("pass"), a.get("failed")))
+        allowed = case.get("log", {}).get("allowed_failed", [])
+        bad = [f for f in (a.get("failed") or []) if f not in allowed] if a else []
+        if bad:
+            fails.append("pass %s: CS_APPLY failed %s" % (c.get("pass"), bad))
     want = case.get("log", {}).get("fallback_reason")
     fb = [e["data"] for e in ev if e.get("event") == "CS_FALLBACK_COPY"]
     if want and (not fb or fb[0].get("reason") != want):

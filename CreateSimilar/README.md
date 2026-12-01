@@ -39,7 +39,10 @@ Your current layer, color, linetype and other settings are restored when CS ends
 | Supported | Text | `TEXT`: same style, height, width factor, oblique, rotation and justification; you pick the point (two points for Aligned/Fit) and type the text |
 | Supported | MText | `MTEXT`: you draw the box and type; style, height, rotation, attachment, line spacing and background mask come from the source |
 | Supported | Block reference | `-INSERT` of the same block (dynamic blocks by their real name) with the source's X/Y/Z scale and rotation; you pick the point and answer the attribute prompts. Dynamic properties are copied, and each attribute takes the source attribute's layer, color, style, height, width factor and visibility (matched by tag) |
-| Coming later | Dimensions, Leader, Multileader, Hatch, Table, Wipeout | uses `COPY` until then |
+| Supported | Dimensions (linear, aligned, angular, radius, diameter, ordinate, arc length, jogged) | The matching `DIM…` command; you pick the points as usual (a rotated linear dimension gets a normal `DIMLINEAR`). The new dimension gets the source's dimension style **and its overrides**; overridden text (e.g. `EQ`) is not copied, so it shows its own measurement. Your current dimension style is not changed, so the preview while placing uses it |
+| Supported | Leader | `LEADER`; dimension style and overrides copied; you choose the annotation |
+| Supported | Multileader | `MLEADER` with the source's multileader style current; arrowhead, leader line, landing, dogleg and text settings copied; you type the content |
+| Coming later | Hatch, Table, Wipeout | uses `COPY` until then |
 | COPY fallback | Xref, MINSERT array, anonymous block (`*U…`), xref-dependent block (`A|B`), 3D solid, region, image, mesh and any other type | `COPY` of the source (XDATA still follows the `CSSETTINGS` mode) |
 
 ## Debug Logging

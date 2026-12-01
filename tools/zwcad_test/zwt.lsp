@@ -11,7 +11,7 @@
 ;; DXF groups dumped for every entity
 (setq *zwt-groups*
   '(8 62 420 430 6 48 370 440 39 43 38 70 210
-    1 2 7 40 41 42 44 50 51 71 72 73 90 63)
+    1 2 3 7 40 41 42 44 50 51 71 72 73 90 63)
 )
 
 ;; Sysvars snapshotted before a case and compared after it
@@ -35,6 +35,13 @@
 (defun zwt-fail (msg)
   (setq *zwt-errors* (append *zwt-errors* (list msg)))
   (princ (strcat "\nzwt: " msg))
+)
+
+;; VLA properties dumped as "vla_<Name>" when available and readable as a number
+;; or string (overrides that don't show in plain DXF groups).
+(setq *zwt-vla-props*
+  '("StyleName" "ArrowheadSize" "DimensionLineColor" "TextHeight" "LandingGap"
+    "DoglegLength" "ExtensionLineColor" "TextColor")
 )
 
 (defun zwt-doc (/ found)
@@ -118,11 +125,36 @@
                 (list (strcat "\"xdata_apps\":["
                               (zwt-join (mapcar 'zwt-val (mapcar 'car (cdr (assoc -3 ed)))) ",")
                               "]"))))
+  (foreach p (zwt-vla-json e)
+    (setq parts (append parts (list p)))
+  )
+  ;; contents of ACAD / ACAD_* apps (dim overrides), so payloads can be compared
+  (foreach a (cdr (assoc -3 ed))
+    (if (wcmatch (strcase (car a)) "ACAD,ACAD_*")
+      (setq parts (append parts
+                    (list (strcat "\"xd_" (car a) "\":" (zwt-val (cdr a))))))
+    )
+  )
   (if (and (= (cdr (assoc 0 ed)) "INSERT") (= (cdr (assoc 66 ed)) 1))
     (setq parts (append parts
                   (list (strcat "\"attribs\":[" (zwt-join (zwt-attribs-json e) ",") "]"))))
   )
   (strcat "{" (zwt-join parts ",") "}")
+)
+
+(defun zwt-vla-json (e / o out v)
+  (setq o (vlax-ename->vla-object e))
+  (foreach p *zwt-vla-props*
+    (if (vlax-property-available-p o p)
+      (progn
+        (setq v (vl-catch-all-apply 'vlax-get-property (list o p)))
+        (if (and (not (vl-catch-all-error-p v)) (member (type v) '(STR INT REAL)))
+          (setq out (cons (strcat "\"vla_" p "\":" (zwt-val v)) out))
+        )
+      )
+    )
+  )
+  (reverse out)
 )
 
 ;; ATTRIBs following an INSERT, as JSON objects (tag in "2").
@@ -233,8 +265,59 @@
   (princ)
 )
 
+;; Multileader style name (copy of Standard) with arrow size 5; recorded as a
+;; setup error if ZWCAD refuses.
+(defun zwt-mleader-style (name / d st)
+  (setq d (vl-catch-all-apply 'vla-item
+            (list (vla-get-Dictionaries (zwt-doc)) "ACAD_MLEADERSTYLE")))
+  (if (vl-catch-all-error-p d)
+    (zwt-fail "no ACAD_MLEADERSTYLE dictionary")
+    (progn
+      (setq st (vl-catch-all-apply 'vla-item (list d name)))
+      (if (vl-catch-all-error-p st)
+        (setq st (vl-catch-all-apply 'vla-AddObject (list d name "AcDbMLeaderStyle"))))
+      (if (vl-catch-all-error-p st)
+        (zwt-fail (strcat "AddObject mleader style: " (vl-catch-all-error-message st)))
+        (progn
+          (vl-catch-all-apply 'vla-put-ArrowSize (list st 5.0))
+          ;; a style made by AddObject has no text style (real ones always do);
+          ;; ZWCAD 2024 refuses TextStyle here, so cases allow TextStyleName to fail
+          (vl-catch-all-apply 'vla-put-TextStyle (list st "Standard"))
+        )
+      )
+    )
+  )
+  (princ)
+)
+
+;; Multileader from (0,0) to (10,5) via VLA, text "SRC", arrow size 4;
+;; style = name (nil keeps the current one).
+(defun zwt-mleader (style / pts sa o)
+  (setq pts '(0.0 0.0 0.0 10.0 5.0 0.0)
+        sa  (vlax-make-safearray vlax-vbDouble (cons 0 (1- (length pts)))))
+  (vlax-safearray-fill sa pts)
+  (setq o (vl-catch-all-apply 'vla-AddMLeader
+            ;; LeaderIndex is an output argument: pass a symbol
+            (list (vla-get-ModelSpace (zwt-doc)) (vlax-make-variant sa) 'zwt-mleader-idx)))
+  (if (vl-catch-all-error-p o)
+    (zwt-fail (strcat "AddMLeader: " (vl-catch-all-error-message o)))
+    (progn
+      (vl-catch-all-apply 'vla-put-TextString (list o "SRC"))
+      (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-ArrowheadSize (list o 4.0)))
+        (zwt-fail "ArrowheadSize refused"))
+      (vla-put-Layer o "ZWT_B")
+      (if (and style (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-StyleName (list o style))))
+        (zwt-fail "mleader StyleName refused"))
+      (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-ArrowheadSize (list o 4.0)))
+        (zwt-fail "ArrowheadSize refused"))
+    )
+  )
+  (princ)
+)
+
+;; Source = last entity, unless the setup already picked one.
 (defun zwt-src-last ()
-  (setq *zwt-src* (entlast))
+  (if (null *zwt-src*) (setq *zwt-src* (entlast)))
   (if (null *zwt-src*) (zwt-fail "setup made no source entity"))
   (princ)
 )

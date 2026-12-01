@@ -9,7 +9,7 @@
 (setq *cs-sysvars*
   '("CMDECHO" "CLAYER" "CECOLOR" "CELTYPE" "CELTSCALE" "CELWEIGHT"
     "CETRANSPARENCY" "THICKNESS" "PLINEWID" "PLINEGEN"
-    "TEXTSTYLE" "TEXTSIZE" "ATTREQ" "ATTDIA")
+    "TEXTSTYLE" "TEXTSIZE" "ATTREQ" "ATTDIA" "CMLEADERSTYLE")
 )
 
 ;; Returns ((name . value) ...) for every known sysvar in names.
