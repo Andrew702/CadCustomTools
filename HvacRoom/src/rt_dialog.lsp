@@ -66,7 +66,7 @@
 ;; Callback: Pipe unit radio changed (refresh Min Dia labels while keeping index)
 (defun rt-dlg-on-pipe-unit (/ curIdx)
   (setq curIdx (atoi (get_tile "min_pipe")))
-  (ct-dlg-fill-list "min_pipe" (rt-pipe-size-labels (rt-dlg-get-pipe-unit)))
+  (ct-dlg-fill-list "min_pipe" (ct-pipe-size-labels (rt-dlg-get-pipe-unit)))
   (set_tile "min_pipe" (itoa curIdx))
   (rt-dlg-update-preview)
 )
@@ -102,7 +102,7 @@
       )
       (setq pipeStr
         (if pipeEn
-          (rt-calc-pipe-size chwGpm (atoi (get_tile "min_pipe")) (rt-dlg-get-pipe-unit))
+          (ct-pipe-size chwGpm (atoi (get_tile "min_pipe")) (rt-dlg-get-pipe-unit))
           nil
         )
       )
@@ -260,7 +260,7 @@
           (ct-dlg-fill-list "bndry_layer" *rt-dlg-layers*)
 
           ;; Populate Min Pipe Diameter dropdown
-          (ct-dlg-fill-list "min_pipe" (rt-pipe-size-labels *rt-pipe-unit*))
+          (ct-dlg-fill-list "min_pipe" (ct-pipe-size-labels *rt-pipe-unit*))
 
           ;; Populate tiles from session state
           (set_tile "rtype"       *rt-rtype*)

@@ -128,7 +128,7 @@
         pipeEn (and chwEn (= *rt-pipe-en* "1"))
   )
   (list areaM2 chwEn chwGpm pipeEn
-        (if pipeEn (rt-calc-pipe-size chwGpm *rt-pipe-min-idx* *rt-pipe-unit*) nil))
+        (if pipeEn (ct-pipe-size chwGpm *rt-pipe-min-idx* *rt-pipe-unit*) nil))
 )
 
 ;; Helper: status line text shared by new and updated tags

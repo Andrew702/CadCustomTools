@@ -220,7 +220,7 @@
            )
            (setq areaM2   (nth 2 info)
                  chwGpm   (if chwEn (rt-calc-chw areaM2 *rt-ton-factor* *rt-prec*) 0.0)
-                 pipeStr  (if pipeEn (rt-calc-pipe-size chwGpm *rt-pipe-min-idx* *rt-pipe-unit*) nil)
+                 pipeStr  (if pipeEn (ct-pipe-size chwGpm *rt-pipe-min-idx* *rt-pipe-unit*) nil)
                  labelStr (rt-format-label (nth 0 info) areaM2 *rt-prec* *rt-extra* sep
                                            chwEn chwGpm pipeStr nil)
                  ;; Keep the wall areas already stored on the tag being rewritten

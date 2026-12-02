@@ -11,13 +11,14 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 | [SmartFilter](SmartFilter/README.md) | `SmartFilter/SmartFilter.lsp` | `SF`, `SMARTFILTER`, `SFDEBUG` | Revit-style interactive selection filter with live object-type & per-layer checkboxes, counts, Check All / Check None / Invert, and pickfirst grip support |
 | [SelectionHistory](SelectionHistory/README.md) | `SelectionHistory/SelectionHistory.lsp` | `SH`, `SELHIST`, `SH1`–`SH5`, `(sh 1)`–`(sh 5)`, `SHDEBUG` | Automatic 5-slot selection history tracking selections both outside and inside commands via reactors, with quick commands, DCL picker, and transparent mid-command recall |
 | [CreateSimilar](CreateSimilar/README.md) | `CreateSimilar/CreateSimilar.lsp` | `CS`, `CREATESIMILAR`, `CSSETTINGS`, `CSDEBUG` | Revit-style Create Similar: pick an object and its draw command starts with the source's layer, color, linetype, lineweight, transparency and type settings, repeating until Esc; configurable XDATA copy; COPY fallback for types without a draw command |
+| [ChwNet](ChwNet/README.md) | `ChwNet/ChwNet.lsp` | `CHWNET`, `CHWBRANCH`, `CNDEBUG` | CHW branch tie-ins (`CHWBRANCH`: supply/return branches dropped onto picked headers with flow arrows, gate valve, BTU meter and balancing valve from a block library) and network sizing: reads single-line supply/return pipes (tees and broken-pipe gaps handled), takes terminal flows from HvacRoom room tags, sums flows to the riser, sizes each run with `EDRC-STD-H-PD-001` and places `ϕ50mm - 35 gpm` tags |
 | [XrefLock](XrefLock/README.md) | `XrefLock/XrefLock.lsp` | `XREFLOCK`, `XRL`, `XREFLOCKON`, `XREFLOCKOFF`, `XLKDEBUG` | Revit-style "Select Links" toggle that automatically strips Xrefs from pickfirst selections and disables Xref hover preview while preserving OSNAP and plotting |
 
 ## Repository Layout
 
 | Path | Contents |
 | --- | --- |
-| `common/` | Shared runtime (`ct-` prefix) loaded by every tool: `ct_boot.lsp` (loader), `ct_log.lsp` (JSONL logger), `ct_math.lsp`, `ct_state.lsp`, `ct_cad.lsp`, `ct_dialog.lsp`, `ct_export.lsp` |
+| `common/` | Shared runtime (`ct-` prefix) loaded by every tool: `ct_boot.lsp` (loader), `ct_log.lsp` (JSONL logger), `ct_math.lsp`, `ct_state.lsp`, `ct_cad.lsp`, `ct_dialog.lsp`, `ct_export.lsp`, `ct_pipe.lsp` (EDRC CHW pipe table) |
 | `<Tool>/<Tool>.lsp` | Entry point: finds the repo root, loads `common/`, then the tool's `src/` modules, and defines the commands |
 | `<Tool>/src/` | Tool-only modules (`<prefix>_*.lsp`, `.dcl`) |
 | `<Tool>/logs/` | JSONL debug logs (gitignored) |
@@ -29,13 +30,13 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 
 Every tool logs through the shared JSONL logger (`common/ct_log.lsp`, enabled by default). Each run is recorded to `<Tool>/logs/<tool>_YYYYMMDD.jsonl` (gitignored, with automatic fallback to `TEMPPREFIX` if the folder is read-only):
 
-- `RTDEBUG` (`HvacRoom`), `FFDEBUG` (`FireSprinkler`), `SFDEBUG` (`SmartFilter`), `SHDEBUG` (`SelectionHistory`), `XLKDEBUG` (`XrefLock`), `CSDEBUG` (`CreateSimilar`): each supports `[On/Off/Path/Clear/Status]`.
+- `RTDEBUG` (`HvacRoom`), `FFDEBUG` (`FireSprinkler`), `SFDEBUG` (`SmartFilter`), `SHDEBUG` (`SelectionHistory`), `XLKDEBUG` (`XrefLock`), `CSDEBUG` (`CreateSimilar`), `CNDEBUG` (`ChwNet`): each supports `[On/Off/Path/Clear/Status]`.
 
 ## AI Agent Kit
 
 Project rules are in [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) imports them for Claude Code. Skills live in `.claude/skills/`:
 
-- Tool references: [hvac-room](.claude/skills/hvac-room/SKILL.md), [fire-sprinkler](.claude/skills/fire-sprinkler/SKILL.md), [smart-filter](.claude/skills/smart-filter/SKILL.md), [selection-history](.claude/skills/selection-history/SKILL.md), [xref-lock](.claude/skills/xref-lock/SKILL.md), [create-similar](.claude/skills/create-similar/SKILL.md)
+- Tool references: [hvac-room](.claude/skills/hvac-room/SKILL.md), [fire-sprinkler](.claude/skills/fire-sprinkler/SKILL.md), [smart-filter](.claude/skills/smart-filter/SKILL.md), [selection-history](.claude/skills/selection-history/SKILL.md), [xref-lock](.claude/skills/xref-lock/SKILL.md), [create-similar](.claude/skills/create-similar/SKILL.md), [chwnet](.claude/skills/chwnet/SKILL.md)
 - [common-runtime](.claude/skills/common-runtime/SKILL.md): the shared `ct-` API, logger registry, and what belongs in `common/`
 - [cad-debug-analyzer](.claude/skills/cad-debug-analyzer/SKILL.md): finding and auditing `<Tool>/logs/*.jsonl` runs for errors or illogical behavior
 - [new-cad-tool](.claude/skills/new-cad-tool/SKILL.md): scaffolding a new tool

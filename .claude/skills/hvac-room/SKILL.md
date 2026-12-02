@@ -17,7 +17,7 @@ All symbols use the isolated `rt-` / `*rt-*` namespace so `HvacRoom` can be load
 | `common/ct_*.lsp` (shared) | Loaded before `src/`. Used here: validators/rounding/area (`ct-valid-number-p`, `ct-valid-uint-p`, `ct-round-val`, `ct-calc-area`), layers/boundary/preview (`ct-get-local-layers`, `ct-resolve-layer`, `ct-get-area-at` via `_.-boundary`, `ct-get-area-from-ent` via `vla-get-Area`, `ct-show-preview`, `ct-clear-preview`), dialog helpers (`ct-dlg-*`), CSV/sort (`ct-csv-escape`, `ct-compare-room-rows`: `Cafe#2` < `Cafe#10`). See the `common-runtime` skill. |
 | `HvacRoom/src/rt_log.lsp` | Thin wrapper over the shared logger `common/ct_log.lsp`: registers `"HvacRoom"` (`ct-log-register`) and maps `rt-log-begin/event/end/error/bool/handle/debug-cmd` to the `ct-log-*` functions. Writes `HvacRoom/logs/hvacroom_YYYYMMDD.jsonl` (fallback `TEMPPREFIX`). |
 | `HvacRoom/src/rt_state.lsp` | Persistent session defaults (`*rt-*`) and per-room-type counters `rt-get-count` / `rt-set-count` (wrappers binding `*rt-counts*` to `ct-get-count` / `ct-set-count`). |
-| `HvacRoom/src/rt_math.lsp` | CHW GPM (`rt-calc-chw`), `EDRC-STD-H-PD-001` pipe table (`*rt-pipe-table*`, `rt-calc-pipe-size`), and label formatting (`rt-format-label`). |
+| `HvacRoom/src/rt_math.lsp` | CHW GPM (`rt-calc-chw`) and label formatting (`rt-format-label`). The `EDRC-STD-H-PD-001` pipe table moved to `common/ct_pipe.lsp` (`ct-pipe-size`, `ct-pipe-size-labels`), shared with ChwNet. |
 | `HvacRoom/src/rt_cad.lsp` | XDATA builder (`rt-build-xdata-app`), `MTEXT` creation (`rt-create-room-mtext`), FireSprinkler source reader (`rt-read-sprinkler-room`), self-refresh reader (`rt-read-self-info`), and batch append (`rt-append-to-sprinkler-tags`, using the shared `ct-replace-xdata-app`, `ct-linked-tag-map`, `ct-point-next-to-tag`, `ct-undo-begin/end`). |
 | `HvacRoom/src/rt_walls.lsp` | Exterior wall areas per compass sector for Carrier HAP: North (`rt-north-get/set/text`, `rt-pick-north`, `rt-north-ensure`; stored with `vlax-ldata` `"CT_HVACROOM"`/`"north_angle"`, session fallback `*rt-north-ang*`), polyline vertices (`rt-poly-verts`, LWPOLYLINE / 2D POLYLINE, arcs as chords), edges with sector (`rt-poly-edges`), exterior-edge picking (`rt-pick-exterior-edges`, `grdraw` vectors), sums (`rt-walls-sum`) and the per-room flow `rt-calc-room-walls`. |
 | `HvacRoom/src/rt_dialog.dcl` | Static modal dialog layout (`roomtag_dlg`). |
@@ -47,8 +47,8 @@ All symbols use the isolated `rt-` / `*rt-*` namespace so `HvacRoom` can be load
    - `areaM2 = round(biased, prec, roundMode)` using epsilon `1e-9` for `"up"` (`ceil`) and `"down"` (`floor`), half-away-from-zero for `"nearest"`.
 2. **Chilled Water Flow (GPM)** (`rt-calc-chw`, when `*rt-chw-en* = "1"`):
    - `chwGpm = round((areaM2 / tonFactor) * 2.4, prec, "nearest")`
-3. **Pipe Diameter Sizing** (`rt-calc-pipe-size`, when `*rt-chw-en* = "1"` and `*rt-pipe-en* = "1"`):
-   - Looks up the smallest entry in `*rt-pipe-table*` (`EDRC-STD-H-PD-001`, 21 entries from `2.0 gpm -> 15mm / 1/2"` up to `16745.0 gpm -> 750mm / 30"`, overflow `">750mm"` / `">30\""`) where `chwGpm <= maxGpm`, clamped below by `pipe_min_idx`.
+3. **Pipe Diameter Sizing** (`ct-pipe-size`, when `*rt-chw-en* = "1"` and `*rt-pipe-en* = "1"`):
+   - Looks up the smallest entry in `*ct-pipe-table*` (`EDRC-STD-H-PD-001`, 21 entries from `2.0 gpm -> 15mm / 1/2"` up to `16745.0 gpm -> 750mm / 30"`, overflow `">750mm"` / `">30\""`) where `chwGpm <= maxGpm`, clamped below by `pipe_min_idx`.
 
 ## XDATA Schema (`ROOMTAG_DATA`)
 

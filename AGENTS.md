@@ -1,6 +1,6 @@
 # CadCustomTools
 
-ZWCAD AutoLISP tools by Andrew Hany: HVAC room tagging (`HvacRoom`), NFPA 13 sprinkler counts (`FireSprinkler`), a Revit-style selection filter (`SmartFilter`), selection history (`SelectionHistory`), Xref selection lock (`XrefLock`) and a Revit-style Create Similar (`CreateSimilar`). Setup and how the agent kit is wired: `project-setup` skill. Shared runtime: `common-runtime` skill.
+ZWCAD AutoLISP tools by Andrew Hany: HVAC room tagging (`HvacRoom`), NFPA 13 sprinkler counts (`FireSprinkler`), a Revit-style selection filter (`SmartFilter`), selection history (`SelectionHistory`), Xref selection lock (`XrefLock`) a Revit-style Create Similar (`CreateSimilar`) and CHW network sizing (`ChwNet`). Setup and how the agent kit is wired: `project-setup` skill. Shared runtime: `common-runtime` skill.
 
 ## Decisions go through Andrew
 - Don't assume. Anything not settled by the request, the code or this file is asked: dimensions, defaults, hazard class, which elements, scope.
@@ -28,7 +28,7 @@ ZWCAD AutoLISP tools by Andrew Hany: HVAC room tagging (`HvacRoom`), NFPA 13 spr
 - `<Tool>/README.md`: user docs. `.claude/skills/<tool>/SKILL.md`: agent docs.
 
 ## Conventions
-- Every tool owns a prefix namespace for functions and globals: `rt-` HvacRoom, `ff-` FireSprinkler, `sf-` SmartFilter, `sh-` SelectionHistory, `xlk-` XrefLock, `cs-` CreateSimilar, `ct-` common. Globals are `*pfx-name*`.
+- Every tool owns a prefix namespace for functions and globals: `rt-` HvacRoom, `ff-` FireSprinkler, `sf-` SmartFilter, `sh-` SelectionHistory, `xlk-` XrefLock, `cs-` CreateSimilar, `cn-` ChwNet, `ct-` common. Globals are `*pfx-name*`.
 - Code used by two or more tools goes in `common/`, never copied into a tool. `common/` functions take tool state as arguments; they never read a tool's `*pfx-*` globals.
 - Declare every local in the `defun` `/ ...` list. Every command has an `*error*` handler that restores sysvars and closes its log run.
 - New or renamed commands are updated in four places: the entry-file header, the tool README, the root README table and the tool skill.
@@ -38,4 +38,4 @@ ZWCAD AutoLISP tools by Andrew Hany: HVAC room tagging (`HvacRoom`), NFPA 13 spr
 Andrew tests in ZWCAD:
 - The `CadCustomTools` root folder is on the Support File Search Path; Andrew `APPLOAD`s `<Tool>/<Tool>.lsp`. After any edit he reloads that file (and every other loaded tool after a `common/` change).
 - Automated tests: `tools/zwcad_test/` drives the running ZWCAD over COM in a new blank drawing (`zwcad-test` skill). Ask Andrew before each run.
-- Every tool writes JSONL logs to `<Tool>/logs/` (debug commands `RTDEBUG`, `FFDEBUG`, `SFDEBUG`, `SHDEBUG`, `XLKDEBUG`, `CSDEBUG`). Read the newest log yourself with the `cad-debug-analyzer` skill instead of asking Andrew to paste it.
+- Every tool writes JSONL logs to `<Tool>/logs/` (debug commands `RTDEBUG`, `FFDEBUG`, `SFDEBUG`, `SHDEBUG`, `XLKDEBUG`, `CSDEBUG`, `CNDEBUG`). Read the newest log yourself with the `cad-debug-analyzer` skill instead of asking Andrew to paste it.

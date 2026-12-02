@@ -1,6 +1,6 @@
 ---
 name: common-runtime
-description: The shared ct- runtime in common/ that every CadCustomTools ZWCAD tool loads (ct_boot loader, ct_log JSONL logger registry, ct_math area/rounding, ct_state counters, ct_cad layers/boundary/preview, ct_dialog DCL helpers, ct_export CSV/sort). Use when changing anything in common/, when a tool's code looks like it duplicates another tool's, when adding logging to a tool, or when a tool fails to load with a "common/" or "Missing shared module" error.
+description: The shared ct- runtime in common/ that every CadCustomTools ZWCAD tool loads (ct_boot loader, ct_log JSONL logger registry, ct_math area/rounding, ct_state counters, ct_cad layers/boundary/preview, ct_dialog DCL helpers, ct_export CSV/sort, ct_pipe EDRC CHW pipe table). Use when changing anything in common/, when a tool's code looks like it duplicates another tool's, when adding logging to a tool, or when a tool fails to load with a "common/" or "Missing shared module" error.
 ---
 
 # Shared runtime (`common/`, `ct-` namespace)
@@ -11,7 +11,7 @@ Every tool's entry file loads `common/` before its own `src/` modules. One fix i
 
 1. `<Tool>/<Tool>.lsp` → `<pfx>-resolve-root-dir` sets `*<pfx>-root-dir*` (the tool folder).
 2. `<pfx>-load-common` → `<pfx>-resolve-common-dir` tries `<toolDir>/../common/ct_boot.lsp`, then `(findfile "common/ct_boot.lsp")`. It loads `ct_boot.lsp`, then calls `(ct-load-common dir)`.
-3. `ct-load-common` loads `*ct-modules*` in order: `ct_log`, `ct_math`, `ct_state`, `ct_cad`, `ct_dialog`, `ct_export`. It sets `*ct-root-dir*` and `*ct-loaded*`.
+3. `ct-load-common` loads `*ct-modules*` in order: `ct_log`, `ct_math`, `ct_state`, `ct_cad`, `ct_dialog`, `ct_export`, `ct_pipe`. It sets `*ct-root-dir*` and `*ct-loaded*`.
 4. The tool's `src/` modules load only if step 3 succeeded (`(foreach m (if ok modules nil) ...)`); `<pfx>_log.lsp` comes first.
 5. A `MODULE_LOAD` event records `root_dir`, `common_dir` and `ok`.
 
@@ -28,6 +28,7 @@ Loading a second tool loads `common/` again. That's harmless: it only redefines 
 | `ct_cad.lsp` | `ct-get-local-layers` (no Xref `\|` layers, plus `"<Current>"`), `ct-resolve-layer`, `ct-get-area-at` (`_.-boundary`), `ct-get-area-from-ent` (`vla-get-Area`), `ct-show-preview`, `ct-clear-preview`; linked tags (FFAPPEND / HVACAPPEND): `ct-replace-xdata-app` (swap one app's XDATA, keep the rest), `ct-update-tag` (rewrite a tag in place: XDATA, text, layer; `<Current>` = CLAYER), `ct-xdata-link-handle` (1005 link in an app's XDATA), `ct-xdata-link-alive-p` (that link points to an entity that still exists), `ct-linked-tag-map` (`(SOURCE_HANDLE . ename)` for every MTEXT with a 1005 link in that app), `ct-point-next-to-tag` (UCS point `"below"`/`"above"` a tag's bounding box, half a text height away); batch undo: `ct-undo-begin` / `ct-undo-end` (own flag `*ct-undo-open*`; begin closes a stale open group first, so a tool's `*error*` can call `ct-undo-end` safely) |
 | `ct_dialog.lsp` | `ct-dlg-list-index`, `ct-dlg-fill-list`, `ct-dlg-get-round-mode`, `ct-dlg-get-preset`, `ct-dlg-on-keepbndry-toggle`, `ct-dcl-escape` (`&` → `&&`), `ct-delete-temp-file` (always returns nil) |
 | `ct_export.lsp` | `ct-csv-escape` (RFC-4180), `ct-room-sort-key`, `ct-compare-room-rows` (`Cafe#2` < `Cafe#10`) |
+| `ct_pipe.lsp` | `*ct-pipe-table*` (EDRC-STD-H-PD-001, `(maxGpm mm inch)` x21), `ct-pipe-size-labels (unit)`, `ct-pipe-index (gpm minIdx)` (nil = over 16745 gpm), `ct-pipe-label (idx unit)` (nil -> `">750mm"`/`">30\""`), `ct-pipe-size (gpm minIdx unit)`. Used by HvacRoom and ChwNet so both size alike. |
 
 ## Logger registry
 
@@ -48,7 +49,7 @@ Each tool's `src/<pfx>_log.lsp` is a ~25-line wrapper. It calls `ct-log-register
 ## What belongs in `common/`
 
 - **Yes:** a function two or more tools need. Its tool state is passed in as arguments, never read from `*<pfx>-*` globals. If the tool needs to keep the result, the tool wraps it, as in `(defun rt-set-count (rtype num) (setq *rt-counts* (ct-set-count *rt-counts* rtype num)))`.
-- **No:** anything with tool-specific behavior (XDATA app names like `ROOMTAG_DATA`/`FFSPRINKLER_DATA`, CHW/pipe tables, sprinkler math, reactors, dialog callbacks that set tool globals, `<pfx>-dlg-update-preview`).
+- **No:** anything with tool-specific behavior (XDATA app names like `ROOMTAG_DATA`/`FFSPRINKLER_DATA`, sprinkler math, reactors, dialog callbacks that set tool globals, `<pfx>-dlg-update-preview`).
 - New module: add the file to `*ct-modules*` in `ct_boot.lsp` in dependency order, and list it here and in the root README.
 - Changing a `ct-` signature: grep every tool for callers (including action strings inside `.dcl` / `action_tile` text) and update them in the same change.
 - The edit hook flags a `defun` under `<Tool>/src/` whose body (prefix-normalized) is identical to one in `common/`. Call the `ct-` version instead.

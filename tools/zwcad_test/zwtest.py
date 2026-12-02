@@ -341,6 +341,8 @@ def main():
                 fails.append("no dump written")
             else:
                 fails += check_expect(case, data)
+                if hasattr(suite, "check_dump"):
+                    fails += suite.check_dump(case, data)
             events = log.new_events()
             log_fails = suite.check_log(case, events) if hasattr(suite, "check_log") else []
             fails += ["log: " + f for f in log_fails]

@@ -41,7 +41,8 @@ A suite module defines:
 - `TOOL_DIR`, `ENTRY`, `ROOT_VAR` (the tool's `*pfx-root-dir*`, preset so the loader never asks for a path);
 - `LOG_STEM`, `ENV_KEYS` / `ENV_DEFAULTS`, `COMMON_SETUP` (LISP lines run before every case);
 - `CASES`, a list of `{id, doc, setup, input, expect, log?, timeout?}`;
-- optional `check_log(case, events)`, which returns a list of failure strings.
+- optional `check_log(case, events)`, which returns a list of failure strings;
+- optional `check_dump(case, dump)`, for checks the `expect` keys can't express (for example the text of each new object); it also returns failure strings.
 
 Rules for cases:
 - The last entity the setup makes is the source.
