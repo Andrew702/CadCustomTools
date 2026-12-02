@@ -14,15 +14,17 @@
 (if (not (boundp '*cn-prec*))       (setq *cn-prec*       1))       ; gpm decimals on tags
 (if (not (boundp '*cn-pipe-unit*))  (setq *cn-pipe-unit*  "mm"))
 (if (not (boundp '*cn-pipe-min-idx*)) (setq *cn-pipe-min-idx* 0))
-(if (not (boundp '*cn-tag-s*))      (setq *cn-tag-s*      "1"))
-(if (not (boundp '*cn-tag-r*))      (setq *cn-tag-r*      "1"))
-;; CHWBRANCH: return point offset along the header, fittings
+(if (not (boundp '*cn-tag-svc*))    (setq *cn-tag-svc*    "S"))     ; size tags on one service: "S" / "R"
+(if (not (boundp '*cn-tag-tiein*))  (setq *cn-tag-tiein*  "0"))     ; tag tie-in runs (unit -> first tee)?
+;; Branches...: return point offset along the header, fittings, valve box
 (if (not (boundp '*cn-ret-offset*)) (setq *cn-ret-offset* 480.0))  ; mm
 (if (not (boundp '*cn-fit-scale*))  (setq *cn-fit-scale*  1.657))  ; NOVA drawing's tie-in scale
 (if (not (boundp '*cn-fit-start*))  (setq *cn-fit-start*  300.0))  ; mm, header -> first inline fitting
 (if (not (boundp '*cn-fit-gap*))    (setq *cn-fit-gap*    150.0))  ; mm, clear gap between fittings
 (if (not (boundp '*cn-vtag-layer*))  (setq *cn-vtag-layer*  "CHWValveTags")) ; valve labels (GV/BM/BV)
 (if (not (boundp '*cn-vtag-height*)) (setq *cn-vtag-height* (getvar "TEXTSIZE")))
+(if (not (boundp '*cn-box*))        (setq *cn-box*        "1"))     ; box round the header-side valves
+(if (not (boundp '*cn-box-pad*))    (setq *cn-box-pad*    0.0))     ; mm, 0 = tight
 
 ;; Endpoints closer than this are the same node (drawing units, mm)
 (setq *cn-snap-tol* 1.0)
@@ -46,7 +48,7 @@
 ;; Terminals: list of (x y tagHandle gpmOverride [rx ry])
 ;;   tagHandle   "" when the flow was typed
 ;;   gpmOverride typed flow, or -1.0 when the flow comes from the room tag
-;;   rx ry       return branch start (CHWBRANCH); the return network matches
+;;   rx ry       return branch start (Branches...); the return network matches
 ;;               this point instead of (x y)
 (defun cn-get-terminals () (cn-ldata-get "terminals"))
 (defun cn-set-terminals (terms) (cn-ldata-put "terminals" terms))

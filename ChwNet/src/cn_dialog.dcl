@@ -19,7 +19,10 @@ chwnet_dlg : dialog {
       : edit_box { key = "gap_tol";   label = "Gap tolerance (mm):";      edit_width = 8; }
       : edit_box { key = "match_rad"; label = "Terminal match radius (mm):"; edit_width = 8; }
     }
-    : text { key = "term_info"; label = ""; }
+    : row {
+      : text   { key = "term_info"; label = ""; width = 40; }
+      : button { key = "clear_terms"; label = "Clear terminals..."; fixed_width = true; }
+    }
   }
 
   : boxed_column {
@@ -37,13 +40,17 @@ chwnet_dlg : dialog {
       : edit_box { key = "prec";   label = "GPM decimals:"; edit_width = 4; }
     }
     : row {
-      : toggle { key = "tag_s"; label = "Tag supply"; }
-      : toggle { key = "tag_r"; label = "Tag return"; }
+      : radio_row {
+        label = "Tag:";
+        : radio_button { key = "tag_svc_s"; label = "Supply"; }
+        : radio_button { key = "tag_svc_r"; label = "Return"; }
+      }
+      : toggle { key = "tag_tiein"; label = "Tag tie-ins"; }
     }
   }
 
   : boxed_column {
-    label = "Branches (CHWBRANCH)";
+    label = "Branches";
     : row {
       : edit_box { key = "ret_offset"; label = "Return offset (mm):"; edit_width = 8; }
       : edit_box { key = "fit_scale";  label = "Fitting scale:";      edit_width = 8; }
@@ -53,11 +60,16 @@ chwnet_dlg : dialog {
       : edit_box { key = "fit_gap";   label = "Gap between fittings (mm):";      edit_width = 8; }
     }
     : edit_box { key = "vtag_height"; label = "Valve label height:"; edit_width = 8; }
+    : row {
+      : toggle   { key = "box";     label = "Box valves"; }
+      : edit_box { key = "box_pad"; label = "Box padding (mm):"; edit_width = 8; }
+    }
   }
 
   : errtile { key = "error"; }
 
   : row {
+    : button { key = "branches";  label = "Branches...";   }
     : button { key = "terminals"; label = "Terminals...";  }
     : button { key = "run";       label = "Size + Tag"; is_default = true; }
     : button { key = "cancel";    label = "Cancel"; is_cancel = true; }

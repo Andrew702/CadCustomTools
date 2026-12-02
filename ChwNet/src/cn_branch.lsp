@@ -1,5 +1,5 @@
 ;;; ==========================================================================
-;;; ChwNet/src/cn_branch.lsp - CHWBRANCH: branch tie-ins with fittings
+;;; ChwNet/src/cn_branch.lsp - Branches... (CHWNET dialog): branch tie-ins with fittings
 ;;; ==========================================================================
 ;;; For a picked terminal point P (the unit's supply connection):
 ;;;   supply branch: P -> perpendicular foot on the picked supply header;
@@ -23,6 +23,12 @@
 ;;;                   or after the previous fitting, whichever is further
 ;;;   (x-center-rev is allowed too.) *cn-fit-gap* is the clear gap after each fitting.
 ;;; Blocks missing from the drawing are inserted from blocks/<file>.
+;;; Labels sit on the outer side of the supply/return pair (supply labels away
+;;; from the return pipe and vice versa), all at one distance from the pipe
+;;; axis (cn-label-offset), whatever each symbol's width. With
+;;; *cn-box* = "1" a closed rectangle on the label layer encloses the
+;;; header-side fittings (not x-end*) and their labels of both branches,
+;;; square to the supply branch's header leg, *cn-box-pad* outside them.
 
 ;; Split a line on sep (no quoting: blocks.csv has none)
 (defun cn-split (s sep / out pos)
@@ -269,22 +275,113 @@
   )
 )
 
+;; Layer for valve labels and the valve box ("" / <Current> = current layer)
+(defun cn-vtag-lay ()
+  (if (or (= *cn-vtag-layer* "") (= *cn-vtag-layer* "<Current>")) (getvar "CLAYER") *cn-vtag-layer*)
+)
+
+;; Block point p (block units) -> WCS for an insert at ins, scale s, rotation rot
+(defun cn-xform (p ins s rot)
+  (list (+ (car ins) (* s (- (* (car p) (cos rot)) (* (cadr p) (sin rot)))))
+        (+ (cadr ins) (* s (+ (* (car p) (sin rot)) (* (cadr p) (cos rot))))))
+)
+
+;; Corners of a rectangle centred on c, half sizes hu along ang and hv across it
+(defun cn-rect-pts (c ang hu hv / a b)
+  (setq a (list (* hu (cos ang)) (* hu (sin ang)))
+        b (list (* hv (- (sin ang))) (* hv (cos ang))))
+  (mapcar '(lambda (su sv)
+             (list (+ (car c) (* su (car a)) (* sv (car b)))
+                   (+ (cadr c) (* su (cadr a)) (* sv (cadr b)))))
+          '(-1.0 1.0 1.0 -1.0) '(-1.0 -1.0 1.0 1.0))
+)
+
+;; Geometry of fitting row ft: (ext scale blkLen), or a warning string when the
+;; block can't be loaded or has no length along its axis.
+(defun cn-fit-geom (ft / ext blkLen)
+  (cond
+    ((not (cn-ensure-block (cadr ft) (caddr ft)))
+     (strcat "block " (cadr ft) " not found; "))
+    (T
+     (setq ext    (cn-block-ext (cadr ft))
+           blkLen (if (wcmatch (cadddr ft) "y-*") (cadddr ext) (- (caddr ext) (car ext))))
+     (if (<= blkLen 1e-9)
+       (strcat "block " (cadr ft) " has no measurable length; ")
+       (list ext (if (nth 4 ft) (/ (nth 4 ft) blkLen) *cn-fit-scale*) blkLen)))
+  )
+)
+
+;; Half the placed symbol's thickness across the pipe
+(defun cn-fit-halfw (ft g / ext)
+  (setq ext (car g))
+  (* (cadr g) (if (wcmatch (cadddr ft) "y-*")
+                (max (abs (car ext)) (abs (caddr ext)))
+                (max (abs (cadr ext)) (abs (cadddr ext)))))
+)
+
+;; One label distance from the pipe axis for every labelled fitting:
+;; the widest labelled symbol's half thickness + one label height.
+(defun cn-label-offset (fits / g best)
+  (setq best 0.0)
+  (foreach ft fits
+    (if (and (nth 5 ft) (listp (setq g (cn-fit-geom ft))))
+      (setq best (max best (cn-fit-halfw ft g)))
+    )
+  )
+  (+ best *cn-vtag-height*)
+)
+
 ;; Label beside a fitting: MTEXT on *cn-vtag-layer*, height *cn-vtag-height*,
-;; reading along the pipe (angle legAng), centred halfW + one text height off
-;; the pipe axis. Returns the ename or nil.
-(defun cn-make-label (text ctr legAng halfW / ang pt lay)
+;; reading along the pipe (angle legAng), centred off the pipe axis by off on
+;; the side facing outAng (away from the other pipe of the pair).
+;; Returns (ename corners) or nil; corners = the text's outline (for the box).
+(defun cn-make-label (text ctr legAng off outAng / ang side pt tb hu)
   (setq ang legAng)
   (if (and (> ang (+ (* 0.5 pi) 1e-6)) (<= ang (+ (* 1.5 pi) 1e-6))) (setq ang (- ang pi)))
   (if (< ang 0.0) (setq ang (+ ang (* 2.0 pi))))
-  (setq pt  (polar ctr (+ ang (* 0.5 pi)) (+ halfW *cn-vtag-height*))
-        lay (if (or (= *cn-vtag-layer* "") (= *cn-vtag-layer* "<Current>")) (getvar "CLAYER") *cn-vtag-layer*))
+  (setq side (+ ang (* 0.5 pi)))
+  (if (< (cos (- side outAng)) 0.0) (setq side (- ang (* 0.5 pi))))
+  (setq pt (polar ctr side off))
   (if (entmake
-        (list '(0 . "MTEXT") '(100 . "AcDbEntity") (cons 8 lay) '(100 . "AcDbMText")
+        (list '(0 . "MTEXT") '(100 . "AcDbEntity") (cons 8 (cn-vtag-lay)) '(100 . "AcDbMText")
               (list 10 (car pt) (cadr pt) 0.0)
               (cons 40 (float *cn-vtag-height*))
               '(71 . 5)
               (cons 1 text)
               (cons 50 ang)))
+    (progn
+      (setq tb (textbox (list (cons 1 text) (cons 40 (float *cn-vtag-height*))
+                              (cons 7 (getvar "TEXTSTYLE"))))
+            hu (if tb
+                 (* 0.5 (- (car (cadr tb)) (car (car tb))))
+                 (* 0.4 *cn-vtag-height* (strlen text))))
+      (list (entlast) (cn-rect-pts pt ang hu (* 0.5 *cn-vtag-height*)))
+    )
+    nil
+  )
+)
+
+;; Closed rectangle round pts, square to angle ang, pad outside them, on the
+;; label layer. Returns the ename or nil.
+(defun cn-make-box (pts ang pad / o ca sa u v u1 u2 v1 v2)
+  (setq o (car pts) ca (cos ang) sa (sin ang))
+  (foreach p pts
+    (setq u (+ (* (- (car p) (car o)) ca) (* (- (cadr p) (cadr o)) sa))
+          v (- (* (- (cadr p) (cadr o)) ca) (* (- (car p) (car o)) sa)))
+    (if (or (null u1) (< u u1)) (setq u1 u))
+    (if (or (null u2) (> u u2)) (setq u2 u))
+    (if (or (null v1) (< v v1)) (setq v1 v))
+    (if (or (null v2) (> v v2)) (setq v2 v))
+  )
+  (setq u1 (- u1 pad) u2 (+ u2 pad) v1 (- v1 pad) v2 (+ v2 pad))
+  (if (entmake
+        (append
+          (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") (cons 8 (cn-vtag-lay))
+                '(100 . "AcDbPolyline") '(90 . 4) '(70 . 1))
+          (mapcar '(lambda (uv)
+                     (list 10 (- (+ (car o) (* (car uv) ca)) (* (cadr uv) sa))
+                              (+ (cadr o) (* (car uv) sa) (* (cadr uv) ca))))
+                  (list (list u1 v1) (list u2 v1) (list u2 v2) (list u1 v2)))))
     (entlast)
     nil
   )
@@ -293,11 +390,14 @@
 ;; Insert svc's fittings. Header-side fittings go along the first leg from the
 ;; header; x-end / x-end-rev fittings go on the leg at the unit end.
 ;; Size: the row's length_mm when given (length along the pipe, so scale =
-;; length / block length), else *cn-fit-scale*.
-;; Returns (enames warning) - warning is "" or why a fitting didn't fit / load.
-(defun cn-place-fittings (svc path layer fits / hp np ang legLen cursor out warn s ext
+;; length / block length), else *cn-fit-scale*. Labels sit labelOff off the
+;; pipe axis (cn-label-offset), on the side facing outAng (the outer side of
+;; the supply/return pair, so the valves sit between the labels).
+;; Returns (enames warning boxPts): warning is "" or why a fitting didn't fit /
+;; load; boxPts = outline points of the header-side fittings and their labels.
+(defun cn-place-fittings (svc path layer fits labelOff outAng / hp np ang legLen cursor out warn s ext
                             axis rev blkLen start width ins rot o tp tn angEnd endUsed
-                            endStart lbl ctrL)
+                            endStart lbl g boxPts ctr lAng base)
   (setq hp      (last path)
         np      (nth (- (length path) 2) path)
         ang     (angle hp np)
@@ -310,64 +410,74 @@
         warn    "")
   (foreach ft fits
     (if (= (car ft) svc)
-      (if (not (cn-ensure-block (cadr ft) (caddr ft)))
-        (setq warn (strcat warn "block " (cadr ft) " not found; "))
+      (if (not (listp (setq g (cn-fit-geom ft))))
+        (setq warn (strcat warn g))
         (progn
-          (setq ext    (cn-block-ext (cadr ft))
+          (setq ext    (car g)
+                s      (cadr g)
+                blkLen (caddr g)
                 axis   (cadddr ft)
                 rev    (wcmatch axis "*-rev")
-                blkLen (if (wcmatch axis "y-*") (cadddr ext) (- (caddr ext) (car ext))))
-          (if (<= blkLen 1e-9)
-            (setq warn (strcat warn "block " (cadr ft) " has no measurable length; "))
+                width  (* s blkLen))
+          (cond
+            ;; y-base / y-tip: vertical symbol, base (or +Y tip) on the header
+            ((wcmatch axis "y-*")
+             (setq ins    (if (= axis "y-tip") (polar hp ang width) hp)
+                   rot    (if (= axis "y-tip") (+ ang (* 0.5 pi)) (- ang (* 0.5 pi)))
+                   cursor (max cursor (+ width *cn-fit-gap*))))
+            ;; x-end: tip (maxX) at the unit end, pointing at the unit;
+            ;; x-end-rev: tail (minX) at the unit end, pointing back to the header.
+            ;; Further x-end rows follow toward the header, *cn-fit-gap* apart.
+            ((wcmatch axis "x-end*")
+             (setq endStart (if (> endUsed 0.0) (+ endUsed *cn-fit-gap*) 0.0)
+                   rot      (if rev (+ angEnd pi) angEnd)
+                   ins      (if rev
+                              (polar tp angEnd (- (* s (car ext)) endStart))
+                              (polar tp angEnd (- (+ endStart (* s (caddr ext))))))
+                   endUsed  (+ endStart width)))
+            ;; x-head: near edge at the cursor (0 = header); x-center: near edge
+            ;; at max(cursor, *cn-fit-start*). -rev: rotated 180 deg.
+            (T
+             (setq start  (if (wcmatch axis "x-head*") cursor (max cursor *cn-fit-start*))
+                   ins    (polar hp ang (+ start (* s (if rev (caddr ext) (- (car ext))))))
+                   rot    (if rev (+ ang pi) ang)
+                   cursor (+ start width *cn-fit-gap*)))
+          )
+          (setq o (vl-catch-all-apply 'vla-InsertBlock
+                    (list (cn-ms) (vlax-3d-point (list (car ins) (cadr ins) 0.0))
+                          (cadr ft) s s s rot)))
+          (if (vl-catch-all-error-p o)
+            (setq warn (strcat warn "insert " (cadr ft) " failed; "))
             (progn
-              (setq s     (if (nth 4 ft) (/ (nth 4 ft) blkLen) *cn-fit-scale*)
-                    width (* s blkLen))
-              (cond
-                ;; y-base / y-tip: vertical symbol, base (or +Y tip) on the header
-                ((wcmatch axis "y-*")
-                 (setq ins    (if (= axis "y-tip") (polar hp ang width) hp)
-                       rot    (if (= axis "y-tip") (+ ang (* 0.5 pi)) (- ang (* 0.5 pi)))
-                       cursor (max cursor (+ width *cn-fit-gap*))))
-                ;; x-end: tip (maxX) at the unit end, pointing at the unit;
-                ;; x-end-rev: tail (minX) at the unit end, pointing back to the header.
-                ;; Further x-end rows follow toward the header, *cn-fit-gap* apart.
-                ((wcmatch axis "x-end*")
-                 (setq endStart (if (> endUsed 0.0) (+ endUsed *cn-fit-gap*) 0.0)
-                       rot      (if rev (+ angEnd pi) angEnd)
-                       ins      (if rev
-                                  (polar tp angEnd (- (* s (car ext)) endStart))
-                                  (polar tp angEnd (- (+ endStart (* s (caddr ext))))))
-                       endUsed  (+ endStart width)))
-                ;; x-head: near edge at the cursor (0 = header); x-center: near edge
-                ;; at max(cursor, *cn-fit-start*). -rev: rotated 180 deg.
-                (T
-                 (setq start  (if (wcmatch axis "x-head*") cursor (max cursor *cn-fit-start*))
-                       ins    (polar hp ang (+ start (* s (if rev (caddr ext) (- (car ext))))))
-                       rot    (if rev (+ ang pi) ang)
-                       cursor (+ start width *cn-fit-gap*)))
+              (vl-catch-all-apply 'vla-put-Layer (list o layer))
+              (setq out          (cons (vlax-vla-object->ename o) out)
+                    *cn-pending* (cons (car out) *cn-pending*))   ; rolled back on error
+              (if (not (wcmatch axis "x-end*"))
+                (foreach p (list (list (car ext) (cadr ext)) (list (caddr ext) (cadr ext))
+                                 (list (caddr ext) (cadddr ext)) (list (car ext) (cadddr ext)))
+                  (setq boxPts (cons (cn-xform p ins s rot) boxPts))
+                )
               )
-              (setq o (vl-catch-all-apply 'vla-InsertBlock
-                        (list (cn-ms) (vlax-3d-point (list (car ins) (cadr ins) 0.0))
-                              (cadr ft) s s s rot)))
-              (if (vl-catch-all-error-p o)
-                (setq warn (strcat warn "insert " (cadr ft) " failed; "))
+              (if (nth 5 ft)
                 (progn
-                  (vl-catch-all-apply 'vla-put-Layer (list o layer))
-                  (setq out (cons (vlax-vla-object->ename o) out))
-                  (if (nth 5 ft)
+                  ;; symbol centre from the block extents (attributes don't shift
+                  ;; it), projected onto the pipe axis so labelOff is measured
+                  ;; from the pipe even for a symbol drawn off-centre
+                  (setq ctr  (cn-xform (list (* 0.5 (+ (car ext) (caddr ext)))
+                                             (* 0.5 (+ (cadr ext) (cadddr ext))))
+                                       ins s rot)
+                        lAng (if (wcmatch axis "x-end*") angEnd ang)
+                        base (if (wcmatch axis "x-end*") tp hp)
+                        ctr  (polar base lAng
+                                    (+ (* (- (car ctr) (car base)) (cos lAng))
+                                       (* (- (cadr ctr) (cadr base)) (sin lAng))))
+                        lbl  (cn-make-label (nth 5 ft) ctr lAng labelOff outAng))
+                  (if lbl
                     (progn
-                      ;; symbol centre from the block extents (attributes don't shift it)
-                      (setq ctrL (list (* 0.5 s (+ (car ext) (caddr ext)))
-                                       (* 0.5 s (+ (cadr ext) (cadddr ext))))
-                            ctrL (list (+ (car ins) (- (* (car ctrL) (cos rot)) (* (cadr ctrL) (sin rot))))
-                                       (+ (cadr ins) (+ (* (car ctrL) (sin rot)) (* (cadr ctrL) (cos rot)))))
-                            lbl  (cn-make-label (nth 5 ft) ctrL
-                                   (cond ((wcmatch axis "x-end*") angEnd) (T ang))
-                                   ;; half the symbol's thickness across the pipe
-                                   (* s (if (wcmatch axis "y-*")
-                                          (max (abs (car ext)) (abs (caddr ext)))
-                                          (max (abs (cadr ext)) (abs (cadddr ext)))))))
-                      (if lbl (setq out (cons lbl out)))
+                      (setq out          (cons (car lbl) out)
+                            *cn-pending* (cons (car lbl) *cn-pending*))
+                      (if (not (wcmatch axis "x-end*"))
+                        (setq boxPts (append (cadr lbl) boxPts)))
                     )
                   )
                 )
@@ -391,7 +501,7 @@
     (setq warn (strcat warn svc " unit-end fittings run past the bend ("
                        (rtos (distance tp tn) 2 0) " long); "))
   )
-  (list (reverse out) warn)
+  (list (reverse out) warn boxPts)
 )
 
 (princ)

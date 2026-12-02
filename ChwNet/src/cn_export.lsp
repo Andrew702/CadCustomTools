@@ -90,7 +90,7 @@
   (if (> (cdr (assoc "open_unloaded" res)) 0)
     (setq out (strcat out "; " (itoa (cdr (assoc "open_unloaded" res))) " open end(s) without a terminal (red X)")))
   (if (> (cdr (assoc "unmatched" res)) 0)
-    (setq out (strcat out "; " (itoa (cdr (assoc "unmatched" res))) " terminal(s) not near an open end")))
+    (setq out (strcat out "; " (itoa (cdr (assoc "unmatched" res))) " terminal(s) not near an open end (magenta X)")))
   out
 )
 

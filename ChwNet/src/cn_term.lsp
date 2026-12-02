@@ -3,7 +3,9 @@
 ;;; ==========================================================================
 ;;; A terminal is a picked point (the supply connection of a unit) plus either
 ;;; a HvacRoom room tag (ROOMTAG_DATA, flow read live at run time) or a typed
-;;; flow. Several terminals linked to one room tag share its GPM equally.
+;;; flow. Several terminals linked to one room tag share its GPM equally, but
+;;; only those that reach a pipe end in the network being sized (a terminal
+;;; left behind by an erased branch gets nothing): cn-size-network divides.
 ;;; Each terminal loads the nearest open pipe end within *cn-match-rad* in the
 ;;; supply network and, separately, in the return network.
 
@@ -23,24 +25,26 @@
   (if xd (cdr (nth 0 xd)) "")
 )
 
-;; Terminal flows for a run: list of ((x y) gpm returnPt) and a warning count.
-;; Returns (flows missingTags)
-(defun cn-terminal-flows (terms / out missing h e gpm share)
+;; Terminal flows for a run: list of ((x y) gpm returnPt tagKey) and a warning
+;; count. gpm is the whole room tag GPM (cn-size-network shares it between the
+;; connected terminals of that tag); tagKey is the tag handle, "" for a typed
+;; flow (never shared). Returns (flows missingTags)
+(defun cn-terminal-flows (terms / out missing h e gpm key)
   (setq missing 0)
   (foreach tm terms
-    (setq h (caddr tm))
+    (setq h (caddr tm) key "")
     (cond
       ((>= (cadddr tm) 0.0)
        (setq gpm (cadddr tm)))
       ((and (/= h "") (setq e (handent h)) (entget e) (setq gpm (cn-roomtag-gpm e)))
-       (setq share (length (vl-remove-if-not '(lambda (x) (= (caddr x) h)) terms))
-             gpm   (/ gpm share)))
+       (setq key (strcase h)))
       (T
        (setq gpm 0.0 missing (1+ missing)))
     )
-    ;; (pt gpm returnPt): returnPt set by CHWBRANCH (record items 5-6), else nil
+    ;; returnPt set by Branches... (record items 5-6), else nil
     (setq out (cons (list (list (car tm) (cadr tm)) gpm
-                          (if (nth 5 tm) (list (nth 4 tm) (nth 5 tm)) nil))
+                          (if (nth 5 tm) (list (nth 4 tm) (nth 5 tm)) nil)
+                          key)
                     out))
   )
   (list (reverse out) missing)
@@ -115,6 +119,28 @@
             (if ent -1.0 (float gpm)))
     )
     nil
+  )
+)
+
+;; Clear terminals (dialog button): asks Yes/No, default No. Riser points are
+;; kept. Returns the number of terminals deleted.
+(defun cn-clear-terminals (/ n kw)
+  (setq n (length (cn-get-terminals)))
+  (if (= n 0)
+    (progn (princ "\nNo terminals stored in this drawing.") 0)
+    (progn
+      (initget "Yes No")
+      (setq kw (getkword (strcat "\nDelete all " (itoa n) " terminal(s)? [Yes/No] <No>: ")))
+      (if (= kw "Yes")
+        (progn
+          (cn-set-terminals nil)
+          (cn-log-event "INFO" "TERMS_CLEARED" (list (cons "count" n)))
+          (princ (strcat "\n" (itoa n) " terminal(s) deleted. Riser points are kept."))
+          n
+        )
+        (progn (princ "\nNothing deleted.") 0)
+      )
+    )
   )
 )
 

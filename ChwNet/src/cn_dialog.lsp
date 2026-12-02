@@ -1,7 +1,7 @@
 ;;; ==========================================================================
 ;;; ChwNet/src/cn_dialog.lsp - CHWNET settings dialog
 ;;; ==========================================================================
-;;; rc: 1 = Size + Tag, 2 = Terminals..., 0 = Cancel
+;;; rc: 1 = Size + Tag, 2 = Terminals..., 3 = Branches..., 4 = Clear terminals..., 0 = Cancel
 
 (defun cn-dlg-fail (field value msg)
   (set_tile "error" msg)
@@ -30,7 +30,7 @@
   (set_tile "min_pipe" idx)
 )
 
-(defun cn-dlg-validate-and-save (/ gStr mStr hStr pStr sIdx rIdx oStr fsStr f0Str fgStr vhStr)
+(defun cn-dlg-validate-and-save (/ gStr mStr hStr pStr sIdx rIdx oStr fsStr f0Str fgStr vhStr bpStr)
   (set_tile "error" "")
   (setq gStr (vl-string-trim " \t" (get_tile "gap_tol"))
         mStr (vl-string-trim " \t" (get_tile "match_rad"))
@@ -41,6 +41,7 @@
         f0Str (vl-string-trim " \t" (get_tile "fit_start"))
         fgStr (vl-string-trim " \t" (get_tile "fit_gap"))
         vhStr (vl-string-trim " \t" (get_tile "vtag_height"))
+        bpStr (vl-string-trim " \t" (get_tile "box_pad"))
         sIdx (atoi (get_tile "s_layer"))
         rIdx (atoi (get_tile "r_layer")))
   (cond
@@ -66,13 +67,17 @@
      (cn-dlg-fail "fit_gap" fgStr "Gap between fittings must be a number >= 0."))
     ((or (not (ct-valid-number-p vhStr)) (<= (atof vhStr) 0.0))
      (cn-dlg-fail "vtag_height" vhStr "Valve label height must be a number > 0."))
+    ((or (not (ct-valid-number-p bpStr)) (< (atof bpStr) 0.0))
+     (cn-dlg-fail "box_pad" bpStr "Box padding must be a number >= 0."))
     (T
      (setq *cn-vtag-layer*   (nth (atoi (get_tile "vtag_layer")) *cn-dlg-tlayers*)
            *cn-vtag-height*  (atof vhStr))
      (setq *cn-ret-offset*   (atof oStr)
            *cn-fit-scale*    (atof fsStr)
            *cn-fit-start*    (atof f0Str)
-           *cn-fit-gap*      (atof fgStr))
+           *cn-fit-gap*      (atof fgStr)
+           *cn-box*          (get_tile "box")
+           *cn-box-pad*      (atof bpStr))
      (setq *cn-s-layer*      (nth sIdx *cn-dlg-layers*)
            *cn-r-layer*      (nth rIdx *cn-dlg-layers*)
            *cn-tag-layer*    (nth (atoi (get_tile "tag_layer")) *cn-dlg-tlayers*)
@@ -82,8 +87,8 @@
            *cn-prec*         (atoi pStr)
            *cn-pipe-unit*    (cn-dlg-pipe-unit)
            *cn-pipe-min-idx* (atoi (get_tile "min_pipe"))
-           *cn-tag-s*        (get_tile "tag_s")
-           *cn-tag-r*        (get_tile "tag_r"))
+           *cn-tag-svc*      (if (= (get_tile "tag_svc_r") "1") "R" "S")
+           *cn-tag-tiein*    (get_tile "tag_tiein"))
      T)
   )
 )
@@ -135,8 +140,10 @@
           (set_tile "fit_scale"  (cn-num-str *cn-fit-scale*))
           (set_tile "fit_start"  (cn-num-str *cn-fit-start*))
           (set_tile "fit_gap"    (cn-num-str *cn-fit-gap*))
-          (set_tile "tag_s"     *cn-tag-s*)
-          (set_tile "tag_r"     *cn-tag-r*)
+          (set_tile (if (= *cn-tag-svc* "R") "tag_svc_r" "tag_svc_s") "1")
+          (set_tile "tag_tiein" *cn-tag-tiein*)
+          (set_tile "box"       *cn-box*)
+          (set_tile "box_pad"   (cn-num-str *cn-box-pad*))
           (set_tile (if (= *cn-pipe-unit* "inch") "u_inch" "u_mm") "1")
           (set_tile "term_info"
             (strcat (itoa (length (cn-get-terminals))) " terminal(s) stored in this drawing."))
@@ -144,6 +151,8 @@
           (action_tile "u_mm"      "(cn-dlg-on-unit)")
           (action_tile "u_inch"    "(cn-dlg-on-unit)")
           (action_tile "terminals" "(if (cn-dlg-validate-and-save) (done_dialog 2))")
+          (action_tile "branches"  "(if (cn-dlg-validate-and-save) (done_dialog 3))")
+          (action_tile "clear_terms" "(if (cn-dlg-validate-and-save) (done_dialog 4))")
           (action_tile "run"       "(if (cn-dlg-validate-and-save) (done_dialog 1))")
           (action_tile "cancel"    "(done_dialog 0)")
 

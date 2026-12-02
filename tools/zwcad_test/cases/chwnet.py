@@ -42,7 +42,7 @@ COMMON_SETUP = [
     '(zwt-layer "ZWT_TAG" 2 nil)',
     '(regapp "ROOMTAG_DATA")',
     "(setq *cn-gap-tol* 100.0 *cn-match-rad* 1000.0 *cn-height* 100.0 *cn-prec* 1"
-    ' *cn-pipe-unit* "mm" *cn-pipe-min-idx* 0 *cn-tag-layer* "ZWT_TAG")',
+    ' *cn-pipe-unit* "mm" *cn-pipe-min-idx* 0 *cn-tag-layer* "ZWT_TAG" *cn-tag-tiein* "1")',
     "(cn-set-terminals nil)",
 ]
 
@@ -87,6 +87,15 @@ BASIC_TREE = {"root_gpm": 30.0, "runs": 3, "loop_edges": 0, "terminals_unmatched
               "leaves_loaded": 2}
 
 CASES = [
+    {
+        "id": "erase_other_tags",
+        "doc": "cn-erase-tags: CHWNET erases the untagged service's old size tags",
+        "setup": [BASIC_TERMS, line(3000, 0, 3000, 2000), line(7000, 0, 7000, 2000),
+                  line(0, 0, 7000, 0)],
+        "input": RUN + '(progn (setq zwt-er (cn-erase-tags "S")) (princ))\n',
+        "expect": {"new_count": 0},
+        "log": {"tree": dict(BASIC_TREE, tags_placed=3)},
+    },
     {
         "id": "tree_basic",
         "doc": "tee mid-header + branch at header end: flows summed, EDRC sizes, 3 tags",
@@ -177,6 +186,29 @@ CASES = [
         "log": {"tree": dict(BASIC_TREE, tags_placed=3)},
     },
     {
+        "id": "roomtag_stale",
+        "doc": "a room tag's 2nd terminal reaches no pipe (erased branch): the connected one takes all 30 gpm",
+        "setup": [roomtag("zwt-h1", 5000, 3000, 30),
+                  '(cn-set-terminals (list (list 3000.0 2100.0 zwt-h1 -1.0) '
+                  '(list 20000.0 20000.0 zwt-h1 -1.0)))',
+                  line(3000, 0, 3000, 2000), line(0, 0, 3000, 0)],
+        "input": RUN,
+        "expect": {"new_count": 1, "new_type": "MTEXT"},
+        "tags": [("50mm", 30.0)],
+        "log": {"tree": {"root_gpm": 30.0, "runs": 1, "terminals": 2,
+                         "terminals_unmatched": 1, "leaves_loaded": 1, "tags_placed": 1}},
+    },
+    {
+        "id": "tiein_untagged",
+        "doc": "Tag tie-ins off: runs from a unit back to the first tee are sized but not tagged",
+        "setup": [BASIC_TERMS, line(3000, 0, 3000, 2000), line(7000, 0, 7000, 2000),
+                  line(0, 0, 7000, 0), '(setq *cn-tag-tiein* "0")'],
+        "input": RUN,
+        "expect": {"new_count": 1, "new_type": "MTEXT"},
+        "tags": [("50mm", 30.0)],
+        "log": {"tree": dict(BASIC_TREE, tags_placed=1, tiein_runs=2)},
+    },
+    {
         "id": "loop_warn",
         "doc": "looped branches: loop edge reported, unloaded runs not tagged",
         "setup": [line(3000, 0, 3000, 2000), line(7000, 0, 7000, 2000),
@@ -201,24 +233,30 @@ CASES = [
 ]
 
 # --------------------------------------------------------------------------
-# CHWBRANCH (command line only, so it is driven directly)
+# Branches... (CHWNET dialog button): the dialog can't be driven, so the
+# branch loop (cn-branch-loop) runs inside a CHWNET log run, started by the
+# test command ZWTCNBR.
 # Headers: supply (0,0)-(10000,0) on ZWT_S, return (0,-480)-(10000,-480) on ZWT_R.
 # Fittings from ChwNet/blocks (library insert into the blank drawing), blocks.csv:
 #   CHW-FLOW-ARROW x [-189.5, 189.6], length_mm 200 -> scale 200 / 379.1
-#     supply x-end: tip (maxX) on the unit end, pointing at the unit -> base 189.6*s back
-#     return x-end-rev: tail (minX) on the unit end, pointing to the header -> base 189.5*s back
+#     (Andrew 2026-12-02: arrows were flipped -> supply x-end-rev, return x-end)
+#     supply x-end-rev: minX end on the unit end, rot angEnd + pi -> base 189.5*s back
+#     return x-end: maxX end on the unit end, rot angEnd -> base 189.6*s back
 #   Gate Valve x [-161.3, 161.3], length_mm 250 -> centre 300 + 125 = 425 from the header
 #   BTU Meter x [-89.3, 72.0] (fit scale 1.0): centre 300 + 89.3 = 389.3
 #   Balancing Valve x [-100.8, 100.8]: near edge 300 + 161.3 + 150 = 611.3 -> centre 712.1
 # --------------------------------------------------------------------------
 HEADERS = [line(0, 0, 10000, 0), line(0, -480, 10000, -480).replace('"ZWT_S"', '"ZWT_R"')]
 # each header: one pick, then Enter ends "Select more ... header pieces"
-PICK_HEADERS = "CHWBRANCH\n5000,0\n\n5000,-480\n\n"
+# ZWTCNBR: test-only command (defined in COMMON_SETUP) so prompts read the
+# queued input the same way a real command does
+BRANCHES = "ZWTCNBR\n"
+PICK_HEADERS = BRANCHES + "5000,0\n\n5000,-480\n\n"
 RUN_R = RUN.replace('"S" "ZWT_S" (list 0.0 0.0)', '"R" "ZWT_R" (list 0.0 -480.0)')
 R_LONG = line(0, -480, 15000, -480).replace('"ZWT_S"', '"ZWT_R"')
 HALF_PI = 1.5707963268
 SA = 200.0 / 379.1
-ARROW_S, ARROW_R = 189.6 * SA, 189.5 * SA   # base back from the unit end
+ARROW_S, ARROW_R = 189.5 * SA, 189.6 * SA   # base back from the unit end
 GV_D, BTU_D, BV_D = 425.0, 389.3, 712.1      # centres from the header
 THREE_HALF_PI = 4.7123889804
 
@@ -231,9 +269,9 @@ def branch(x, y, gpm, flip=False):
 def fittings(xs, xr, s_arrow=None, r_arrow=None, y=2000):
     """Expected inserts: supply drop at xs, return drop at xr, units at height y.
     s_arrow / r_arrow override the arrow (x, y, rot) for L-bend paths."""
-    return [("CHW-FLOW-ARROW", "ZWT_S") + (s_arrow or (xs, y - ARROW_S, HALF_PI)),
+    return [("CHW-FLOW-ARROW", "ZWT_S") + (s_arrow or (xs, y - ARROW_S, THREE_HALF_PI)),
             ("Gate Valve", "ZWT_S", xs, GV_D, HALF_PI),
-            ("CHW-FLOW-ARROW", "ZWT_R") + (r_arrow or (xr, y - ARROW_R, THREE_HALF_PI)),
+            ("CHW-FLOW-ARROW", "ZWT_R") + (r_arrow or (xr, y - ARROW_R, HALF_PI)),
             ("BTU Meter", "ZWT_R", xr, -480 + BTU_D, HALF_PI),
             ("Balancing Valve", "ZWT_R", xr, -480 + BV_D, HALF_PI)]
 
@@ -241,13 +279,15 @@ def fittings(xs, xr, s_arrow=None, r_arrow=None, y=2000):
 CASES += [
     {
         "id": "branch_basic",
-        "doc": "CHWBRANCH: perpendicular S/R branches, GV on the supply header, BTU + BV on return",
+        "doc": "Branches: perpendicular S/R branches, GV on the supply header, BTU + BV on return, valve box",
         "setup": HEADERS,
         "input": PICK_HEADERS + branch(3000, 2000, 10) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
+        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 2, 3000, 2000), ("ZWT_R", 2, 3480, 2000)],
         "inserts": fittings(3000, 3480),
+        "boxes": 1,
+        "label_x": [("GV", "<", 3000), ("BM", ">", 3480), ("BV", ">", 3480)],
         "log": {"branch": {"added": 1, "s_fittings": 2, "r_fittings": 3, "labels": 3,
                            "s_vertices": 2}},
     },
@@ -256,10 +296,11 @@ CASES += [
         "doc": "Flip puts the return branch on the other side of the supply point",
         "setup": HEADERS,
         "input": PICK_HEADERS + branch(3000, 2000, 10, flip=True) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
+        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 2, 3000, 2000), ("ZWT_R", 2, 2520, 2000)],
         "inserts": fittings(3000, 2520),
+        "label_x": [("GV", ">", 3000), ("BM", "<", 2520), ("BV", "<", 2520)],
         "log": {"branch": {"added": 1, "side": -1}},
     },
     {
@@ -267,12 +308,25 @@ CASES += [
         "doc": "terminal past the supply header end: supply L-bends onto its end, return drops straight",
         "setup": [HEADERS[0], R_LONG],
         "input": PICK_HEADERS.replace("5000,-480", "12000,-480") + branch(12000, 2000, 10) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
+        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 2, 12480, 2000)],
-        # supply unit-end leg runs along +X (12000 <- 10000): arrow at 12000 - 189.6*s, rot 0
-        "inserts": fittings(10000, 12480, s_arrow=(12000 - ARROW_S, 2000.0, 0.0)),
+        # supply unit-end leg runs along +X (12000 <- 10000): arrow at 12000 - 189.5*s, rot pi
+        "inserts": fittings(10000, 12480, s_arrow=(12000 - ARROW_S, 2000.0, 3.1415926536)),
+        "label_x": [("GV", "<", 10000), ("BM", ">", 12480), ("BV", ">", 12480)],
         "log": {"branch": {"added": 1, "s_vertices": 3, "r_vertices": 2}},
+    },
+    {
+        "id": "branch_lbend_flip",
+        "doc": "L-bend + Flip: start points swap order vs. the header legs; labels still outside the pair",
+        "setup": [HEADERS[0], R_LONG],
+        "input": PICK_HEADERS.replace("5000,-480", "12000,-480") + branch(12000, 2000, 10, flip=True) + "\n",
+        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
+        "labels": ["BM", "BV", "GV"],
+        "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 2, 11520, 2000)],
+        "inserts": fittings(10000, 11520, s_arrow=(12000 - ARROW_S, 2000.0, 3.1415926536)),
+        "label_x": [("GV", "<", 10000), ("BM", ">", 11520), ("BV", ">", 11520)],
+        "log": {"branch": {"added": 1, "s_vertices": 3, "r_vertices": 2, "side": -1}},
     },
     {
         "id": "branch_overlap_refused",
@@ -286,8 +340,8 @@ CASES += [
         "id": "branch_header_pieces",
         "doc": "supply header broken at a valve, both pieces picked: straight drop onto the 2nd piece",
         "setup": [line(4072, 0, 10000, 0), line(0, 0, 4000, 0), HEADERS[1]],
-        "input": "CHWBRANCH\n2000,0\n7000,0\n\n5000,-480\n\n" + branch(6000, 2000, 10) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
+        "input": BRANCHES + "2000,0\n7000,0\n\n5000,-480\n\n" + branch(6000, 2000, 10) + "\n",
+        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 2, 6000, 2000), ("ZWT_R", 2, 6480, 2000)],
         "inserts": fittings(6000, 6480),
@@ -298,7 +352,7 @@ CASES += [
         "doc": "units 500 mm apart: each return end takes its own unit's flow (stored return point)",
         "setup": HEADERS,
         "input": PICK_HEADERS + branch(3000, 2000, 10) + branch(3500, 2000, 20) + "\n" + RUN_R,
-        "expect": {"new_types": {"LWPOLYLINE": 4, "INSERT": 10, "MTEXT": 10}},
+        "expect": {"new_types": {"LWPOLYLINE": 6, "INSERT": 10, "MTEXT": 10}},
         "labels": ["BM", "BM", "BV", "BV", "GV", "GV"],
         "tags": [("50mm", 30.0), ("40mm", 20.0), ("32mm", 10.0), ("40mm", 20.0)],
         "log": {"runs": 2,
@@ -315,10 +369,10 @@ CASES += [
     },
     {
         "id": "branch_then_size",
-        "doc": "two CHWBRANCH branches, then sizing: tees found, flows from the stored terminals",
+        "doc": "two branches, then sizing: tees found, flows from the stored terminals",
         "setup": HEADERS,
         "input": PICK_HEADERS + branch(3000, 2000, 10) + branch(7000, 2000, 20) + "\n" + RUN,
-        "expect": {"new_types": {"LWPOLYLINE": 4, "INSERT": 10, "MTEXT": 10}},
+        "expect": {"new_types": {"LWPOLYLINE": 6, "INSERT": 10, "MTEXT": 10}},
         "labels": ["BM", "BM", "BV", "BV", "GV", "GV"],
         "tags": [("50mm", 30.0), ("40mm", 20.0), ("32mm", 10.0), ("40mm", 20.0)],
         "log": {"runs": 2,
@@ -326,14 +380,39 @@ CASES += [
                 "tree": {"root_gpm": 30.0, "leaves_loaded": 2, "terminals_unmatched": 0,
                          "runs": 5, "unloaded_runs": 1, "tags_placed": 4, "loop_edges": 0}},
     },
+    {
+        "id": "clear_terminals",
+        "doc": "Clear terminals...: No keeps them, Yes deletes all (riser points kept)",
+        "setup": [BASIC_TERMS, '(cn-set-root "S" (list 1.0 2.0))', line(0, 0, 7000, 0)],
+        "input": "ZWTCNCLR\nNo\nZWTCNCLR\nYes\n"
+                 '(progn (setq zwt-left (length (cn-get-terminals)) zwt-root (cn-get-root "S"))'
+                 ' (if (or (/= zwt-left 0) (null zwt-root)) (zwt-fail "terminals left or root lost")) (princ))\n',
+        "expect": {"new_count": 0},
+        "log": {"runs": 2, "cleared": [2]},
+    },
+    {
+        "id": "branch_no_box",
+        "doc": "Box valves off: same branch, no box polyline",
+        "setup": HEADERS + ['(setq *cn-box* "0")'],
+        "input": PICK_HEADERS + branch(3000, 2000, 10) + "\n",
+        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
+        "labels": ["BM", "BV", "GV"],
+        "boxes": 0,
+        "log": {"branch": {"added": 1}},
+    },
 ]
 
 COMMON_SETUP += [
+    # header picks need the pick points on screen: fixed view over every case's geometry
+    "(vla-ZoomWindow (vlax-get-acad-object) (vlax-3d-point '(-1000.0 -3000.0 0.0))"
+    " (vlax-3d-point '(16000.0 4000.0 0.0)))",
+    '(defun c:ZWTCNCLR () (cn-log-begin "CHWNET" nil) (cn-clear-terminals) (cn-log-end "done" nil) (princ))',
+    '(defun c:ZWTCNBR () (cn-log-begin "CHWNET" nil) (cn-branch-loop) (cn-log-end "done" nil) (princ))',
     '(zwt-layer "ZWT_R" 1 nil)',
     '(zwt-layer "ZWT_VTAG" 3 nil)',
     '(setq *cn-s-layer* "ZWT_S" *cn-r-layer* "ZWT_R" *cn-ret-offset* 480.0'
     ' *cn-fit-scale* 1.0 *cn-fit-start* 300.0 *cn-fit-gap* 150.0'
-    ' *cn-vtag-layer* "ZWT_VTAG" *cn-vtag-height* 50.0)',
+    ' *cn-vtag-layer* "ZWT_VTAG" *cn-vtag-height* 50.0 *cn-box* "1" *cn-box-pad* 0.0)',
 ]
 
 # --------------------------------------------------------------------------
@@ -353,7 +432,7 @@ CASES += [
         "input": PICK_HEADERS + branch(3000, 2000, 10) + branch(7000, 2000, 20) + "\n"
                  + '(progn (cn-log-begin "CHWNETEXPORT" nil) (setq zwt-boq (cn-export-boq "%s" '
                    "(list 0.0 0.0) (list 0.0 -480.0))) (cn-log-end \"done\" nil) (princ))\n" % BOQ_LISP,
-        "expect": {"new_types": {"LWPOLYLINE": 4, "INSERT": 10, "MTEXT": 6}},
+        "expect": {"new_types": {"LWPOLYLINE": 6, "INSERT": 10, "MTEXT": 6}},
         "boq": {
             "pipes": [("Supply", "32mm", 2.00, 1), ("Supply", "40mm", 6.00, 2),
                       ("Supply", "50mm", 3.00, 1), ("Supply", "no flow", 3.00, 1),
@@ -448,10 +527,36 @@ def check_dump(case, d):
             lx, ly = xy(e.get("10"))
             if not any(((lx - fx) ** 2 + (ly - fy) ** 2) ** 0.5 < 600 for fx, fy in fits):
                 fails.append("label %s at (%s) is not next to a valve" % (e.get("1"), e.get("10")))
-    # branch polylines: (layer, vertex count, first vertex x, y)
+    # valve labels all at one distance from their pipe axis (the header legs are
+    # vertical in these cases, so |label x - nearest valve x|)
+    if "labels" in case:
+        offs = []
+        for e in lbls:
+            lx, ly = xy(e.get("10"))
+            if fits:
+                near = min(((lx - fx) ** 2 + (ly - fy) ** 2, fx) for fx, fy in fits)
+                offs.append(abs(lx - near[1]))
+        if offs and max(offs) - min(offs) > 0.5:
+            fails.append("label offsets from the pipe differ: %s" % [round(o, 1) for o in offs])
+    # label sides: (text, "<" / ">", x) - outer side of the supply/return pair
+    for txt, op, x in case.get("label_x", []):
+        for e in [e for e in new if e.get("type") == "MTEXT" and e.get("1") == txt]:
+            lx = xy(e.get("10"))[0]
+            if lx is None or not (lx < x if op == "<" else lx > x):
+                fails.append("label %s at x %s, expected %s %s" % (txt, lx, op, x))
+    # valve boxes: closed 4-vertex polylines on the label layer
+    if "boxes" in case:
+        boxes = [e for e in new if e.get("type") == "LWPOLYLINE" and e.get("8") == "ZWT_VTAG"]
+        if len(boxes) != case["boxes"]:
+            fails.append("valve boxes x%d, expected %d" % (len(boxes), case["boxes"]))
+        for b in boxes:
+            if int(b.get("90") or 0) != 4 or not (int(b.get("70") or 0) & 1):
+                fails.append("box %s: %s vertices, flags %s (want 4, closed)"
+                             % (b.get("handle"), b.get("90"), b.get("70")))
+    # branch polylines: (layer, vertex count, first vertex x, y); boxes left out
     if "plines" in case:
         got = sorted((e.get("8"), int(e.get("90") or 0)) + tuple(round(c) for c in xy(e.get("10")))
-                     for e in new if e.get("type") == "LWPOLYLINE")
+                     for e in new if e.get("type") == "LWPOLYLINE" and e.get("8") != "ZWT_VTAG")
         want = sorted(case["plines"])
         if got != want:
             fails.append("polylines %s != expected %s" % (got, want))
@@ -483,12 +588,11 @@ def check_branch_log(exp, events):
         for k in ("s_fittings", "r_fittings", "labels", "s_vertices", "r_vertices", "side"):
             if k in exp and a.get(k) != exp[k]:
                 fails.append("BRANCH_ADDED %s = %r, expected %r" % (k, a.get(k), exp[k]))
-    ends = [e.get("data", {}) for e in events
-            if e.get("event") == "RUN_END" and e.get("cmd") == "CHWBRANCH"]
+    ends = [e.get("data", {}) for e in events if e.get("event") == "BRANCHES_DONE"]
     if len(ends) != 1:
-        fails.append("CHWBRANCH RUN_END x%d" % len(ends))
+        fails.append("BRANCHES_DONE x%d" % len(ends))
     elif ends[0].get("added") != exp.get("added", 0):
-        fails.append("RUN_END added %r" % ends[0].get("added"))
+        fails.append("BRANCHES_DONE added %r" % ends[0].get("added"))
     if "terminals_left" in exp:
         added_n = sum(1 for e in events if e.get("event") == "TERM_ADDED")
         if added_n - len(undone) != exp["terminals_left"]:
@@ -511,6 +615,10 @@ def check_log(case, events):
             fails.append("run %s has no single RUN_END" % s["run_id"])
     if "branch" in exp:
         fails += check_branch_log(exp["branch"], events)
+    if "cleared" in exp:
+        got = [e.get("data", {}).get("count") for e in events if e.get("event") == "TERMS_CLEARED"]
+        if got != exp["cleared"]:
+            fails.append("TERMS_CLEARED counts %s, expected %s" % (got, exp["cleared"]))
     if "tree" not in exp and "read" not in exp:
         return fails
     rid = starts[-1]["run_id"]  # the last run is the sizing run

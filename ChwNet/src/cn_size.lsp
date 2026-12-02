@@ -43,6 +43,17 @@
   out
 )
 
+;; Erase every ChwNet size tag of service svc (only one service is tagged).
+;; Returns (erased failed); failed = tags that couldn't be erased (locked layer).
+(defun cn-erase-tags (svc / erased failed)
+  (setq erased 0 failed 0)
+  (foreach ot (cn-old-tags svc)
+    (vl-catch-all-apply 'entdel (list (car ot)))
+    (if (entget (car ot)) (setq failed (1+ failed)) (setq erased (1+ erased)))
+  )
+  (list erased failed)
+)
+
 ;; Readable text angle and insertion point (attach 8, just above the pipe)
 (defun cn-tag-pose (pA pB / ang mid)
   (setq ang (angle pA pB))
@@ -79,7 +90,7 @@
   )
 )
 
-;; Size and tag one service. flows = list of ((x y) gpm returnPt); the return
+;; Size and tag one service. flows = list of ((x y) gpm returnPt tagKey); the return
 ;; network matches returnPt when the terminal has one. Returns a stats alist.
 (defun cn-size-network (svc layer rootPt flows doTag / segs g nodes edges adj hit root tr order
                           parents loops leaves loads unmatched d acc edgeFlow f u pr
@@ -87,7 +98,7 @@
                           bestE el eA eB pose oldTags used match tagEnt xdApp text
                           handles placed updated erased failed unloadedRuns totalLen sz lp
                           realLen runInfo inTree netSegs unsizedLen
-                          kids cands usedT i)
+                          kids cands usedT i tieIns ri tieIn doTagRun tieinRuns)
   (setq segs (cn-collect-segs layer))
   (if (null segs)
     (progn
@@ -132,10 +143,31 @@
       (foreach c cands
         (if (and (not (member (cadr c) usedT)) (not (assoc (caddr c) loads)))
           (setq usedT (cons (cadr c) usedT)
-                loads (cons (cons (caddr c) (cadr (nth (cadr c) flows))) loads))
+                loads (cons (cons (caddr c) (cadr c)) loads))   ; (leaf . flow index)
         )
       )
+      ;; a room tag's GPM is shared by its terminals connected here only;
+      ;; typed flows (key "") are not shared
+      (setq loads
+        (mapcar '(lambda (ld / fl key)
+                   (setq fl  (nth (cdr ld) flows)
+                         key (cadddr fl))
+                   (cons (car ld)
+                         (if (= key "")
+                           (cadr fl)
+                           (/ (cadr fl)
+                              (length (vl-remove-if-not
+                                        '(lambda (j) (= (cadddr (nth j flows)) key))
+                                        usedT))))))
+                loads))
       (setq unmatched (- (length flows) (length usedT)))
+      ;; terminals reaching no pipe end here (e.g. left by an erased branch): magenta X
+      (setq i 0 sz (if (> *cn-height* 0.0) *cn-height* 100.0))
+      (foreach fl flows
+        (if (not (member i usedT))
+          (cn-draw-x (if (and (= svc "R") (caddr fl)) (caddr fl) (car fl)) sz 6))
+        (setq i (1+ i))
+      )
 
       ;; sum flows leaf -> root
       (foreach u (reverse order)
@@ -175,11 +207,14 @@
                     chain (cons (cadr lp) chain)
                     cur   (car lp))
             )
-            (setq runs (cons (reverse chain) runs))
+            (setq runs (cons (reverse chain) runs)
+                  ;; tie-in: the run ends at a unit (a loaded open end)
+                  tieIns (cons (and (assoc cur loads) (null (assoc cur kids))) tieIns))
           )
         )
       )
-      (setq runs (reverse runs))
+      (setq runs   (reverse runs)
+            tieIns (reverse tieIns))
 
       ;; pipes in this network (tags linked to them belong to this run)
       (foreach run runs
@@ -195,8 +230,15 @@
             updated      0
             erased       0
             failed       0
-            unloadedRuns 0)
+            unloadedRuns 0
+            tieinRuns    0
+            ri           0)
       (foreach run runs
+        ;; tie-in runs (unit -> first tee) get a tag only with *cn-tag-tiein* "1"
+        (setq tieIn    (nth ri tieIns)
+              ri       (1+ ri)
+              doTagRun (and doTag (or (= *cn-tag-tiein* "1") (not tieIn))))
+        (if tieIn (setq tieinRuns (1+ tieinRuns)))
         (setq flow     (cdr (assoc (car run) edgeFlow))
               idx      (ct-pipe-index flow *cn-pipe-min-idx*)
               sizeStr  (ct-pipe-label idx *cn-pipe-unit*)
@@ -215,7 +257,7 @@
         (cond
           ((<= flow 0.0)
            (setq unloadedRuns (1+ unloadedRuns)))
-          ((and doTag bestE)
+          ((and doTagRun bestE)
            (setq el    (nth bestE edges)
                  eA    (nth (car el) nodes)
                  eB    (nth (cadr el) nodes)
@@ -252,6 +294,7 @@
                 (cons "tag_handle" (if tagEnt (cn-log-handle tagEnt) ""))
                 (cons "action" (cond ((<= flow 0.0) "unloaded")
                                      ((not doTag) "no_tag")
+                                     ((not doTagRun) "tiein_no_tag")
                                      ((null bestE) "virtual_only")
                                      ((and match tagEnt) "updated")
                                      (match "update_failed")
@@ -293,6 +336,7 @@
               (cons "root_gpm" (if f f 0.0))
               (cons "runs" (length runs))
               (cons "unloaded_runs" unloadedRuns)
+              (cons "tiein_runs" tieinRuns)
               (cons "tags_placed" placed)
               (cons "tags_updated" updated)
               (cons "tags_erased" erased)

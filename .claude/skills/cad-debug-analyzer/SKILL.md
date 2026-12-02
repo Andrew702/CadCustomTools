@@ -170,15 +170,16 @@ Full list in the `create-similar` skill. Main checks:
 - `CS_SKIPPED` (gradient hatch): the run has no `CS_CREATE`, `RUN_END.outcome == "skipped"`, `passes == 0`, `created_count == 0`. `CS_SOURCE.kind == "skip"` with an empty `cmd`.
 
 ### ChwNet (`tool == "ChwNet"`)
-Full event list in the `chwnet` skill. CHWBRANCH runs: `RUN_END.added` == number of `BRANCH_ADDED`; a `BRANCH_ADDED` with a non-empty `warning` means a fitting block was missing or the fittings ran past the first leg. CHWNETEXPORT runs: no tag is placed, updated or erased (`NET_TREE` tags all 0); `EXPORT_COMPLETE` `s_length_m` / `r_length_m` > 0 for each sized service. CHWNET runs, per service (`svc` `S` / `R`):
+Full event list in the `chwnet` skill. Branches (inside a CHWNET run): `BRANCHES_DONE.added` == number of `BRANCH_ADDED` since the previous `BRANCHES_DONE`; a `BRANCH_ADDED` with a non-empty `warning` means a fitting block was missing or the fittings ran past the first leg. CHWNETEXPORT runs: no tag is placed, updated or erased (`NET_TREE` tags all 0); `EXPORT_COMPLETE` `s_length_m` / `r_length_m` > 0 for each sized service. CHWNET runs, per service (`svc` `S` / `R`):
 1. `NET_TREE`: `abs(root_gpm - loaded_gpm) <= 1e-6`; `reached_edges == reached_nodes - 1`; `leaves_loaded <= leaves`; `terminals_unmatched <= terminals`; `tags_placed + tags_updated + tags_failed <= runs - unloaded_runs`; `leaves_loaded == terminals - terminals_unmatched`; `tags_failed > 0` = tags on a locked layer.
 2. `NET_TREE` `root_dist` far above `gap_tol`: the root pick missed the header. `loop_edges > 0`: a looped header (not sized).
 3. `NET_READ`: many `open_ends` with `bridged_pairs == 0` means the gap tolerance is below the drawing's symbol gaps.
-4. `RUN_SIZED`: `size` = smallest `*ct-pipe-table*` entry with `gpm <= maxGpm`, clamped by `pipe_min_idx` from `DIALOG_CLOSE`; `action` `placed`/`updated` has a `tag_handle`.
+4. `RUN_SIZED`: `size` = smallest `*ct-pipe-table*` entry with `gpm <= maxGpm`, clamped by `pipe_min_idx` from `DIALOG_CLOSE`; `action` `placed`/`updated` has a `tag_handle`; `tiein_no_tag` is expected when `DIALOG_CLOSE.tag_tiein` is false.
+5. Flow lower than the room tag: several `TERM_ADDED` with the same `tag_handle` (stale terminals from erased branches; they now get 0 and count in `terminals_unmatched`). A service with `terminals_unmatched == terminals`: its root is on a disconnected header piece. See "Debugging recipes" in the `chwnet` skill.
 
 ## Step 3: Reporting Format
 
 When reporting findings to the user, group by tool and `run_id`:
 - **Summary**: Total files scanned, total runs, total errors/warnings/anomalies.
 - **Anomalies Table**: `Tool | File:Line | Run ID | Event | Severity | Details`
-- **Root-Cause Hints**: Cross-reference the relevant tool skill (`hvac-room`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, or `create-similar`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.
+- **Root-Cause Hints**: Cross-reference the relevant tool skill (`hvac-room`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar` or `chwnet`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.

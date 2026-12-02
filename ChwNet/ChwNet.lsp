@@ -2,9 +2,9 @@
 ;;; ChwNet.lsp - Entry Point & Module Loader for ChwNet (ZWCAD)
 ;;; CHW network sizing: flows from HvacRoom room tags, summed leaf to root over
 ;;; the single-line supply/return pipes, sized with EDRC-STD-H-PD-001.
-;;; CHWBRANCH draws supply/return branch tie-ins with their fittings.
+;;; Its Branches... button draws supply/return branch tie-ins with their fittings.
 ;;; CHWNETEXPORT writes the pipe / fitting BOQ (CSV).
-;;; Commands: CHWNET, CHWBRANCH, CHWNETEXPORT, CNDEBUG
+;;; Commands: CHWNET, CHWNETEXPORT, CNDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -150,22 +150,31 @@
                    (if (> (cn-res-get res "failed") 0) (strcat "; " (itoa (cn-res-get res "failed")) " tag(s) could NOT be written (locked layer?)") "")
                    (if (> (cn-res-get res "loops") 0) (strcat "; " (itoa (cn-res-get res "loops")) " LOOP edge(s) (yellow)") "")
                    (if (> (cn-res-get res "open_unloaded") 0) (strcat "; " (itoa (cn-res-get res "open_unloaded")) " open end(s) without a terminal (red X)") "")
-                   (if (> (cn-res-get res "unmatched") 0) (strcat "; " (itoa (cn-res-get res "unmatched")) " terminal(s) not near an open end") "")
+                   (if (> (cn-res-get res "unmatched") 0) (strcat "; " (itoa (cn-res-get res "unmatched")) " terminal(s) not near an open end (magenta X)") "")
                    (if (> (cn-res-get res "root_dist") *cn-gap-tol*) (strcat "; root pick is " (rtos (cn-res-get res "root_dist") 2 0) " away from the nearest pipe node") "")))
   )
 )
 
-(defun c:CHWNET (/ *error* oldEcho keepLoop rc tf flows rootS rootR resS resR outcome)
+(defun c:CHWNET (/ *error* oldEcho keepLoop rc tf flows rootS rootR resS resR outcome
+                   br branches other cleared tres)
   (defun *error* (msg)
     (if *cn-dlg-id* (progn (unload_dialog *cn-dlg-id*) (setq *cn-dlg-id* nil)))
     (redraw)
+    (if cn-unhilite (cn-unhilite))
+    ;; a branch half-built when the error hit (Branches...): remove its pieces
+    (foreach e *cn-pending* (if (and e (entget e)) (vl-catch-all-apply 'entdel (list e))))
+    (setq *cn-pending* nil)
     (if ct-undo-end (ct-undo-end))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if cn-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
         (cn-log-error msg)
-        (cn-log-end "cancelled" nil)
+        (cn-log-end "cancelled" (list (cons "branches" (if (numberp branches) branches 0))))
       )
+    )
+    ;; Esc inside Branches...: branches kept so far are drawn but not sized
+    (if (and (numberp branches) (> branches 0))
+      (princ (strcat "\n" (itoa branches) " branch(es) drawn, not sized yet: run CHWNET > Size + Tag."))
     )
     (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
       (princ (strcat "\nError: " msg))
@@ -182,6 +191,7 @@
     (progn
       (setq oldEcho  (getvar "CMDECHO")
             keepLoop T
+            branches 0
             outcome  "cancelled")
       (setvar "CMDECHO" 0)
       (cn-log-begin "CHWNET" nil)
@@ -195,10 +205,17 @@
                 (cons "gap_tol" *cn-gap-tol*) (cons "match_rad" *cn-match-rad*)
                 (cons "height" *cn-height*) (cons "prec" *cn-prec*)
                 (cons "pipe_unit" *cn-pipe-unit*) (cons "pipe_min_idx" *cn-pipe-min-idx*)
-                (cons "tag_s" (cn-log-bool (= *cn-tag-s* "1")))
-                (cons "tag_r" (cn-log-bool (= *cn-tag-r* "1")))))
+                (cons "tag_svc" *cn-tag-svc*)
+                (cons "tag_tiein" (cn-log-bool (= *cn-tag-tiein* "1")))
+                (cons "ret_offset" *cn-ret-offset*)
+                (cons "fit_scale" *cn-fit-scale*) (cons "fit_start" *cn-fit-start*)
+                (cons "fit_gap" *cn-fit-gap*)
+                (cons "box" (cn-log-bool (= *cn-box* "1"))) (cons "box_pad" *cn-box-pad*)))
         (cond
           ((= rc 2) (cn-pick-terminals))
+          ;; cn-branch-loop keeps branches (this command's local) up to date
+          ((= rc 3) (setq br (cn-branch-loop)))
+          ((= rc 4) (cn-clear-terminals))
           ((= rc 1) (setq keepLoop nil outcome "run"))
           (T        (setq keepLoop nil))
         )
@@ -220,8 +237,29 @@
                     rootR (cn-pick-root "R" "RETURN"))
               (redraw)
               (ct-undo-begin)
-              (if rootS (setq resS (cn-size-network "S" *cn-s-layer* rootS flows (= *cn-tag-s* "1"))))
-              (if rootR (setq resR (cn-size-network "R" *cn-r-layer* rootR flows (= *cn-tag-r* "1"))))
+              ;; both services are sized; only *cn-tag-svc* carries size tags
+              (if rootS (setq resS (cn-size-network "S" *cn-s-layer* rootS flows (= *cn-tag-svc* "S"))))
+              (if rootR (setq resR (cn-size-network "R" *cn-r-layer* rootR flows (= *cn-tag-svc* "R"))))
+              ;; erase the other service's old tags only once the tagged one was sized
+              (setq other   (if (= *cn-tag-svc* "S") "R" "S")
+                    tres    (if (= *cn-tag-svc* "S") resS resR)
+                    cleared (if (and tres (not (cn-res-get tres "error")))
+                              (cn-erase-tags other)
+                              (list 0 0)))
+              (if (> (+ (car cleared) (cadr cleared)) 0)
+                (cn-log-event (if (> (cadr cleared) 0) "WARN" "INFO") "TAGS_CLEARED"
+                  (list (cons "svc" other) (cons "erased" (car cleared))
+                        (cons "failed" (cadr cleared))))
+              )
+              (if (> (car cleared) 0)
+                (princ (strcat "\n" (itoa (car cleared)) " old "
+                               (if (= other "S") "supply" "return")
+                               " size tag(s) erased (only one service is tagged)."))
+              )
+              (if (> (cadr cleared) 0)
+                (princ (strcat "\nWarning: " (itoa (cadr cleared))
+                               " old size tag(s) could not be erased (locked layer?)."))
+              )
               (ct-undo-end)
               (if resS (cn-report resS))
               (if resR (cn-report resR))
@@ -231,9 +269,13 @@
         )
       )
       (setvar "CMDECHO" oldEcho)
+      (if (and (= outcome "cancelled") (> branches 0))
+        (princ (strcat "\n" (itoa branches) " branch(es) drawn, not sized yet: run CHWNET > Size + Tag."))
+      )
       (cn-log-end outcome
         (list (cons "terminals" (length flows))
-              (cons "missing_tags" (if tf (cadr tf) 0))))
+              (cons "missing_tags" (if tf (cadr tf) 0))
+              (cons "branches" branches)))
     )
   )
   (princ)
@@ -268,161 +310,151 @@
   out
 )
 
-(defun c:CHWBRANCH (/ *error* oldEcho fits heads pt wpt plan side kw keepGoing previewing
-                      term sEnt rEnt fS fR lastRec terms added undone skipped left)
-  (defun *error* (msg)
-    (redraw)
-    (if cn-unhilite (cn-unhilite))
-    ;; a branch half-built when the error hit: remove its pieces
-    (foreach e *cn-pending* (if (and e (entget e)) (entdel e)))
-    (setq *cn-pending* nil)
-    (if ct-undo-end (ct-undo-end))
-    (if oldEcho (setvar "CMDECHO" oldEcho))
-    (if cn-log-error
-      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
-        (cn-log-error msg)
-        (cn-log-end "cancelled" (list (cons "added" added) (cons "undone" undone)))
-      )
-    )
-    (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
-      (princ (strcat "\nError: " msg))
-    )
-    (princ)
+;; Branches... (CHWNET dialog): pick both headers, then for each unit point
+;; preview the supply/return branches (Accept/Flip/Skip), pick the room tag or
+;; type the gpm, and draw both branches with their fittings, labels and valve
+;; box. Each branch is stored as a terminal. Runs inside the CHWNET log run;
+;; CHWNET's *error* removes a half-built branch (*cn-pending*). Accept / Undo
+;; also update CHWNET's local branches count (dynamic scope), so an Esc here
+;; still logs and reports the branches kept.
+;; Returns (added undone skipped).
+(defun cn-branch-loop (/ fits labelOff heads pt wpt plan side kw keepGoing previewing
+                         term sEnt rEnt fS fR boxE lastRec terms added undone skipped left
+                         warn)
+  (setq added 0 undone 0 skipped 0)
+  (cn-ensure-layer *cn-vtag-layer*)
+  (setq fits (cn-load-fittings))
+  (if (null fits)
+    (princ (strcat "\nWarning: no fittings in " *cn-root-dir* "blocks/blocks.csv; branches only."))
   )
-
-  (if (not *cn-loaded*)
-    (setq *cn-loaded* (cn-load-modules))
-  )
-  (if (not *cn-loaded*)
-    (princ "\nChwNet could not start because required modules failed to load.")
+  (setq labelOff (cn-label-offset fits))
+  (if (and (= (getvar "TILEMODE") 0) (= (getvar "CVPORT") 1))
     (progn
-      (setq oldEcho (getvar "CMDECHO")
-            added   0
-            undone  0
-            skipped 0)
-      (setvar "CMDECHO" 0)
-      (cn-log-begin "CHWBRANCH"
-        (list (cons "s_layer" *cn-s-layer*) (cons "r_layer" *cn-r-layer*)
-              (cons "ret_offset" *cn-ret-offset*) (cons "fit_scale" *cn-fit-scale*)
-              (cons "fit_start" *cn-fit-start*) (cons "fit_gap" *cn-fit-gap*)
-              (cons "vtag_layer" *cn-vtag-layer*) (cons "vtag_height" *cn-vtag-height*)))
-      (cn-ensure-layer *cn-vtag-layer*)
-      (setq fits (cn-load-fittings))
-      (if (null fits)
-        (princ (strcat "\nWarning: no fittings in " *cn-root-dir* "blocks/blocks.csv; branches only."))
-      )
-      (if (and (= (getvar "TILEMODE") 0) (= (getvar "CVPORT") 1))
-        (progn
-          (princ "\nCHWBRANCH works in model space: switch to the Model tab or into a viewport.")
-          (setq heads nil))
-        (setq heads (cn-pick-headers))
-      )
-      (redraw)
-      (setq keepGoing (and heads T))
-      (while keepGoing
-        (initget "Header Undo Done")
-        (setq pt (getpoint "\nTerminal point (supply connection) [Header/Undo/Done] <Done>: "))
-        (cond
-          ((or (null pt) (= pt "Done"))
-           (setq keepGoing nil))
-          ((= pt "Header")
-           (if (setq plan (cn-pick-headers)) (setq heads plan))
-           (redraw))
-          ((= pt "Undo")
-           (if (null lastRec)
-             (princ "\nNothing to undo.")
-             (progn
-               (setq left 0)
-               (foreach e (car lastRec)
-                 (if (entget e) (entdel e))
-                 (if (entget e) (setq left (1+ left)))   ; still there: locked layer
-               )
-               (setq terms (cn-remove-last (cadr lastRec) (cn-get-terminals)))
-               (cn-set-terminals terms)
-               (cn-log-event (if (> left 0) "WARN" "INFO") "BRANCH_UNDONE"
-                 (list (cons "x" (car (cadr lastRec))) (cons "y" (cadr (cadr lastRec)))
-                       (cons "left" left)))
-               (setq lastRec nil undone (1+ undone))
-               (if (> left 0)
-                 (princ (strcat "\nTerminal removed, but " (itoa left)
-                                " object(s) could not be erased (locked layer?)."))
-                 (princ "\nLast branch removed."))
-             )
-           ))
-          (T
-           (setq wpt (cn-pt2 (trans pt 1 0)) side 1 previewing T kw nil)
-           (while previewing
-             (setq plan (cn-branch-plan wpt (car heads) (cadr heads) side))
-             (redraw)
-             (if (null plan)
-               (progn
-                 (princ "\nThat point is on a header; pick the unit's connection point.")
-                 (setq previewing nil kw "Skip"))
-               (progn
-                 (cn-draw-path (car plan) 3)
-                 (cn-draw-path (cadr plan) 1)
-                 (initget "Accept Flip Skip")
-                 (setq kw (getkword "\nSupply green, return red [Accept/Flip/Skip] <Accept>: "))
-                 (cond
-                   ((= kw "Flip") (setq side (- side)))
-                   ((= kw "Skip") (setq previewing nil))
-                   ((cn-paths-overlap-p (car plan) (cadr plan))
-                    (princ (strcat "\nSupply and return would run along the same line past the"
-                                   " header end. Skip and draw this one by hand, or extend a header.")))
-                   (T (setq kw "Accept" previewing nil)))
-               ))
+      (princ "\nBranches work in model space: switch to the Model tab or into a viewport.")
+      (setq heads nil))
+    (setq heads (cn-pick-headers))
+  )
+  (redraw)
+  (setq keepGoing (and heads T))
+  (while keepGoing
+    (initget "Header Undo Done")
+    (setq pt (getpoint "\nTerminal point (supply connection) [Header/Undo/Done] <Done>: "))
+    (cond
+      ((or (null pt) (= pt "Done"))
+       (setq keepGoing nil))
+      ((= pt "Header")
+       (if (setq plan (cn-pick-headers)) (setq heads plan))
+       (redraw))
+      ((= pt "Undo")
+       (if (null lastRec)
+         (princ "\nNothing to undo.")
+         (progn
+           (setq left 0)
+           (foreach e (car lastRec)
+             (if (entget e) (vl-catch-all-apply 'entdel (list e)))
+             (if (entget e) (setq left (1+ left)))   ; still there: locked layer
            )
-           (redraw)
-           (if (and (= kw "Accept") (setq term (cn-pick-flow wpt)))
-             (progn
-               ;; the return network matches this branch's own start point
-               (setq term (append term (list (car (car (cadr plan))) (cadr (car (cadr plan))))))
-               (ct-undo-begin)
-               (setq sEnt         (cn-make-pline (car plan) *cn-s-layer*)
-                     *cn-pending* (list sEnt)
-                     rEnt         (cn-make-pline (cadr plan) *cn-r-layer*)
-                     *cn-pending* (list sEnt rEnt)
-                     fS           (cn-place-fittings "S" (car plan) *cn-s-layer* fits)
-                     *cn-pending* (append *cn-pending* (car fS))
-                     fR           (cn-place-fittings "R" (cadr plan) *cn-r-layer* fits)
-                     *cn-pending* nil)
-               (ct-undo-end)
-               (cn-set-terminals (append (cn-get-terminals) (list term)))
-               (setq lastRec (list (vl-remove nil (append (list sEnt rEnt) (car fS) (car fR))) term)
-                     added   (1+ added))
-               (if (/= (strcat (cadr fS) (cadr fR)) "")
-                 (princ (strcat "\nWarning: " (cadr fS) (cadr fR)))
-               )
-               (if (or (= (length (car plan)) 3) (= (length (cadr plan)) 3))
-                 (princ "\nNote: L-bend branch (past the header end). Check that supply and return don't overlap.")
-               )
-               (cn-log-event (if (= (strcat (cadr fS) (cadr fR)) "") "INFO" "WARN") "BRANCH_ADDED"
-                 (list (cons "x" (car wpt)) (cons "y" (cadr wpt))
-                       (cons "side" side)
-                       (cons "tag_handle" (caddr term))
-                       (cons "typed_gpm" (cadddr term))
-                       (cons "s_handle" (if sEnt (cn-log-handle sEnt) ""))
-                       (cons "r_handle" (if rEnt (cn-log-handle rEnt) ""))
-                       (cons "s_vertices" (length (car plan)))
-                       (cons "r_vertices" (length (cadr plan)))
-                       (cons "s_fittings" (cn-count-inserts (car fS)))
-                       (cons "r_fittings" (cn-count-inserts (car fR)))
-                       (cons "labels" (- (+ (length (car fS)) (length (car fR)))
-                                         (cn-count-inserts (car fS)) (cn-count-inserts (car fR))))
-                       (cons "warning" (strcat (cadr fS) (cadr fR)))))
-             )
-             (setq skipped (1+ skipped))
+           (setq terms (cn-remove-last (cadr lastRec) (cn-get-terminals)))
+           (cn-set-terminals terms)
+           (cn-log-event (if (> left 0) "WARN" "INFO") "BRANCH_UNDONE"
+             (list (cons "x" (car (cadr lastRec))) (cons "y" (cadr (cadr lastRec)))
+                   (cons "left" left)))
+           (setq lastRec nil undone (1+ undone))
+           (if (numberp branches) (setq branches (1- branches)))   ; CHWNET's count
+           (if (> left 0)
+             (princ (strcat "\nTerminal removed, but " (itoa left)
+                            " object(s) could not be erased (locked layer?)."))
+             (princ "\nLast branch removed."))
+         )
+       ))
+      (T
+       (setq wpt (cn-pt2 (trans pt 1 0)) side 1 previewing T kw nil)
+       (while previewing
+         (setq plan (cn-branch-plan wpt (car heads) (cadr heads) side))
+         (redraw)
+         (if (null plan)
+           (progn
+             (princ "\nThat point is on a header; pick the unit's connection point.")
+             (setq previewing nil kw "Skip"))
+           (progn
+             (cn-draw-path (car plan) 3)
+             (cn-draw-path (cadr plan) 1)
+             (initget "Accept Flip Skip")
+             (setq kw (getkword "\nSupply green, return red [Accept/Flip/Skip] <Accept>: "))
+             (cond
+               ((= kw "Flip") (setq side (- side)))
+               ((= kw "Skip") (setq previewing nil))
+               ((cn-paths-overlap-p (car plan) (cadr plan))
+                (princ (strcat "\nSupply and return would run along the same line past the"
+                               " header end. Skip and draw this one by hand, or extend a header.")))
+               (T (setq kw "Accept" previewing nil)))
            ))
-        )
-      )
-      (redraw)
-      (setvar "CMDECHO" oldEcho)
-      (princ (strcat "\n" (itoa added) " branch(es) added. Run CHWNET to size and tag them."))
-      (cn-log-end (if heads "done" "no_header")
-        (list (cons "added" added) (cons "undone" undone) (cons "skipped" skipped)))
+       )
+       (redraw)
+       (if (and (= kw "Accept") (setq term (cn-pick-flow wpt)))
+         (progn
+           ;; the return network matches this branch's own start point
+           (setq term (append term (list (car (car (cadr plan))) (cadr (car (cadr plan))))))
+           (ct-undo-begin)
+           (setq sEnt         (cn-make-pline (car plan) *cn-s-layer*)
+                 *cn-pending* (list sEnt)
+                 rEnt         (cn-make-pline (cadr plan) *cn-r-layer*)
+                 *cn-pending* (list sEnt rEnt)
+                 ;; cn-place-fittings adds each insert / label to *cn-pending*
+                 ;; labels on the outer sides, judged where the legs meet their headers
+                 ;; (an L-bend can swap the order of the start points)
+                 fS           (cn-place-fittings "S" (car plan) *cn-s-layer* fits labelOff
+                                (angle (last (cadr plan)) (last (car plan))))
+                 fR           (cn-place-fittings "R" (cadr plan) *cn-r-layer* fits labelOff
+                                (angle (last (car plan)) (last (cadr plan))))
+                 boxE         nil)
+           ;; valve box, square to the supply branch's header leg
+           (if (and (= *cn-box* "1") (append (caddr fS) (caddr fR)))
+             (setq boxE (cn-make-box (append (caddr fS) (caddr fR))
+                                     (angle (last (car plan))
+                                            (nth (- (length (car plan)) 2) (car plan)))
+                                     *cn-box-pad*)))
+           (setq *cn-pending* nil)
+           (ct-undo-end)
+           (cn-set-terminals (append (cn-get-terminals) (list term)))
+           (setq lastRec (list (vl-remove nil (append (list sEnt rEnt boxE) (car fS) (car fR))) term)
+                 added   (1+ added)
+                 warn    (strcat (cadr fS) (cadr fR)))
+           (if (numberp branches) (setq branches (1+ branches)))   ; CHWNET's count
+           (if (/= warn "")
+             (princ (strcat "\nWarning: " warn))
+           )
+           (if (or (= (length (car plan)) 3) (= (length (cadr plan)) 3))
+             (princ "\nNote: L-bend branch (past the header end). Check that supply and return don't overlap.")
+           )
+           (cn-log-event (if (= warn "") "INFO" "WARN") "BRANCH_ADDED"
+             (list (cons "x" (car wpt)) (cons "y" (cadr wpt))
+                   (cons "side" side)
+                   (cons "tag_handle" (caddr term))
+                   (cons "typed_gpm" (cadddr term))
+                   (cons "s_handle" (if sEnt (cn-log-handle sEnt) ""))
+                   (cons "r_handle" (if rEnt (cn-log-handle rEnt) ""))
+                   (cons "s_vertices" (length (car plan)))
+                   (cons "r_vertices" (length (cadr plan)))
+                   (cons "s_fittings" (cn-count-inserts (car fS)))
+                   (cons "r_fittings" (cn-count-inserts (car fR)))
+                   (cons "labels" (- (+ (length (car fS)) (length (car fR)))
+                                     (cn-count-inserts (car fS)) (cn-count-inserts (car fR))))
+                   (cons "label_offset" labelOff)
+                   (cons "box_handle" (if boxE (cn-log-handle boxE) ""))
+                   (cons "warning" warn)))
+         )
+         (setq skipped (1+ skipped))
+       ))
     )
   )
-  (princ)
+  (redraw)
+  (princ (strcat "\n" (itoa added) " branch(es) added."))
+  (cn-log-event "INFO" "BRANCHES_DONE"
+    (list (cons "outcome" (if heads "done" "no_header"))
+          (cons "added" added) (cons "undone" undone) (cons "skipped" skipped)
+          (cons "box" (cn-log-bool (= *cn-box* "1"))) (cons "box_pad" *cn-box-pad*)))
+  (list added undone skipped)
 )
 
 (defun c:CHWNETEXPORT (/ *error* oldEcho rootS rootR path res)
@@ -456,7 +488,7 @@
               (cons "pipe_unit" *cn-pipe-unit*) (cons "pipe_min_idx" *cn-pipe-min-idx*)))
       (cond
         ((null (cn-get-terminals))
-         (princ "\nNo terminals stored in this drawing. Run CHWNET or CHWBRANCH first.")
+         (princ "\nNo terminals stored in this drawing. Use CHWNET (Terminals... or Branches...) first.")
          (cn-log-end "no_terminals" nil))
         (T
          ;; the roots CHWNET used; asked for only when none is stored
@@ -503,6 +535,6 @@
 )
 
 (if *cn-loaded*
-  (princ "\nChwNet loaded. Commands: CHWNET, CHWBRANCH, CHWNETEXPORT, CNDEBUG\n")
+  (princ "\nChwNet loaded. Commands: CHWNET, CHWNETEXPORT, CNDEBUG\n")
 )
 (princ)
