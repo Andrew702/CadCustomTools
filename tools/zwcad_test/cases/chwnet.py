@@ -242,9 +242,10 @@ CASES = [
 #     (Andrew 2026-12-02: arrows were flipped -> supply x-end-rev, return x-end)
 #     supply x-end-rev: minX end on the unit end, rot angEnd + pi -> base 189.5*s back
 #     return x-end: maxX end on the unit end, rot angEnd -> base 189.6*s back
-#   Gate Valve x [-161.3, 161.3], length_mm 250 -> centre 300 + 125 = 425 from the header
-#   BTU Meter x [-89.3, 72.0] (fit scale 1.0): centre 300 + 89.3 = 389.3
-#   Balancing Valve x [-100.8, 100.8]: near edge 300 + 161.3 + 150 = 611.3 -> centre 712.1
+#   valves (no length_mm): 200 mm along the pipe * fit scale (1.0 here), so
+#   Gate Valve x [-161.3, 161.3], s = 200/322.6: near edge 300 -> base 300 + 100 = 400
+#   BTU Meter x [-89.3, 72.0], s = 200/161.3: near edge 300 -> base 300 + 89.3*s = 410.73
+#   Balancing Valve x [-100.8, 100.8], s = 200/201.6: near edge 300 + 200 + 150 = 650 -> base 750
 # --------------------------------------------------------------------------
 HEADERS = [line(0, 0, 10000, 0), line(0, -480, 10000, -480).replace('"ZWT_S"', '"ZWT_R"')]
 # each header: one pick, then Enter ends "Select more ... header pieces"
@@ -257,7 +258,7 @@ R_LONG = line(0, -480, 15000, -480).replace('"ZWT_S"', '"ZWT_R"')
 HALF_PI = 1.5707963268
 SA = 200.0 / 379.1
 ARROW_S, ARROW_R = 189.5 * SA, 189.6 * SA   # base back from the unit end
-GV_D, BTU_D, BV_D = 425.0, 389.3, 712.1      # centres from the header
+GV_D, BTU_D, BV_D = 400.0, 300.0 + 89.3 * 200.0 / 161.3, 750.0      # insertion points from the header
 THREE_HALF_PI = 4.7123889804
 
 

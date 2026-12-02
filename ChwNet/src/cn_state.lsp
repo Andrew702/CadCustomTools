@@ -19,6 +19,8 @@
 ;; Branches...: return point offset along the header, fittings, valve box
 (if (not (boundp '*cn-ret-offset*)) (setq *cn-ret-offset* 480.0))  ; mm
 (if (not (boundp '*cn-fit-scale*))  (setq *cn-fit-scale*  1.657))  ; NOVA drawing's tie-in scale
+;; Valves (blocks.csv rows without length_mm): length along the pipe at scale 1
+(setq *cn-fit-len* 200.0)   ; mm (Andrew, 2026-12-02: all valves the same size)
 (if (not (boundp '*cn-fit-start*))  (setq *cn-fit-start*  300.0))  ; mm, header -> first inline fitting
 (if (not (boundp '*cn-fit-gap*))    (setq *cn-fit-gap*    150.0))  ; mm, clear gap between fittings
 (if (not (boundp '*cn-vtag-layer*))  (setq *cn-vtag-layer*  "CHWValveTags")) ; valve labels (GV/BM/BV)

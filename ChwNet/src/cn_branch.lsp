@@ -8,7 +8,8 @@
 ;;; When the perpendicular foot falls off the header the branch gets an L-bend:
 ;;; it runs parallel to the header first, then drops onto the header's end.
 ;;; Fittings come from blocks/blocks.csv (svc,block,file,axis[,length_mm[,label]]),
-;;; in file order. length_mm = size along the pipe; blank = *cn-fit-scale*.
+;;; in file order. length_mm = size along the pipe; blank = *cn-fit-len* (200 mm)
+;;; * *cn-fit-scale*, the same length for every such fitting (valves).
 ;;; label = text placed beside the fitting on *cn-vtag-layer* (e.g. GV, BM, BV).
 ;;;   axis y-base   : base point on the header, symbol along local +Y, pointing
 ;;;                   away from the header (for symbols drawn vertically)
@@ -68,7 +69,7 @@
            (setq out (cons (list (strcase (car row)) (cadr row)
                                  (strcat *cn-root-dir* "blocks/" (caddr row))
                                  (strcase (cadddr row) T)
-                                 ;; length_mm: size along the pipe, blank = *cn-fit-scale*
+                                 ;; length_mm: size along the pipe, blank = *cn-fit-len* * *cn-fit-scale*
                                  (if (and (nth 4 row) (> (atof (nth 4 row)) 0.0))
                                    (atof (nth 4 row))
                                    nil)
@@ -307,7 +308,14 @@
            blkLen (if (wcmatch (cadddr ft) "y-*") (cadddr ext) (- (caddr ext) (car ext))))
      (if (<= blkLen 1e-9)
        (strcat "block " (cadr ft) " has no measurable length; ")
-       (list ext (if (nth 4 ft) (/ (nth 4 ft) blkLen) *cn-fit-scale*) blkLen)))
+       ;; length_mm set: that exact length along the pipe; blank: every such
+       ;; fitting is *cn-fit-len* long at scale 1, times *cn-fit-scale*, so the
+       ;; valves come out the same size whatever their drawn length
+       (list ext
+             (if (nth 4 ft)
+               (/ (nth 4 ft) blkLen)
+               (/ (* *cn-fit-len* *cn-fit-scale*) blkLen))
+             blkLen)))
   )
 )
 
@@ -390,7 +398,7 @@
 ;; Insert svc's fittings. Header-side fittings go along the first leg from the
 ;; header; x-end / x-end-rev fittings go on the leg at the unit end.
 ;; Size: the row's length_mm when given (length along the pipe, so scale =
-;; length / block length), else *cn-fit-scale*. Labels sit labelOff off the
+;; length / block length), else *cn-fit-len* * *cn-fit-scale*. Labels sit labelOff off the
 ;; pipe axis (cn-label-offset), on the side facing outAng (the outer side of
 ;; the supply/return pair, so the valves sit between the labels).
 ;; Returns (enames warning boxPts): warning is "" or why a fitting didn't fit /
