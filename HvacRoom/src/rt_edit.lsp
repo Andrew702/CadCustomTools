@@ -13,15 +13,6 @@
 
 (defun rt-edit-unit () (if (= (get_tile "u_inch") "1") "inch" "mm"))
 
-;; Last occurrence of pat in s (0-based), or nil
-(defun rt-edit-last-pos (pat s / pos nxt)
-  (setq nxt (vl-string-search pat s))
-  (while nxt
-    (setq pos nxt
-          nxt (vl-string-search pat s (1+ pos))))
-  pos
-)
-
 ;; Constant text that followed the values on the old label, or "".
 ;; Multi-line: lines other than the name, "Area:" and "CHW:" lines.
 ;; Single-line: what follows the last value part (pipe size, " gpm" or "m2").
@@ -60,19 +51,11 @@
                      (T "m2")))
       (cond
         (out out)
-        ((setq p (rt-edit-last-pos anchor oldText))
+        ((setq p (ct-str-last-pos anchor oldText))
          (vl-string-left-trim " " (substr oldText (+ p (strlen anchor) 1))))
         (T ""))
     )
   )
-)
-
-;; Number as text without rounding it (up to 8 decimals, trailing zeros trimmed)
-(defun rt-edit-num (x / s)
-  (setq s (rtos (float x) 2 8))
-  (if (vl-string-search "." s)
-    (setq s (vl-string-right-trim "." (vl-string-right-trim "0" s))))
-  (cond ((= s "") "0") ((= (substr s 1 1) ".") (strcat "0" s)) (T s))
 )
 
 ;; Read the dialog into (name rtype area chwEn ton gpm pipeStr) without
@@ -196,13 +179,13 @@
                           (T 0)))
           (set_tile "name"  (if (= (type (cdr (nth 0 xd))) 'STR) (cdr (nth 0 xd)) ""))
           (set_tile "rtype" (if (= (type (cdr (nth 1 xd))) 'STR) (cdr (nth 1 xd)) ""))
-          (set_tile "area"  (if (numberp (cdr (nth 2 xd))) (rt-edit-num (cdr (nth 2 xd))) "0"))
+          (set_tile "area"  (if (numberp (cdr (nth 2 xd))) (ct-num-str (cdr (nth 2 xd))) "0"))
           (set_tile "chw_en" (if chwEn "1" "0"))
           (set_tile "ton_factor"
             (rtos (if (and (nth 5 xd) (numberp (cdr (nth 5 xd))) (> (cdr (nth 5 xd)) 0.0))
                     (cdr (nth 5 xd)) *rt-ton-factor*) 2 4))
           (set_tile "recompute" *rt-edit-recompute*)
-          (set_tile "gpm" (rt-edit-num gpm))
+          (set_tile "gpm" (ct-num-str gpm))
           (set_tile (if (= unit "inch") "u_inch" "u_mm") "1")
           (ct-dlg-fill-list "pipe" items)
           (set_tile "pipe" (itoa idx))

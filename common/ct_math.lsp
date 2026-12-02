@@ -137,4 +137,13 @@
   (ct-round-val biased prec roundMode)
 )
 
+;; Number as text without rounding it (up to 8 decimals, trailing zeros
+;; trimmed), e.g. for prefilling a dialog edit box
+(defun ct-num-str (x / s)
+  (setq s (rtos (float x) 2 8))
+  (if (vl-string-search "." s)
+    (setq s (vl-string-right-trim "." (vl-string-right-trim "0" s))))
+  (cond ((= s "") "0") ((= (substr s 1 1) ".") (strcat "0" s)) (T s))
+)
+
 (princ)

@@ -2,7 +2,7 @@
 ;;; src/rt_export.lsp - Excel-Compatible CSV Export (Area, CHW Flow, Pipe Size)
 ;;; ==========================================================================
 
-;; Shared helpers used here live in common/ct_export.lsp (ct-csv-escape, ct-room-sort-key, ct-compare-room-rows).
+;; Shared helpers used here live in common/ct_export.lsp (ct-csv-escape, ct-room-sort-key, ct-compare-room-rows, ct-col-letter).
 
 ;; Parse a single MTEXT entity's ROOMTAG_DATA XDATA into a row list:
 ;;   (roomName rtype areaM2 chwEnabled chwGpm pipeEnabled pipeSize walls)
@@ -39,9 +39,6 @@
 )
 
 ;; Export tagged rooms to Excel-compatible CSV
-;; Spreadsheet column letter for 0-based index (A..Z, enough for this export)
-(defun rt-col-letter (idx) (chr (+ 65 idx)))
-
 (defun rt-do-export (/ ss scope entCount i e edata xd row rows skipped
                        hasChw hasPipe hasWalls totalArea totalGpm csvPath fp rowIdx line
                        header total col)
@@ -179,8 +176,8 @@
                         col   (1+ col)
                   )
                   (repeat 8
-                    (setq total   (strcat total ",=SUM(" (rt-col-letter col) "2:"
-                                          (rt-col-letter col) (itoa rowIdx) ")")
+                    (setq total   (strcat total ",=SUM(" (ct-col-letter col) "2:"
+                                          (ct-col-letter col) (itoa rowIdx) ")")
                           col     (1+ col)
                     )
                   )

@@ -149,33 +149,10 @@
 )
 
 ;; Prompt with msg for an HVAC room tag (same rules as above). ename or nil.
-(defun rt-select-room-tag (msg / sel ent xdList done result)
-  (while (not done)
-    (setvar "ERRNO" 0)
-    (setq sel (entsel msg))
-    (cond
-      ((and (null sel) (= (getvar "ERRNO") 7))
-       (princ "\nNothing selected. Try again or press Enter to cancel.")
-      )
-      ((null sel) (setq done T))
-      (T
-       (setq ent    (car sel)
-             xdList (cdr (assoc -3 (entget ent '("ROOMTAG_DATA" "FFSPRINKLER_DATA"))))
-       )
-       (cond
-         ((or (/= (cdr (assoc 0 (entget ent))) "MTEXT")
-              (not (assoc "ROOMTAG_DATA" xdList)))
-          (princ "\nThat is not an HVAC room tag.")
-         )
-         ((assoc "FFSPRINKLER_DATA" xdList)
-          (princ "\nThis tag still has an old in-place sprinkler count. Run FFUNAPPEND first.")
-         )
-         (T (setq result ent done T))
-       )
-      )
-    )
-  )
-  result
+(defun rt-select-room-tag (msg)
+  (ct-select-tag msg "ROOMTAG_DATA" "FFSPRINKLER_DATA"
+    "\nThat is not an HVAC room tag."
+    "\nThis tag still has an old in-place sprinkler count. Run FFUNAPPEND first.")
 )
 
 ;; Rewrite an existing HVAC room tag in place from a re-measured room.
@@ -277,29 +254,15 @@
 ;; The counter goes back as soon as the XDATA (the tag's identity) is restored,
 ;; even if the text or layer step then fails; the caller keeps the record on
 ;; failure so Undo can be retried.
-(defun rt-undo-update (rec / ent obj xdOk ok)
-  (setq ent (nth 1 rec))
-  (if (and ent (entget ent))
+(defun rt-undo-update (rec / res)
+  (setq res (ct-restore-tag (nth 1 rec) (nth 2 rec) (nth 3 rec) (nth 4 rec)))
+  (if (and res (nth 6 rec))
     (progn
-      (setq obj  (vlax-ename->vla-object ent)
-            xdOk (and (ct-replace-xdata-app ent (nth 3 rec)) T)
-            ok   (and xdOk
-                      (not (vl-catch-all-error-p
-                             (vl-catch-all-apply 'vla-put-TextString (list obj (nth 2 rec)))))
-                      (not (vl-catch-all-error-p
-                             (vl-catch-all-apply 'vla-put-Layer (list obj (nth 4 rec)))))
-                      T)
-      )
-      (if (and xdOk (nth 6 rec))
-        (progn
-          (setq *rt-num* (nth 5 rec))
-          (rt-set-count *rt-rtype* (max 0 (1- *rt-num*)))
-        )
-      )
-      ok
+      (setq *rt-num* (nth 5 rec))
+      (rt-set-count *rt-rtype* (max 0 (1- *rt-num*)))
     )
-    nil
   )
+  (eq res T)
 )
 
 ;; Helper: compute area/CHW/pipe, place MTEXT, print status, bump counter
@@ -315,7 +278,7 @@
         roomName  (strcat *rt-rtype* "#" (itoa *rt-num*))
         sep       (if (= *rt-multiline* "1") "\\P" " ")
         labelStr  (rt-format-label roomName areaM2 *rt-prec* *rt-extra* sep chwEn chwGpm pipeStr nil)
-        mtextEnt  (rt-create-room-mtext
+        mtextEnt  (ct-create-tag-mtext
                     placePt *rt-height* labelStr 5 *rt-mtext-layer*
                     (rt-build-xdata-app roomName *rt-rtype* areaM2
                                         chwEn chwGpm *rt-ton-factor* pipeStr nil walls)

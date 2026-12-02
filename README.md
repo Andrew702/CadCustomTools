@@ -7,6 +7,7 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 | Tool | Entry File | Commands | Description |
 | --- | --- | --- | --- |
 | [HvacRoom](HvacRoom/README.md) | `HvacRoom/HvacRoom.lsp` | `HVACROOM`, `HVACAPPEND`, `HVACEDIT`, `HVACROOMEXPORT`, `RTDEBUG` | Xref-compatible room area tagger with scaling, bias, rounding, Chilled Water Flow (GPM), pipe diameter sizing (`EDRC-STD-H-PD-001`), exterior wall areas by orientation for Carrier HAP, in-place update of existing tags, manual tag editing (`HVACEDIT`), HVAC tags above FireSprinkler room tags (batch append), layer selection, and Excel CSV export |
+| [RoomTag](RoomTag/README.md) | `RoomTag/RoomTag.lsp` | `ROOMTAG`, `ROOMTAGEDIT`, `ROOMTAGEXPORT`, `RGDEBUG` | HvacRoom without the HVAC calculations: names rooms and places a name + area tag (area line optional, **Show Area in Label**), keeps the boundary polyline if asked, scaling, bias, rounding, in-place update, manual tag editing (`ROOMTAGEDIT`), layer selection and Excel CSV export. Own XDATA `ROOMAREA_DATA`, so HVAC, FireSprinkler and ChwNet tools ignore its tags |
 | [FireSprinkler](FireSprinkler/README.md) | `FireSprinkler/FireSprinkler.lsp` | `FFSPRINKLER`, `FFAPPEND`, `FFEXPORT`, `FFDEBUG` | Xref-compatible room area tagger with NFPA 13 hazard presets (`Light`, `Ordinary`, `Extra`, `Custom`), rounded-up sprinkler count, NFPA 13 pipe-schedule pipe size, separate sprinkler tags under HVAC room tags (batch append), layer selection, and Excel CSV export |
 | [SmartFilter](SmartFilter/README.md) | `SmartFilter/SmartFilter.lsp` | `SF`, `SMARTFILTER`, `SFDEBUG` | Revit-style interactive selection filter with live object-type & per-layer checkboxes, counts, Check All / Check None / Invert, and pickfirst grip support |
 | [SelectionHistory](SelectionHistory/README.md) | `SelectionHistory/SelectionHistory.lsp` | `SH`, `SELHIST`, `SH1`–`SH5`, `(sh 1)`–`(sh 5)`, `SHDEBUG` | Automatic 5-slot selection history tracking selections both outside and inside commands via reactors, with quick commands, DCL picker, and transparent mid-command recall |
@@ -30,13 +31,13 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 
 Every tool logs through the shared JSONL logger (`common/ct_log.lsp`, enabled by default). Each run is recorded to `<Tool>/logs/<tool>_YYYYMMDD.jsonl` (gitignored, with automatic fallback to `TEMPPREFIX` if the folder is read-only):
 
-- `RTDEBUG` (`HvacRoom`), `FFDEBUG` (`FireSprinkler`), `SFDEBUG` (`SmartFilter`), `SHDEBUG` (`SelectionHistory`), `XLKDEBUG` (`XrefLock`), `CSDEBUG` (`CreateSimilar`), `CNDEBUG` (`ChwNet`): each supports `[On/Off/Path/Clear/Status]`.
+- `RTDEBUG` (`HvacRoom`), `RGDEBUG` (`RoomTag`), `FFDEBUG` (`FireSprinkler`), `SFDEBUG` (`SmartFilter`), `SHDEBUG` (`SelectionHistory`), `XLKDEBUG` (`XrefLock`), `CSDEBUG` (`CreateSimilar`), `CNDEBUG` (`ChwNet`): each supports `[On/Off/Path/Clear/Status]`.
 
 ## AI Agent Kit
 
 Project rules are in [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) imports them for Claude Code. Skills live in `.claude/skills/`:
 
-- Tool references: [hvac-room](.claude/skills/hvac-room/SKILL.md), [fire-sprinkler](.claude/skills/fire-sprinkler/SKILL.md), [smart-filter](.claude/skills/smart-filter/SKILL.md), [selection-history](.claude/skills/selection-history/SKILL.md), [xref-lock](.claude/skills/xref-lock/SKILL.md), [create-similar](.claude/skills/create-similar/SKILL.md), [chwnet](.claude/skills/chwnet/SKILL.md)
+- Tool references: [hvac-room](.claude/skills/hvac-room/SKILL.md), [room-tag](.claude/skills/room-tag/SKILL.md), [fire-sprinkler](.claude/skills/fire-sprinkler/SKILL.md), [smart-filter](.claude/skills/smart-filter/SKILL.md), [selection-history](.claude/skills/selection-history/SKILL.md), [xref-lock](.claude/skills/xref-lock/SKILL.md), [create-similar](.claude/skills/create-similar/SKILL.md), [chwnet](.claude/skills/chwnet/SKILL.md)
 - [common-runtime](.claude/skills/common-runtime/SKILL.md): the shared `ct-` API, logger registry, and what belongs in `common/`
 - [cad-debug-analyzer](.claude/skills/cad-debug-analyzer/SKILL.md): finding and auditing `<Tool>/logs/*.jsonl` runs for errors or illogical behavior
 - [new-cad-tool](.claude/skills/new-cad-tool/SKILL.md): scaffolding a new tool

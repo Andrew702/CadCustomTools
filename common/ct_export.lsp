@@ -44,4 +44,16 @@
   )
 )
 
+;; Spreadsheet column letter for a 0-based index (A..Z)
+(defun ct-col-letter (idx) (chr (+ 65 idx)))
+
+;; Last occurrence of pat in s (0-based), or nil
+(defun ct-str-last-pos (pat s / pos nxt)
+  (setq nxt (vl-string-search pat s))
+  (while nxt
+    (setq pos nxt
+          nxt (vl-string-search pat s (1+ pos))))
+  pos
+)
+
 (princ)

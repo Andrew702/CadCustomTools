@@ -2,7 +2,7 @@
 ;;; src/rt_cad.lsp - ZWCAD Layers, Boundary Preview & MTEXT/XDATA Creation
 ;;; ==========================================================================
 
-;; Shared helpers used here live in common/ct_cad.lsp (ct-get-local-layers, ct-resolve-layer, ct-get-area-at, ct-get-area-from-ent, ct-show-preview, ct-clear-preview, ct-replace-xdata-app, ct-update-tag, ct-xdata-link-handle, ct-linked-tag-map, ct-point-next-to-tag, ct-undo-begin, ct-undo-end).
+;; Shared helpers used here live in common/ct_cad.lsp (ct-get-local-layers, ct-resolve-layer, ct-get-area-at, ct-get-area-from-ent, ct-show-preview, ct-clear-preview, ct-create-tag-mtext, ct-replace-xdata-app, ct-update-tag, ct-xdata-link-handle, ct-linked-tag-map, ct-point-next-to-tag, ct-undo-begin, ct-undo-end).
 
 ;; Build the ROOMTAG_DATA XDATA app list.
 ;; XDATA layout (backward-compatible with v1 3-item and v1.1 6-item tags):
@@ -61,40 +61,6 @@
 ;; Walls value stored on a tag entity, or nil
 (defun rt-ent-walls (ent)
   (rt-xdata-walls (cdr (assoc "ROOMTAG_DATA" (cdr (assoc -3 (entget ent '("ROOMTAG_DATA")))))))
-)
-
-;; Create MTEXT with ROOMTAG_DATA XDATA attached.
-;;   pt: insertion point in UCS; attach: MTEXT attachment (5 = Middle-Center,
-;;   8 = Bottom-Center); xdApp: list from rt-build-xdata-app.
-;; Places MTEXT on mtextLayer if specified (else current CLAYER).
-;; Returns the new MTEXT entity name (ename) or nil on failure.
-(defun rt-create-room-mtext (pt height labelStr attach mtextLayer xdApp / resolvedLayer dxf)
-  (regapp "ROOMTAG_DATA")
-  (setq resolvedLayer (ct-resolve-layer mtextLayer))
-  (setq dxf
-    (append
-      (list
-        '(0 . "MTEXT")
-        '(100 . "AcDbEntity")
-      )
-      (if resolvedLayer
-        (list (cons 8 resolvedLayer))
-        nil
-      )
-      (list
-        '(100 . "AcDbMText")
-        (cons 10 (trans pt 1 0))
-        (cons 40 (float height))
-        (cons 71 attach)
-        (cons 1 labelStr)
-        (list -3 xdApp)
-      )
-    )
-  )
-  (if (entmake dxf)
-    (entlast)
-    nil
-  )
 )
 
 ;; Source room from a FireSprinkler tag: (list roomName rtype areaM2), or nil.
@@ -244,7 +210,7 @@
              ;; Otherwise create a new tag above the sprinkler tag
              ((and (setq height (cdr (assoc 40 (entget ent))))
                    (setq pt (ct-point-next-to-tag (vlax-ename->vla-object ent) height "above"))
-                   (setq rtEnt (rt-create-room-mtext pt height labelStr 8
+                   (setq rtEnt (ct-create-tag-mtext pt height labelStr 8
                                  *rt-mtext-layer* xdApp)))
               (setq action  "created"
                     created (1+ created))

@@ -7,7 +7,7 @@ description: Scaffold a new ZWCAD AutoLISP tool in CadCustomTools (tool folder, 
 
 1. **Gather** (ask only for what is missing, in one round, per AGENTS.md):
    - what the tool does, and its commands;
-   - folder name (`PascalCase`, e.g. `DuctSizer`) and a 2–3 letter prefix that isn't taken (taken: `rt ff sf sh xlk cs ct`);
+   - folder name (`PascalCase`, e.g. `DuctSizer`) and a 2–3 letter prefix that isn't taken (taken: `rt ff sf sh xlk cs cn rg ct`);
    - whether it needs a dialog (static `.dcl` like HvacRoom, or generated like SmartFilter), selection, reactors, XDATA (which app name), or CSV export.
 2. **Reuse first.** Read the `common-runtime` skill. Area, rounding, layers, boundary, preview, CSV, counters and DCL helpers already exist as `ct-` functions. Don't write tool copies; the edit hook flags them. If the new tool needs something another tool already has but `common/` doesn't, move it into `common/` (and switch the other tool over) instead of copying it.
 3. **Create the files.** Use `SmartFilter/` as the model for a small tool and `HvacRoom/` for a dialog + export tool:

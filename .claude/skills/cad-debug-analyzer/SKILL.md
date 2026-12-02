@@ -1,6 +1,6 @@
 ---
 name: cad-debug-analyzer
-description: Find and audit the CadCustomTools JSONL debug logs (HvacRoom, FireSprinkler, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
+description: Find and audit the CadCustomTools JSONL debug logs (HvacRoom, RoomTag, FireSprinkler, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
 ---
 
 # CadCustomTools Debug Log Analyzer
@@ -14,6 +14,7 @@ Each tool writes daily JSONL files (one JSON object per line) inside its own git
 | Tool | Log Glob | Debug Toggle Command |
 | --- | --- | --- |
 | `HvacRoom` | `HvacRoom/logs/hvacroom_YYYYMMDD.jsonl` | `RTDEBUG` |
+| `RoomTag` | `RoomTag/logs/roomtag_YYYYMMDD.jsonl` | `RGDEBUG` |
 | `FireSprinkler` | `FireSprinkler/logs/firesprinkler_YYYYMMDD.jsonl` | `FFDEBUG` |
 | `SmartFilter` | `SmartFilter/logs/smartfilter_YYYYMMDD.jsonl` | `SFDEBUG` |
 | `SelectionHistory` | `SelectionHistory/logs/selectionhistory_YYYYMMDD.jsonl` | `SHDEBUG` |
@@ -107,6 +108,14 @@ For every JSONL file being audited:
   - `parsed_rows + skipped_rows == entity_count`.
   - Flag if `skipped_rows > 0` (corrupted/legacy XDATA).
 
+### RoomTag (`tool == "RoomTag"`)
+
+- **`TAG_PLACED`**: `mtext_handle` non-empty; `area_m2` recomputed from `raw_area`, `factor`, `bias`, `prec`, `round_mode` exactly as for HvacRoom; `num_after == num_before + 1`. `show_area == false` means the `label` has no `Area:` part (the area is still stored).
+- **`TAG_UPDATED`**: same `name_kept` / counter rules as HvacRoom; `area_m2` recomputed from `raw_area`; `success == false` means rolled back (tag unchanged).
+- **`TAG_UNDONE`**: same counter rules as HvacRoom (`placed` / `updated`, `renamed`).
+- **`TAG_EDITED`** (ROOMTAGEDIT): `label` contains `Area:` exactly when `show_area == true`; `success == false` is rolled back; RUN_END `edited` equals the number of `success == true` events. WARN with `reason: bad_xdata` = unreadable ROOMAREA_DATA.
+- **`EXPORT_COMPLETE`**: `parsed_rows + skipped_rows == entity_count`; `total_area >= 0`.
+
 ### FireSprinkler (`tool == "FireSprinkler"`)
 
 - **`TAG_PLACED`**:
@@ -182,4 +191,4 @@ Full event list in the `chwnet` skill. Branches (inside a CHWNET run): `BRANCHES
 When reporting findings to the user, group by tool and `run_id`:
 - **Summary**: Total files scanned, total runs, total errors/warnings/anomalies.
 - **Anomalies Table**: `Tool | File:Line | Run ID | Event | Severity | Details`
-- **Root-Cause Hints**: Cross-reference the relevant tool skill (`hvac-room`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar` or `chwnet`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.
+- **Root-Cause Hints**: Cross-reference the relevant tool skill (`hvac-room`, `room-tag`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar` or `chwnet`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.

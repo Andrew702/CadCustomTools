@@ -164,6 +164,90 @@
   )
 )
 
+;; Create a tag MTEXT with XDATA attached.
+;;   pt: insertion point (UCS); attach: MTEXT attachment (5 = Middle-Center,
+;;   8 = Bottom-Center); mtextLayer: layer choice for ct-resolve-layer
+;;   ("<Current>" = CLAYER); xdApp: ("APPNAME" (code . val) ...).
+;; Returns the new MTEXT ename, or nil on failure.
+(defun ct-create-tag-mtext (pt height labelStr attach mtextLayer xdApp / resolvedLayer dxf)
+  (regapp (car xdApp))
+  (setq resolvedLayer (ct-resolve-layer mtextLayer))
+  (setq dxf
+    (append
+      (list
+        '(0 . "MTEXT")
+        '(100 . "AcDbEntity")
+      )
+      (if resolvedLayer
+        (list (cons 8 resolvedLayer))
+        nil
+      )
+      (list
+        '(100 . "AcDbMText")
+        (cons 10 (trans pt 1 0))
+        (cons 40 (float height))
+        (cons 71 attach)
+        (cons 1 labelStr)
+        (list -3 xdApp)
+      )
+    )
+  )
+  (if (entmake dxf)
+    (entlast)
+    nil
+  )
+)
+
+;; Prompt with msg until the user picks an MTEXT carrying appName XDATA, or
+;; presses Enter. Tags that also carry refuseApp XDATA (nil = none refused)
+;; are rejected with refuseMsg; other objects with notTagMsg. ename or nil.
+(defun ct-select-tag (msg appName refuseApp notTagMsg refuseMsg / sel ent xdList done result)
+  (while (not done)
+    (setvar "ERRNO" 0)
+    (setq sel (entsel msg))
+    (cond
+      ((and (null sel) (= (getvar "ERRNO") 7))
+       (princ "\nNothing selected. Try again or press Enter to cancel.")
+      )
+      ((null sel) (setq done T))
+      (T
+       (setq ent    (car sel)
+             xdList (cdr (assoc -3 (entget ent (if refuseApp (list appName refuseApp) (list appName)))))
+       )
+       (cond
+         ((or (/= (cdr (assoc 0 (entget ent))) "MTEXT")
+              (not (assoc appName xdList)))
+          (princ notTagMsg)
+         )
+         ((and refuseApp (assoc refuseApp xdList))
+          (princ refuseMsg)
+         )
+         (T (setq result ent done T))
+       )
+      )
+    )
+  )
+  result
+)
+
+;; Put a rewritten tag back: XDATA app oldXdApp, text oldText, layer oldLayer.
+;; Returns T when everything was restored, 'XDATA when only the XDATA (the
+;; tag's identity) was, nil when nothing could be (erased tag, locked layer).
+(defun ct-restore-tag (ent oldText oldXdApp oldLayer / obj)
+  (cond
+    ((not (and ent (entget ent))) nil)
+    ((not (ct-replace-xdata-app ent oldXdApp)) nil)
+    ((progn
+       (setq obj (vlax-ename->vla-object ent))
+       (and (not (vl-catch-all-error-p
+                   (vl-catch-all-apply 'vla-put-TextString (list obj oldText))))
+            (not (vl-catch-all-error-p
+                   (vl-catch-all-apply 'vla-put-Layer (list obj oldLayer))))))
+     T)
+    (T 'XDATA)
+  )
+)
+
 ;; 1005 link handle stored in ent's appName XDATA, or nil
 (defun ct-xdata-link-handle (ent appName)
   (cdr (assoc 1005 (cdr (assoc appName (cdr (assoc -3 (entget ent (list appName))))))))
