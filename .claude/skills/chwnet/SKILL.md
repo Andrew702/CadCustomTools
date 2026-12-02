@@ -1,6 +1,6 @@
 ---
 name: chwnet
-description: Technical documentation and debugging reference for the ZWCAD ChwNet AutoLISP tool (CHWNET, CHWBRANCH, CNDEBUG): branch tie-ins with fittings from a block library (CHWBRANCH), CHW network graph from single-line supply/return pipes, terminal flows from HvacRoom ROOMTAG_DATA tags, leaf-to-root flow sum, EDRC-STD-H-PD-001 sizing (common/ct_pipe.lsp), CHWNET_DATA size tags. Use when modifying, troubleshooting, or auditing ChwNet, its gap bridging/tee detection, terminal matching, sizing, or ChwNet JSONL debug logs.
+description: Technical documentation and debugging reference for the ZWCAD ChwNet AutoLISP tool (CHWNET, CHWBRANCH, CHWNETEXPORT, CNDEBUG): pipe/fitting BOQ CSV (CHWNETEXPORT), branch tie-ins with fittings from a block library (CHWBRANCH), CHW network graph from single-line supply/return pipes, terminal flows from HvacRoom ROOMTAG_DATA tags, leaf-to-root flow sum, EDRC-STD-H-PD-001 sizing (common/ct_pipe.lsp), CHWNET_DATA size tags. Use when modifying, troubleshooting, or auditing ChwNet, its gap bridging/tee detection, terminal matching, sizing, or ChwNet JSONL debug logs.
 ---
 
 # ChwNet (ZWCAD AutoLISP Tool)
@@ -18,6 +18,7 @@ Prefix `cn-` / `*cn-*`. Phase 1 of 3 (confirmed with Andrew 2026-12-01): 1) sizi
 | `src/cn_term.lsp` | `cn-roomtag-gpm` (ROOMTAG_DATA item 4 if item 3 = 1), `cn-terminal-flows`, `cn-pick-terminals`, markers |
 | `src/cn_size.lsp` | `cn-size-network` (match, sum, runs, size, tag), `cn-old-tags`, `cn-tag-pose`, `cn-make-tag` |
 | `src/cn_branch.lsp` | `cn-load-fittings` (`blocks/blocks.csv`), `cn-ensure-block` (InsertBlock from `blocks/<file>`), `cn-block-ext`, `cn-pick-header(s)`, `cn-header-foot`, `cn-branch-path` (L-bend), `cn-branch-plan`, `cn-make-pline`, `cn-place-fittings` |
+| `src/cn_export.lsp` | `cn-unit-m` (INSUNITS -> m), `cn-boq-pipe-rows`, `cn-boq-fittings`, `cn-export-boq path rootS rootR` (no UI; the command adds getfiled) |
 | `src/cn_dialog.lsp/.dcl` | `chwnet_dlg`; rc 1 Size + Tag, 2 Terminals, 0 Cancel |
 
 ## Globals and storage
@@ -62,6 +63,13 @@ Drawing (`vlax-ldata "CT_CHWNET"`): `terminals` = list of `(x y tagHandle gpmOve
 - Accepted branch: one undo group (plines + fittings); terminal `(x y tag gpm rx ry)` appended to ldata `terminals`, where (rx ry) is the return branch start: CHWNET's return network matches that point instead of (x y). Entities are tracked in `*cn-pending*` while being built, and `*error*` erases them. `Undo` erases the last branch's entities and removes only the last equal terminal record (`cn-remove-last`); `BRANCH_UNDONE.left` counts objects it couldn't erase.
 - `cn-block-ext` measures extents relative to the BLOCK base point (group 10), without ATTDEFs. `blocks.csv` rows whose file base name differs from the block name are skipped with a message (InsertBlock names a definition after its file).
 
+## CHWNETEXPORT (Phase 3, confirmed 2026-12-02)
+
+- Recompute, not tags: `cn-size-network` with doTag nil per service from the stored roots (picked only when missing) and terminals. Its result carries `run_info` ((size gpm drawnLen) per run, size "" = no flow), `net_segs` (drawn segments of the sized tree) and `unsized_len` (drawn length not in the tree: unreached or loop edges).
+- Pipes table: drawn pipe only (virtual/bridged edges excluded), grouped by size in EDRC table order, then overflow labels, `no flow`, `unsized`; length in m via `cn-unit-m` (INSUNITS 1/2/4/5/6/14; others -> mm with a warning); runs with no drawn length (bridged only) are not counted; `=SUM(C<first>:C<last>)` total row per service. DIMZIN is forced to 0 while writing (`*cn-dimzin*`, restored in `*error*`), so lengths keep 2 decimals. The open file is `*cn-export-fp*`, closed by the command's `*error*`. `cn-export-boq` returns an alist with an `error` key (`no_services` / `open_failed`) when nothing was written.
+- Fittings table: one row per distinct `blocks.csv` block of the service (csv order, label from csv), counting INSERTs (EffectiveName) on the service layer whose insertion point is within `*cn-gap-tol*` of a `net_segs` segment.
+- File: one CSV, `<dwgname>_CHW_BOQ.csv` in DWGPREFIX by default (getfiled).
+
 ## Log events
 
 - `NET_READ`: `svc`, `layer`, `snap_tol`, `gap_tol`, `segments`, `tees`, `bridged_pairs`, `bridged_tees`, `open_ends`, `duplicates`, `edges`, `nodes` (WARN with `segments: 0` when the layer is empty)
@@ -69,6 +77,7 @@ Drawing (`vlax-ldata "CT_CHWNET"`): `terminals` = list of `(x y tagHandle gpmOve
 - `RUN_SIZED`: `svc`, `gpm`, `size`, `edges`, `length`, `pipe_handle`, `tag_handle`, `action` (`placed`/`updated`/`update_failed`/`unloaded`/`no_tag`/`virtual_only`/`failed`)
 - `TERM_ADDED` (`x`, `y`, `tag_handle`, `room`, `tag_gpm`, `typed_gpm`), `TERM_REMOVED`, `DIALOG_CLOSE`, `DIALOG_VALIDATION_FAIL`, `DIALOG_ERROR`
 - `RUN_END`: `terminals`, `missing_tags`; outcome `done` / `cancelled` / `no_terminals` / `no_root`
+- CHWNETEXPORT: `RUN_START` (+ `s_layer`, `r_layer`, `pipe_unit`, `pipe_min_idx`), the sizing events per service (`NET_READ`, `RUN_SIZED` with action `no_tag`, `NET_TREE` with tags 0), `EXPORT_COMPLETE` (WARN when a service was skipped; `csv_path`, `unit_m`, `services`, `skipped` e.g. `["R:no_root"]`, `terminals`, `missing_tags`, `s_length_m`, `s_sizes` (size rows, without `no flow`/`unsized`), `r_length_m`, `r_sizes`, `s_fittings`, `r_fittings`), `EXPORT_CANCELLED`, `EXPORT_ERROR` (`reason` `no_services` / `open_failed`, `csv_path`, `skipped`); outcome `done` / `cancelled` / `no_terminals` / `error`
 - CHWBRANCH: `RUN_START` (+ `s_layer`, `r_layer`, `ret_offset`, `fit_scale`, `fit_start`, `fit_gap`), `HEADER_SET` (`svc`, `pieces`, `segments`), `TERM_ADDED`, `BRANCH_ADDED` (`x`, `y`, `side`, `tag_handle`, `typed_gpm`, `s_handle`, `r_handle`, `s_vertices`, `r_vertices`, `s_fittings`, `r_fittings` (block inserts only), `labels` (valve label MTEXTs), `warning`; WARN when `warning` is not empty), `BRANCH_UNDONE` (`x`, `y`, `left`; WARN when `left` > 0), `RUN_END` (`added`, `undone`, `skipped`; outcome `done` / `no_header` / `cancelled`)
 
 ## Tests
@@ -81,4 +90,5 @@ Drawing (`vlax-ldata "CT_CHWNET"`): `terminals` = list of `(x y tagHandle gpmOve
 - `NET_READ`: `edges >= segments + bridged_pairs + bridged_tees` minus zero-length pieces; `open_ends` large with `bridged_* == 0` suggests the gap tolerance is too small.
 - `RUN_SIZED`: `size` is the smallest EDRC entry with `gpm <= maxGpm` (clamped by min size); `action` `placed`/`updated` has a non-empty `tag_handle`.
 - `root_dist` much larger than gap tol: the root pick missed the header.
+- `EXPORT_COMPLETE`: `services` + length of `skipped` == 2; `s_length_m` ~= the supply NET_TREE's drawn length in m; `s_fittings` <= inserts of blocks.csv blocks on the supply layer. A CHWNETEXPORT run never has `tags_placed`/`tags_updated`/`tags_erased` > 0.
 - CHWBRANCH `RUN_END`: `added` == count of `BRANCH_ADDED`; `s_fittings` / `r_fittings` == rows for that svc in `blocks.csv` unless `warning` says why not; `s_vertices`, `r_vertices` in {2, 3}.

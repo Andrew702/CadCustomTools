@@ -166,7 +166,7 @@ Full list in the `create-similar` skill. Main checks:
 - `CS_SKIPPED` (gradient hatch): the run has no `CS_CREATE`, `RUN_END.outcome == "skipped"`, `passes == 0`, `created_count == 0`. `CS_SOURCE.kind == "skip"` with an empty `cmd`.
 
 ### ChwNet (`tool == "ChwNet"`)
-Full event list in the `chwnet` skill. CHWBRANCH runs: `RUN_END.added` == number of `BRANCH_ADDED`; a `BRANCH_ADDED` with a non-empty `warning` means a fitting block was missing or the fittings ran past the first leg. CHWNET runs, per service (`svc` `S` / `R`):
+Full event list in the `chwnet` skill. CHWBRANCH runs: `RUN_END.added` == number of `BRANCH_ADDED`; a `BRANCH_ADDED` with a non-empty `warning` means a fitting block was missing or the fittings ran past the first leg. CHWNETEXPORT runs: no tag is placed, updated or erased (`NET_TREE` tags all 0); `EXPORT_COMPLETE` `s_length_m` / `r_length_m` > 0 for each sized service. CHWNET runs, per service (`svc` `S` / `R`):
 1. `NET_TREE`: `abs(root_gpm - loaded_gpm) <= 1e-6`; `reached_edges == reached_nodes - 1`; `leaves_loaded <= leaves`; `terminals_unmatched <= terminals`; `tags_placed + tags_updated + tags_failed <= runs - unloaded_runs`; `leaves_loaded == terminals - terminals_unmatched`; `tags_failed > 0` = tags on a locked layer.
 2. `NET_TREE` `root_dist` far above `gap_tol`: the root pick missed the header. `loop_edges > 0`: a looped header (not sized).
 3. `NET_READ`: many `open_ends` with `bridged_pairs == 0` means the gap tolerance is below the drawing's symbol gaps.

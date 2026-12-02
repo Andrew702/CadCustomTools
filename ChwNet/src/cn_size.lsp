@@ -86,6 +86,7 @@
                           tdeg brk runs cur e chain ch run flow idx sizeStr
                           bestE el eA eB pose oldTags used match tagEnt xdApp text
                           handles placed updated erased failed unloadedRuns totalLen sz lp
+                          realLen runInfo inTree netSegs unsizedLen
                           kids cands usedT i)
   (setq segs (cn-collect-segs layer))
   (if (null segs)
@@ -201,10 +202,12 @@
               sizeStr  (ct-pipe-label idx *cn-pipe-unit*)
               bestE    nil
               totalLen 0.0
+              realLen  0.0
               tagEnt   nil
               match    nil)
         (foreach e run
           (setq el (nth e edges) totalLen (+ totalLen (caddr el)))
+          (if (not (nth 4 el)) (setq realLen (+ realLen (caddr el))))   ; drawn pipe only
           (if (and (nth 3 el) (not (nth 4 el))
                    (or (null bestE) (> (caddr el) (caddr (nth bestE edges)))))
             (setq bestE e))
@@ -240,6 +243,8 @@
                (setq failed (1+ failed)))
            ))
         )
+        ;; for the BOQ: (size gpm drawnLength), size "" when the run carries no flow
+        (setq runInfo (cons (list (if (> flow 0.0) sizeStr "") flow realLen) runInfo))
         (cn-log-event "INFO" "RUN_SIZED"
           (list (cons "svc" svc) (cons "gpm" flow) (cons "size" sizeStr)
                 (cons "edges" (length run)) (cons "length" totalLen)
@@ -292,7 +297,24 @@
               (cons "tags_updated" updated)
               (cons "tags_erased" erased)
               (cons "tags_failed" failed)))
+      ;; BOQ data: drawn segments of the sized tree (for fittings on the network)
+      ;; and drawn length that isn't in it (unreached or loop edges)
+      (foreach run runs (foreach e run (setq inTree (cons e inTree))))
+      (setq inTree (vl-sort inTree '<)   ; ascending, walked in step with i
+            i 0 unsizedLen 0.0)
+      (foreach el edges
+        (while (and inTree (< (car inTree) i)) (setq inTree (cdr inTree)))
+        (if (not (nth 4 el))
+          (if (and inTree (= (car inTree) i))
+            (setq netSegs (cons (list (nth (car el) nodes) (nth (cadr el) nodes)) netSegs))
+            (setq unsizedLen (+ unsizedLen (caddr el))))
+        )
+        (setq i (1+ i))
+      )
       (list (cons "svc" svc)
+            (cons "run_info" (reverse runInfo))
+            (cons "net_segs" netSegs)
+            (cons "unsized_len" unsizedLen)
             (cons "root_gpm" (if f f 0.0))
             (cons "root_dist" (cdr hit))
             (cons "runs" (length runs))

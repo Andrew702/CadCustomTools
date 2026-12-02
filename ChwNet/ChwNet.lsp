@@ -3,7 +3,8 @@
 ;;; CHW network sizing: flows from HvacRoom room tags, summed leaf to root over
 ;;; the single-line supply/return pipes, sized with EDRC-STD-H-PD-001.
 ;;; CHWBRANCH draws supply/return branch tie-ins with their fittings.
-;;; Commands: CHWNET, CHWBRANCH, CNDEBUG
+;;; CHWNETEXPORT writes the pipe / fitting BOQ (CSV).
+;;; Commands: CHWNET, CHWBRANCH, CHWNETEXPORT, CNDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -93,6 +94,7 @@
                       "src/cn_term.lsp"
                       "src/cn_size.lsp"
                       "src/cn_branch.lsp"
+                      "src/cn_export.lsp"
                       "src/cn_dialog.lsp")
       )
       (foreach m (if ok modules nil)
@@ -423,6 +425,72 @@
   (princ)
 )
 
+(defun c:CHWNETEXPORT (/ *error* oldEcho rootS rootR path res)
+  (defun *error* (msg)
+    (if *cn-export-fp* (progn (vl-catch-all-apply 'close (list *cn-export-fp*)) (setq *cn-export-fp* nil)))
+    (if *cn-dimzin* (progn (setvar "DIMZIN" *cn-dimzin*) (setq *cn-dimzin* nil)))
+    (redraw)
+    (if oldEcho (setvar "CMDECHO" oldEcho))
+    (if cn-log-error
+      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+        (cn-log-error msg)
+        (cn-log-end "cancelled" nil)
+      )
+    )
+    (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+      (princ (strcat "\nError: " msg))
+    )
+    (princ)
+  )
+
+  (if (not *cn-loaded*)
+    (setq *cn-loaded* (cn-load-modules))
+  )
+  (if (not *cn-loaded*)
+    (princ "\nChwNet could not start because required modules failed to load.")
+    (progn
+      (setq oldEcho (getvar "CMDECHO"))
+      (setvar "CMDECHO" 0)
+      (cn-log-begin "CHWNETEXPORT"
+        (list (cons "s_layer" *cn-s-layer*) (cons "r_layer" *cn-r-layer*)
+              (cons "pipe_unit" *cn-pipe-unit*) (cons "pipe_min_idx" *cn-pipe-min-idx*)))
+      (cond
+        ((null (cn-get-terminals))
+         (princ "\nNo terminals stored in this drawing. Run CHWNET or CHWBRANCH first.")
+         (cn-log-end "no_terminals" nil))
+        (T
+         ;; the roots CHWNET used; asked for only when none is stored
+         (setq rootS (if (cn-get-root "S") (cn-get-root "S") (cn-pick-root "S" "SUPPLY"))
+               rootR (if (cn-get-root "R") (cn-get-root "R") (cn-pick-root "R" "RETURN"))
+               path  (getfiled "Export CHW pipe and fitting BOQ (CSV)"
+                               (strcat (getvar "DWGPREFIX") (vl-filename-base (getvar "DWGNAME")) "_CHW_BOQ.csv")
+                               "csv" 1))
+         (cond
+           ((null path)
+            (cn-log-event "INFO" "EXPORT_CANCELLED" nil)
+            (cn-log-end "cancelled" nil))
+           ((null (assoc "error" (setq res (cn-export-boq path rootS rootR))))
+            ;; loop / open-end marks stay on screen with the printed warnings
+            (cn-log-event (if (cdr (assoc "skipped" res)) "WARN" "INFO") "EXPORT_COMPLETE" res)
+            (princ (strcat "\nCHW BOQ written to: " path))
+            (cn-log-end "done" nil))
+           (T
+            (redraw)
+            (cn-log-event "ERROR" "EXPORT_ERROR"
+              (list (cons "reason" (cdr (assoc "error" res))) (cons "csv_path" path)
+                    (cons "skipped" (cdr (assoc "skipped" res)))))
+            (princ (if (= (cdr (assoc "error" res)) "open_failed")
+                     (strcat "\nError: could not open " path " for writing (open in Excel?).")
+                     "\nNothing to export: neither network could be sized. No file written."))
+            (cn-log-end "error" nil))
+         ))
+      )
+      (setvar "CMDECHO" oldEcho)
+    )
+  )
+  (princ)
+)
+
 (defun c:CNDEBUG ()
   (if (not *cn-loaded*)
     (setq *cn-loaded* (cn-load-modules))
@@ -435,6 +503,6 @@
 )
 
 (if *cn-loaded*
-  (princ "\nChwNet loaded. Commands: CHWNET, CHWBRANCH, CNDEBUG\n")
+  (princ "\nChwNet loaded. Commands: CHWNET, CHWBRANCH, CHWNETEXPORT, CNDEBUG\n")
 )
 (princ)

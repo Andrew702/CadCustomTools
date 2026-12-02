@@ -14,6 +14,7 @@ the EDRC table, and the NET_TREE invariants from the chwnet skill).
 
 Root is always (0,0), the left end of the header.
 """
+import os
 import re
 
 TOOL_DIR = "ChwNet"
@@ -335,6 +336,38 @@ COMMON_SETUP += [
     ' *cn-vtag-layer* "ZWT_VTAG" *cn-vtag-height* 50.0)',
 ]
 
+# --------------------------------------------------------------------------
+# CHWNETEXPORT: the BOQ core (cn-export-boq path rootS rootR) after two branches.
+# Supply: header 0..10000 (tees 3000, 7000), branches 2000 long, 10 + 20 gpm:
+#   32mm 2.00 (1 run), 40mm 4.00 + 2.00 (2), 50mm 3.00 (1), no flow 7000..10000 3.00 (1)
+# Return: branches from y 2000 to -480 (2480 long) at 3480 / 7480:
+#   32mm 2.48 (1), 40mm 4.00 + 2.48 (2), 50mm 3.48 (1), no flow 2.52 (1)
+# --------------------------------------------------------------------------
+BOQ_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "out", "chwnet_boq.csv")
+BOQ_LISP = BOQ_PATH.replace("\\", "/")
+CASES += [
+    {
+        "id": "boq_export",
+        "doc": "BOQ CSV: drawn length per size and service (+ no flow), fittings on the network",
+        "setup": ['(setvar "INSUNITS" 4)', '(vl-file-delete "%s")' % BOQ_LISP] + HEADERS,
+        "input": PICK_HEADERS + branch(3000, 2000, 10) + branch(7000, 2000, 20) + "\n"
+                 + '(progn (cn-log-begin "CHWNETEXPORT" nil) (setq zwt-boq (cn-export-boq "%s" '
+                   "(list 0.0 0.0) (list 0.0 -480.0))) (cn-log-end \"done\" nil) (princ))\n" % BOQ_LISP,
+        "expect": {"new_types": {"LWPOLYLINE": 4, "INSERT": 10, "MTEXT": 6}},
+        "boq": {
+            "pipes": [("Supply", "32mm", 2.00, 1), ("Supply", "40mm", 6.00, 2),
+                      ("Supply", "50mm", 3.00, 1), ("Supply", "no flow", 3.00, 1),
+                      ("Return", "32mm", 2.48, 1), ("Return", "40mm", 6.48, 2),
+                      ("Return", "50mm", 3.48, 1), ("Return", "no flow", 2.52, 1)],
+            "totals": {"Supply": "=SUM(C3:C6)", "Return": "=SUM(C8:C11)"},
+            "fittings": [("Supply", "CHW-FLOW-ARROW", "", 2), ("Supply", "Gate Valve", "GV", 2),
+                         ("Return", "CHW-FLOW-ARROW", "", 2), ("Return", "BTU Meter", "BM", 2),
+                         ("Return", "Balancing Valve", "BV", 2)],
+        },
+        "log": {"runs": 2},
+    },
+]
+
 TAG_RE = re.compile(r"(?<!\d)(\d+)mm - ([0-9.]+) gpm")
 PHI_RE = re.compile(r"\\U\+[0-9A-Fa-f]{4}")  # MTEXT \U+03D5 (phi) just before the size digits
 
@@ -344,9 +377,47 @@ def xy(v):
     return (float(parts[0]), float(parts[1])) if len(parts) >= 2 else (None, None)
 
 
+def check_boq(exp):
+    if not os.path.exists(BOQ_PATH):
+        return ["BOQ file %s was not written" % BOQ_PATH]
+    lines = [l.rstrip("\r\n") for l in open(BOQ_PATH, encoding="utf-8", errors="replace")]
+    fails = []
+    if not lines or not lines[0].startswith("CHW PIPE BOQ,"):
+        fails.append("BOQ title line %r" % (lines[0] if lines else None))
+    rows = [l.split(",") for l in lines]
+    pipes, totals, fits, section = [], {}, [], "pipes"
+    for r in rows[2:]:
+        if r == [""]:
+            section = "gap"
+            continue
+        if r[:2] == ["Service", "Block"]:
+            section = "fittings"
+            continue
+        if section == "pipes" and len(r) >= 4:
+            if r[1] == "TOTAL":
+                totals[r[0]] = r[2]
+            else:
+                pipes.append((r[0], r[1], float(r[2]), int(r[3])))
+                if not re.match(r"^\d+\.\d\d$", r[2]):
+                    fails.append("length %r is not written with 2 decimals" % r[2])
+        elif section == "fittings" and len(r) >= 4:
+            fits.append((r[0], r[1], r[2], int(r[3])))
+    want = exp["pipes"]
+    if len(pipes) != len(want) or any(a[:2] != b[:2] or abs(a[2] - b[2]) > 0.006 or a[3] != b[3]
+                                      for a, b in zip(pipes, want)):
+        fails.append("BOQ pipes %s != expected %s" % (pipes, want))
+    if totals != exp["totals"]:
+        fails.append("BOQ totals %s != expected %s" % (totals, exp["totals"]))
+    if sorted(fits) != sorted(exp["fittings"]):
+        fails.append("BOQ fittings %s != expected %s" % (fits, exp["fittings"]))
+    return fails
+
+
 def check_dump(case, d):
     fails = []
     new = d.get("new", [])
+    if "boq" in case:
+        fails += check_boq(case["boq"])
     # size tags: one per expected (size, gpm), any order
     if "tags" in case:
         want = sorted((s, round(g, 3)) for s, g in case["tags"])

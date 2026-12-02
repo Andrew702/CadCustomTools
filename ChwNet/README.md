@@ -2,7 +2,7 @@
 
 Chilled water network sizing for single-line CHW plans. ChwNet reads the supply and return pipes you drew, takes each terminal's flow from its HvacRoom room tag, sums the flows from the terminals back to the riser, sizes every run with the company table **EDRC-STD-H-PD-001** (the same table HvacRoom uses), and places a size tag such as `ϕ50mm - 35 gpm` on each run.
 
-`CHWBRANCH` draws the branch tie-ins for you: supply and return branches from each unit to the headers, with the gate valve, BTU meter and balancing valve. Coming next: a BOQ export.
+`CHWBRANCH` draws the branch tie-ins for you: supply and return branches from each unit to the headers, with the gate valve, BTU meter and balancing valve. `CHWNETEXPORT` writes the pipe and fitting BOQ to an Excel-compatible CSV.
 
 ## Structure
 
@@ -12,6 +12,7 @@ Chilled water network sizing for single-line CHW plans. ChwNet reads the supply 
 - `src/cn_term.lsp` — Terminal picking and room-tag flow
 - `src/cn_size.lsp` — Flow sum, sizing (`common/ct_pipe.lsp`) and size tags
 - `src/cn_branch.lsp` — CHWBRANCH: header picks, branch geometry, fittings
+- `src/cn_export.lsp` — CHWNETEXPORT: BOQ CSV
 - `blocks/` — fitting library (`CHW-FLOW-ARROW.dwg` (no wipeout), `Gate Valve.dwg`, `BTU Meter.dwg`, `Balancing Valve.dwg`) and `blocks.csv`, which maps each fitting to supply/return, its order and how it sits on the pipe
 - `src/cn_dialog.lsp`, `src/cn_dialog.dcl` — Settings dialog
 
@@ -42,10 +43,13 @@ Chilled water network sizing for single-line CHW plans. ChwNet reads the supply 
   - A unit beyond the end of a header gets an L-bend (parallel to the header, then onto the header's end). If both headers end together the two L-bends would lie on one line, so Accept is refused: Skip and draw that branch by hand, or extend a header.
   - The return branch's start point is saved with the terminal, so CHWNET gives each return branch its own unit's flow even when units are close together.
   - Fittings missing from the drawing are inserted from `ChwNet/blocks/`. Edit `blocks.csv` (`svc,block,file,axis,length_mm,label`) to change blocks, their order, size or label; the file name must be `<block>.dwg`. `length_mm` is the symbol's length along the pipe (blank = the dialog's fitting scale); `label` is the text placed beside it (blank = none). `axis`: `x-center` (or `x-center-rev`) = centred on the pipe, 300 mm off the header or after the previous fitting; `x-end` = drawn along +X, tip on the unit end, pointing at the unit; `x-end-rev` = tail on the unit end, pointing back to the header; `x-head` (`-rev`) = near edge on the header; `y-base` / `y-tip` = a symbol drawn along +Y from its base point, base (or tip) on the header.
+- `CHWNETEXPORT` — pipe and fitting BOQ. It re-sizes both networks from the roots and terminals CHWNET stored (no tags are changed; it asks for a root only if none is stored), then saves `<drawing>_CHW_BOQ.csv` (you confirm the path) with two tables:
+  - **Pipes**: service, size, length in metres, number of runs, and a `=SUM` total per service. Only drawn pipe counts (the bridged gaps at valve symbols are left out). Runs with no flow are listed as `no flow`; pipe not reached from the root, or in a loop, as `unsized`. Lengths are converted from the drawing units (INSUNITS in, ft, mm, cm, dm, m; unitless or other units are taken as mm, with a warning). A service with no root or no pipes is skipped with a message; if both are skipped no file is written. Loop and open-end warnings are printed and stay marked on screen until a regen.
+  - **Fittings**: service, block, label, count of each `blocks.csv` fitting whose insertion point lies on the sized network (within the gap tolerance).
 - `CNDEBUG` — debug log control `[On/Off/Path/Clear/Status]`.
 
 Re-running `CHWNET` updates the existing tags in place (their position is kept) and erases tags whose run disappeared. One undo (`U`) removes a whole run's tag changes.
 
 ## Debug logging
 
-`ChwNet/logs/chwnet_YYYYMMDD.jsonl` (gitignored). Events: `NET_READ`, `NET_TREE`, `RUN_SIZED`, `TERM_ADDED`, `TERM_REMOVED`, `DIALOG_CLOSE`, `HEADER_SET`, `BRANCH_ADDED`, `BRANCH_UNDONE`.
+`ChwNet/logs/chwnet_YYYYMMDD.jsonl` (gitignored). Events: `NET_READ`, `NET_TREE`, `RUN_SIZED`, `TERM_ADDED`, `TERM_REMOVED`, `DIALOG_CLOSE`, `HEADER_SET`, `BRANCH_ADDED`, `BRANCH_UNDONE`, `EXPORT_COMPLETE`, `EXPORT_CANCELLED`, `EXPORT_ERROR`.
