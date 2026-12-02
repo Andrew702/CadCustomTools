@@ -37,6 +37,12 @@
 ;; "0" = they get the dialog's Room Type and next number
 (if (not *rt-upd-keep-name*) (setq *rt-upd-keep-name* "1"))
 
+;; HVACEDIT: "1" = recompute GPM from area / ton factor (remembered between edits)
+(if (not *rt-edit-recompute*) (setq *rt-edit-recompute* "1"))
+;; *rt-edit-dlg-id* : open HVACEDIT dialog id (unloaded by *error*)
+;; *rt-edit-result* : validated dialog values handed from OK to rt-edit-dialog
+;; *rt-edit-extra*  : the edited tag's constant text, for the dialog preview
+
 ;; Output & layer options
 (if (not *rt-multiline*)   (setq *rt-multiline*   "0"))          ; "1" = Multi-line, "0" = Single-line
 (if (not *rt-keepbndry*)   (setq *rt-keepbndry*   "0"))          ; "1" = Keep area polyline, "0" = Delete

@@ -84,6 +84,10 @@ For every JSONL file being audited:
   - `exterior_count == 0` means all 8 `areas` are 0 (interior room, Enter with no picks).
   - `len_factor ** 2` should equal the run's area `factor` (from `DIALOG_CLOSE`); `height_m > 0`, `min_edge_m > 0`, `0 <= north_deg < 360`.
 - **`NORTH_SET`**: `angle_deg` must equal the angle of `p2 - p1` (degrees, CCW from +X, normalised to 0..360).
+- **`TAG_EDITED`** (HVACEDIT: `tag_handle`, `old_name`, `new_name`, `rtype`, `old_area_m2`, `area_m2`, `chw_en`, `ton_factor`, `recompute`, `old_chw_gpm`, `chw_gpm`, `pipe_size`, `link_handle`, `walls_kept`, `success`, `label`):
+  1. `recompute == true` and `chw_en == true`: `chw_gpm == round(area_m2 / ton_factor * 2.4, prec)` (prec from RUN_START). `chw_en == false`: `chw_gpm == 0` and `pipe_size == ""`.
+  2. `pipe_size` may differ from the EDRC size for `chw_gpm`: a fixed size picked by hand is allowed. Point it out only if it's smaller than the EDRC size.
+  3. `success == false` (ERROR): any partial write was rolled back. RUN_END `edited` equals the number of `success == true` events.
 - **`TAG_UPDATED`** (HVACROOM Update mode: existing tag rewritten in place):
   1. When `success == true`: `tag_handle` non-empty; recompute `area_m2` from `raw_area` exactly as for `TAG_PLACED`; CHW / pipe checks as for `TAG_PLACED`.
   2. When `success == true`: `name_kept == true` means `new_name == old_name` and `num_after == num_before`; `name_kept == false` means `num_after == num_before + 1`. When `success == false`, `num_after == num_before` always.

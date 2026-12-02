@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; HvacRoom/HvacRoom.lsp - Entry Point & Module Loader for HvacRoom (ZWCAD)
-;;; Commands: HVACROOM, HVACAPPEND, HVACROOMEXPORT, RTDEBUG
+;;; Commands: HVACROOM, HVACAPPEND, HVACEDIT, HVACROOMEXPORT, RTDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -90,6 +90,7 @@
                       "src/rt_cad.lsp"
                       "src/rt_walls.lsp"
                       "src/rt_dialog.lsp"
+                      "src/rt_edit.lsp"
                       "src/rt_export.lsp")
       )
       (foreach m (if ok modules nil)
@@ -143,10 +144,15 @@
 ;; Prompt for the HVAC room tag to update. Returns its ename, or nil on Enter.
 ;; Only MTEXT with ROOMTAG_DATA qualifies; old in-place appended tags (also
 ;; carrying FFSPRINKLER_DATA) are refused, as in HVACAPPEND.
-(defun rt-select-update-tag (/ sel ent xdList done result)
+(defun rt-select-update-tag ()
+  (rt-select-room-tag "\nSelect HVAC room tag to update <Cancel>: ")
+)
+
+;; Prompt with msg for an HVAC room tag (same rules as above). ename or nil.
+(defun rt-select-room-tag (msg / sel ent xdList done result)
   (while (not done)
     (setvar "ERRNO" 0)
-    (setq sel (entsel "\nSelect HVAC room tag to update <Cancel>: "))
+    (setq sel (entsel msg))
     (cond
       ((and (null sel) (= (getvar "ERRNO") 7))
        (princ "\nNothing selected. Try again or press Enter to cancel.")
@@ -777,6 +783,45 @@
 )
 
 ;; --------------------------------------------------------------------------
+;; COMMAND: HVACEDIT (edit a tag's name, area, CHW, GPM and pipe size)
+;; --------------------------------------------------------------------------
+(defun c:HVACEDIT (/ *error* ent edited)
+  (defun *error* (msg)
+    (if *rt-edit-dlg-id* (progn (unload_dialog *rt-edit-dlg-id*) (setq *rt-edit-dlg-id* nil)))
+    (if ct-undo-end (ct-undo-end))
+    (if rt-log-error
+      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+        (rt-log-error msg)
+        (rt-log-end "cancelled" (list (cons "edited" edited)))
+      )
+    )
+    (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+      (princ (strcat "\nError: " msg))
+    )
+    (princ)
+  )
+  (if (not *rt-loaded*)
+    (setq *rt-loaded* (rt-load-modules))
+  )
+  (if *rt-loaded*
+    (progn
+      (regapp "ROOMTAG_DATA")
+      (setq edited 0)
+      (rt-log-begin "HVACEDIT"
+        (list (cons "prec" *rt-prec*)
+              (cons "recompute" (rt-log-bool (= *rt-edit-recompute* "1")))))
+      (while (setq ent (rt-select-room-tag "\nSelect HVAC room tag to edit <Done>: "))
+        (if (rt-edit-tag ent) (setq edited (1+ edited)))
+      )
+      (princ (strcat "\n" (itoa edited) " tag(s) edited."))
+      (rt-log-end "done" (list (cons "edited" edited)))
+    )
+    (princ "\nHvacRoom modules are not loaded.")
+  )
+  (princ)
+)
+
+;; --------------------------------------------------------------------------
 ;; COMMAND: HVACROOMEXPORT (direct shortcut without opening dialog)
 ;; --------------------------------------------------------------------------
 (defun c:HVACROOMEXPORT (/ *error*)
@@ -821,6 +866,6 @@
 )
 
 (if *rt-loaded*
-  (princ "\nHvacRoom loaded. Commands: HVACROOM, HVACAPPEND, HVACROOMEXPORT, RTDEBUG\n")
+  (princ "\nHvacRoom loaded. Commands: HVACROOM, HVACAPPEND, HVACEDIT, HVACROOMEXPORT, RTDEBUG\n")
 )
 (princ)
