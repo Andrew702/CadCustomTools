@@ -66,8 +66,10 @@
         i  0)
   (if ss
     (repeat (sslength ss)
-      (setq out (cn-ent-segs (ssname ss i) out)
-            i   (1+ i))
+      ;; ChwNet markers (CHWNET_MARK) are never pipe, whatever their layer
+      (if (not (assoc -3 (entget (ssname ss i) '("CHWNET_MARK"))))
+        (setq out (cn-ent-segs (ssname ss i) out)))
+      (setq i (1+ i))
     )
   )
   (reverse out)

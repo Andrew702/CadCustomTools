@@ -201,7 +201,7 @@
           (list (cons "rc" rc)
                 (cons "s_layer" *cn-s-layer*) (cons "r_layer" *cn-r-layer*)
                 (cons "tag_layer" *cn-tag-layer*)
-                (cons "vtag_layer" *cn-vtag-layer*) (cons "vtag_height" *cn-vtag-height*)
+                (cons "vtag_layer" *cn-vtag-layer*) (cons "mark_layer" *cn-mark-layer*) (cons "vtag_height" *cn-vtag-height*)
                 (cons "gap_tol" *cn-gap-tol*) (cons "match_rad" *cn-match-rad*)
                 (cons "height" *cn-height*) (cons "prec" *cn-prec*)
                 (cons "pipe_unit" *cn-pipe-unit*) (cons "pipe_min_idx" *cn-pipe-min-idx*)
@@ -237,6 +237,7 @@
                     rootR (cn-pick-root "R" "RETURN"))
               (redraw)
               (ct-undo-begin)
+              (cn-mark-terminals (cn-get-terminals))   ; labels show the current tag GPM
               ;; both services are sized; only *cn-tag-svc* carries size tags
               (if rootS (setq resS (cn-size-network "S" *cn-s-layer* rootS flows (= *cn-tag-svc* "S"))))
               (if rootR (setq resR (cn-size-network "R" *cn-r-layer* rootR flows (= *cn-tag-svc* "R"))))
@@ -356,6 +357,7 @@
            )
            (setq terms (cn-remove-last (cadr lastRec) (cn-get-terminals)))
            (cn-set-terminals terms)
+           (cn-mark-terminals terms)
            (cn-log-event (if (> left 0) "WARN" "INFO") "BRANCH_UNDONE"
              (list (cons "x" (car (cadr lastRec))) (cons "y" (cadr (cadr lastRec)))
                    (cons "left" left)))
@@ -417,6 +419,7 @@
            (setq *cn-pending* nil)
            (ct-undo-end)
            (cn-set-terminals (append (cn-get-terminals) (list term)))
+           (cn-mark-terminals (cn-get-terminals))
            (setq lastRec (list (vl-remove nil (append (list sEnt rEnt boxE) (car fS) (car fR))) term)
                  added   (1+ added)
                  warn    (strcat (cadr fS) (cadr fR)))
@@ -462,6 +465,7 @@
     (if *cn-export-fp* (progn (vl-catch-all-apply 'close (list *cn-export-fp*)) (setq *cn-export-fp* nil)))
     (if *cn-dimzin* (progn (setvar "DIMZIN" *cn-dimzin*) (setq *cn-dimzin* nil)))
     (redraw)
+    (if ct-undo-end (ct-undo-end))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if cn-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
@@ -501,8 +505,12 @@
            ((null path)
             (cn-log-event "INFO" "EXPORT_CANCELLED" nil)
             (cn-log-end "cancelled" nil))
-           ((null (assoc "error" (setq res (cn-export-boq path rootS rootR))))
-            ;; loop / open-end marks stay on screen with the printed warnings
+           ((null (assoc "error"
+                         (setq res (progn (ct-undo-begin)   ; markers it replaces: one undo
+                                          (setq res (cn-export-boq path rootS rootR))
+                                          (ct-undo-end)
+                                          res))))
+            ;; problem markers (open ends, loops, unconnected terminals) were updated
             (cn-log-event (if (cdr (assoc "skipped" res)) "WARN" "INFO") "EXPORT_COMPLETE" res)
             (princ (strcat "\nCHW BOQ written to: " path))
             (cn-log-end "done" nil))

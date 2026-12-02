@@ -99,6 +99,8 @@
                           handles placed updated erased failed unloadedRuns totalLen sz lp
                           realLen runInfo inTree netSegs unsizedLen
                           kids cands usedT i tieIns ri tieIn doTagRun tieinRuns)
+  ;; this service's markers from the previous sizing run are replaced
+  (cn-mark-erase '("U" "O" "L") svc)
   (setq segs (cn-collect-segs layer))
   (if (null segs)
     (progn
@@ -161,11 +163,12 @@
                                         usedT))))))
                 loads))
       (setq unmatched (- (length flows) (length usedT)))
-      ;; terminals reaching no pipe end here (e.g. left by an erased branch): magenta X
-      (setq i 0 sz (if (> *cn-height* 0.0) *cn-height* 100.0))
+      ;; terminals reaching no pipe end here (e.g. left by an erased branch):
+      ;; persistent magenta X
+      (setq i 0 sz (cn-mark-size))
       (foreach fl flows
         (if (not (member i usedT))
-          (cn-draw-x (if (and (= svc "R") (caddr fl)) (caddr fl) (car fl)) sz 6))
+          (cn-mark-x (if (and (= svc "R") (caddr fl)) (caddr fl) (car fl)) sz 6 "U" svc))
         (setq i (1+ i))
       )
 
@@ -308,15 +311,14 @@
         )
       )
 
-      ;; highlight: loop edges yellow, open ends without load red
+      ;; persistent markers: loop edges yellow, open ends without load red X
       (foreach e loops
         (setq el (nth e edges))
-        (grdraw (trans (append (nth (car el) nodes) '(0.0)) 0 1)
-                (trans (append (nth (cadr el) nodes) '(0.0)) 0 1) 2 1)
+        (cn-mark-line (nth (car el) nodes) (nth (cadr el) nodes) 2 "L" svc)
       )
-      (setq sz (if (> *cn-height* 0.0) *cn-height* 100.0))
+      (setq sz (cn-mark-size))
       (foreach u leaves
-        (if (not (assoc u loads)) (cn-draw-x (nth u nodes) sz 1))
+        (if (not (assoc u loads)) (cn-mark-x (nth u nodes) sz 1 "O" svc))
       )
 
       (setq f (cdr (assoc root acc)))

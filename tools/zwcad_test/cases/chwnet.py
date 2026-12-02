@@ -42,7 +42,8 @@ COMMON_SETUP = [
     '(zwt-layer "ZWT_TAG" 2 nil)',
     '(regapp "ROOMTAG_DATA")',
     "(setq *cn-gap-tol* 100.0 *cn-match-rad* 1000.0 *cn-height* 100.0 *cn-prec* 1"
-    ' *cn-pipe-unit* "mm" *cn-pipe-min-idx* 0 *cn-tag-layer* "ZWT_TAG" *cn-tag-tiein* "1")',
+    ' *cn-pipe-unit* "mm" *cn-pipe-min-idx* 0 *cn-tag-layer* "ZWT_TAG" *cn-tag-tiein* "1"'
+    ' *cn-mark-on* "0" *cn-mark-layer* "ZWT_MARK")',
     "(cn-set-terminals nil)",
 ]
 
@@ -95,6 +96,22 @@ CASES = [
         "input": RUN + '(progn (setq zwt-er (cn-erase-tags "S")) (princ))\n',
         "expect": {"new_count": 0},
         "log": {"tree": dict(BASIC_TREE, tags_placed=3)},
+    },
+    {
+        "id": "markers",
+        "doc": "persistent markers (LINE X + TEXT label) on the no-plot marker layer, replaced on re-run",
+        # terminals 10 + 20 gpm on branches, a stray 5 gpm terminal (unconnected), and an
+        # unloaded branch at 5000 (open end): 3 T marks (X + label), 1 U X, 1 O X
+        "setup": [terminals((3000, 2100, 10), (7000, 2100, 20), (20000, 20000, 5)),
+                  line(3000, 0, 3000, 2000), line(7000, 0, 7000, 2000), line(5000, 0, 5000, 1500),
+                  line(0, 0, 7000, 0), '(setq *cn-mark-on* "1")'],
+        "input": (RUN + "(cn-mark-terminals (cn-get-terminals))\n") * 2,
+        "expect": {"new_types": {"MTEXT": 4, "LINE": 10, "TEXT": 3}},
+        "tags": [("50mm", 30.0), ("40mm", 20.0), ("40mm", 20.0), ("32mm", 10.0)],
+        "marks": {"layer": "ZWT_MARK", "typed": [5.0, 10.0, 20.0]},
+        "log": {"runs": 2,
+                "tree": {"root_gpm": 30.0, "runs": 5, "unloaded_runs": 1, "terminals": 3,
+                         "terminals_unmatched": 1, "leaves_loaded": 2, "tags_updated": 4}},
     },
     {
         "id": "tree_basic",
@@ -545,6 +562,22 @@ def check_dump(case, d):
             lx = xy(e.get("10"))[0]
             if lx is None or not (lx < x if op == "<" else lx > x):
                 fails.append("label %s at x %s, expected %s %s" % (txt, lx, op, x))
+    # persistent markers: all LINE / TEXT on the marker layer, which is no-plot
+    if "marks" in case:
+        mk = case["marks"]
+        for e in new:
+            if e.get("type") in ("LINE", "TEXT") and e.get("8") != mk["layer"]:
+                fails.append("marker %s %s on layer %r" % (e.get("type"), e.get("handle"), e.get("8")))
+            if e.get("type") in ("LINE", "TEXT") and "CHWNET_MARK" not in e.get("xdata_apps", []):
+                fails.append("marker %s has no CHWNET_MARK" % e.get("handle"))
+        # "<gpm> gpm (typed)"; the number's format follows DIMZIN, so compare values
+        got = []
+        for e in new:
+            if e.get("type") == "TEXT":
+                m = re.match(r"^([0-9.]+) gpm \(typed\)$", e.get("1") or "")
+                got.append(float(m.group(1)) if m else e.get("1"))
+        if sorted(got, key=str) != sorted(mk["typed"], key=str):
+            fails.append("marker labels %s != expected typed %s" % (got, mk["typed"]))
     # valve boxes: closed 4-vertex polylines on the label layer
     if "boxes" in case:
         boxes = [e for e in new if e.get("type") == "LWPOLYLINE" and e.get("8") == "ZWT_VTAG"]

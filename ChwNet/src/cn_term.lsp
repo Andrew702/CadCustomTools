@@ -50,24 +50,141 @@
   (list (reverse out) missing)
 )
 
-;; Draw an X marker (WCS point) with grdraw
-(defun cn-draw-x (pt size color / p a b c d)
-  (setq p (trans (list (car pt) (cadr pt) 0.0) 0 1)
-        a (polar p (* 0.25 pi) size)
-        b (polar p (* 1.25 pi) size)
-        c (polar p (* 0.75 pi) size)
-        d (polar p (* 1.75 pi) size))
-  (grdraw a b color)
-  (grdraw c d color)
+;; --------------------------------------------------------------------------
+;; Persistent markers: real LINE / TEXT objects on *cn-mark-layer* (created
+;; no-plot), tagged with XDATA CHWNET_MARK (1000 kind) (1000 svc), so zoom and
+;; regen keep them and ChwNet only ever erases its own markers.
+;;   kind "T" terminal (svc ""): X + label, green = room tag, yellow = typed,
+;;        red = room tag missing
+;;   kind "U" terminal reaching no pipe end (magenta X), "O" open pipe end
+;;        without a terminal (red X), "L" loop edge (yellow line): per svc,
+;;        replaced by each sizing run of that svc
+;; *cn-mark-on* "0" turns markers off (the zwtest suite does, except its
+;; markers case).
+;; --------------------------------------------------------------------------
+
+;; Marker layer, created no-plot the first time
+;; (never the current layer: markers on a pipe layer would be read as pipe)
+(defun cn-mark-lay (/ nm o)
+  (setq nm (if (or (null *cn-mark-layer*) (= *cn-mark-layer* "") (= *cn-mark-layer* "<Current>"))
+             "CHWMarkers"
+             *cn-mark-layer*))
+  (if (not (tblsearch "LAYER" nm))
+    (progn
+      (cn-ensure-layer nm)
+      (setq o (vl-catch-all-apply 'vla-Item
+                (list (vla-get-Layers (vla-get-ActiveDocument (vlax-get-acad-object))) nm)))
+      (if (not (vl-catch-all-error-p o))
+        (vl-catch-all-apply 'vla-put-Plottable (list o :vlax-false)))
+    )
+  )
+  nm
 )
 
-(defun cn-show-terminals (terms / sz)
-  (setq sz (* 0.5 *cn-height*))
-  (if (<= sz 0.0) (setq sz 100.0))
-  (redraw)
-  (foreach tm terms
-    (cn-draw-x (list (car tm) (cadr tm)) sz (if (= (caddr tm) "") 2 3))
+;; Marker size: the pipe tag height (100 when unset)
+(defun cn-mark-size () (if (> *cn-height* 0.0) *cn-height* 100.0))
+
+;; entmake one marker entity (ed starts with its (0 . type)); returns ename or nil
+(defun cn-mark-make (ed kind svc)
+  (regapp "CHWNET_MARK")
+  (if (entmake (append ed (list (cons 8 (cn-mark-lay)) '(67 . 0)   ; model space
+                                (list -3 (list "CHWNET_MARK" (cons 1000 kind) (cons 1000 svc))))))
+    (entlast)
+    nil
   )
+)
+
+;; Erase ChwNet markers whose kind is in kinds (and svc = svc unless svc is nil).
+;; A locked marker layer is unlocked for the erase and locked again, so markers
+;; never pile up.
+(defun cn-mark-erase (kinds svc / ss i e xd lays lyrs lo relock)
+  (setq ss (ssget "_X" '((-3 ("CHWNET_MARK"))))
+        i  0)
+  (if ss
+    (progn
+      (repeat (sslength ss)
+        (setq e  (ssname ss i)
+              i  (1+ i)
+              xd (cdr (assoc "CHWNET_MARK" (cdr (assoc -3 (entget e '("CHWNET_MARK")))))))
+        (if (and xd (member (cdr (nth 0 xd)) kinds)
+                 (or (null svc) (= (cdr (nth 1 xd)) svc)))
+          (setq lays (cons e lays)))
+      )
+      (setq lyrs (vla-get-Layers (vla-get-ActiveDocument (vlax-get-acad-object))))
+      (foreach nm (mapcar '(lambda (x) (cdr (assoc 8 (entget x)))) lays)
+        (if (and (not (member nm relock))
+                 (not (vl-catch-all-error-p (setq lo (vl-catch-all-apply 'vla-Item (list lyrs nm)))))
+                 (= (vla-get-Lock lo) :vlax-true))
+          (progn
+            (vl-catch-all-apply 'vla-put-Lock (list lo :vlax-false))
+            (setq relock (cons nm relock))))
+      )
+      (foreach x lays (vl-catch-all-apply 'entdel (list x)))
+      (foreach nm relock
+        (vl-catch-all-apply 'vla-put-Lock (list (vla-Item lyrs nm) :vlax-true)))
+    )
+  )
+  (princ)
+)
+
+;; X of half-size size at WCS point pt
+(defun cn-mark-x (pt size color kind svc / x y)
+  (if (= *cn-mark-on* "1")
+    (progn
+      (setq x (car pt) y (cadr pt))
+      (cn-mark-make (list '(0 . "LINE") (cons 62 color)
+                          (list 10 (- x size) (- y size) 0.0) (list 11 (+ x size) (+ y size) 0.0))
+                    kind svc)
+      (cn-mark-make (list '(0 . "LINE") (cons 62 color)
+                          (list 10 (- x size) (+ y size) 0.0) (list 11 (+ x size) (- y size) 0.0))
+                    kind svc)
+    )
+  )
+)
+
+(defun cn-mark-line (a b color kind svc)
+  (if (= *cn-mark-on* "1")
+    (cn-mark-make (list '(0 . "LINE") (cons 62 color)
+                        (list 10 (car a) (cadr a) 0.0) (list 11 (car b) (cadr b) 0.0))
+                  kind svc)
+  )
+)
+
+(defun cn-mark-text (pt text h color kind svc)
+  (if (= *cn-mark-on* "1")
+    (cn-mark-make (list '(0 . "TEXT") (cons 62 color)
+                        (list 10 (car pt) (cadr pt) 0.0) (cons 40 (float h)) (cons 1 text))
+                  kind svc)
+  )
+)
+
+;; Rebuild the terminal markers: X + "room gpm" label per stored terminal.
+;; The label shows the room tag's whole GPM (shared between its connected
+;; terminals at sizing) or the typed flow.
+(defun cn-mark-terminals (terms / sz e gpm txt col)
+  (cn-mark-erase '("T") nil)
+  (if (= *cn-mark-on* "1")
+    (progn
+      (setq sz (cn-mark-size))
+      (foreach tm terms
+        (setq col 3 gpm nil e nil)
+        (cond
+          ((>= (cadddr tm) 0.0)
+           (setq col 2
+                 txt (strcat (rtos (cadddr tm) 2 *cn-prec*) " gpm (typed)")))
+          ((and (/= (caddr tm) "") (setq e (handent (caddr tm))) (entget e)
+                (setq gpm (cn-roomtag-gpm e)))
+           (setq txt (strcat (cn-roomtag-name e) " " (rtos gpm 2 *cn-prec*) " gpm")))
+          (T
+           (setq col 1 txt "room tag missing"))
+        )
+        (cn-mark-x (list (car tm) (cadr tm)) (* 0.5 sz) col "T" "")
+        (cn-mark-text (list (+ (car tm) (* 0.7 sz)) (+ (cadr tm) (* 0.2 sz)))
+                      txt (* 0.5 sz) col "T" "")
+      )
+    )
+  )
+  (princ)
 )
 
 ;; Index of the stored terminal nearest pt within radius, or nil
@@ -134,6 +251,7 @@
       (if (= kw "Yes")
         (progn
           (cn-set-terminals nil)
+          (cn-mark-erase '("T" "U") nil)   ; their markers go too
           (cn-log-event "INFO" "TERMS_CLEARED" (list (cons "count" n)))
           (princ (strcat "\n" (itoa n) " terminal(s) deleted. Riser points are kept."))
           n
@@ -145,14 +263,16 @@
 )
 
 ;; Interactive terminal editing. Returns (added removed).
-(defun cn-pick-terminals (/ terms pt wpt term keepGoing added removed idx)
+(defun cn-pick-terminals (/ terms pt wpt term keepGoing added removed idx dirty)
   (setq terms     (cn-get-terminals)
         added     0
         removed   0
+        dirty     T
         keepGoing T)
-  (princ (strcat "\n" (itoa (length terms)) " terminal(s) stored in this drawing (green = room tag, yellow = typed flow)."))
+  (princ (strcat "\n" (itoa (length terms)) " terminal(s) stored in this drawing (green = room tag, yellow = typed flow; markers on the marker layer)."))
   (while keepGoing
-    (cn-show-terminals terms)
+    (if dirty (cn-mark-terminals terms))   ; persistent X + label, only after a change
+    (setq dirty nil)
     (initget "Remove Done")
     (setq pt (getpoint "\nTerminal point (supply connection) [Remove/Done] <Done>: "))
     (cond
@@ -169,7 +289,8 @@
                  (list (cons "x" (car (nth idx terms))) (cons "y" (cadr (nth idx terms)))
                        (cons "tag_handle" (caddr (nth idx terms)))))
                (setq terms   (vl-remove (nth idx terms) terms)
-                     removed (1+ removed))
+                     removed (1+ removed)
+                     dirty   T)
                (cn-set-terminals terms)
              )
              (princ "\nNo terminal there.")
@@ -182,7 +303,8 @@
        (if term
          (progn
            (setq terms (append terms (list term))
-                 added (1+ added))
+                 added (1+ added)
+                 dirty T)
            (cn-set-terminals terms)
          )
        ))

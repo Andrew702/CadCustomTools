@@ -11,6 +11,7 @@ chwnet_dlg : dialog {
     : popup_list { key = "r_layer";   label = "Return pipes:";  width = 40; }
     : popup_list { key = "tag_layer";  label = "Pipe size tags:"; width = 40; }
     : popup_list { key = "vtag_layer"; label = "Valve labels:";   width = 40; }
+    : popup_list { key = "mark_layer"; label = "Markers:";        width = 40; }
   }
 
   : boxed_column {

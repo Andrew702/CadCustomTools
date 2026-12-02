@@ -16,6 +16,8 @@
 (if (not (boundp '*cn-pipe-min-idx*)) (setq *cn-pipe-min-idx* 0))
 (if (not (boundp '*cn-tag-svc*))    (setq *cn-tag-svc*    "S"))     ; size tags on one service: "S" / "R"
 (if (not (boundp '*cn-tag-tiein*))  (setq *cn-tag-tiein*  "0"))     ; tag tie-in runs (unit -> first tee)?
+(if (not (boundp '*cn-mark-layer*)) (setq *cn-mark-layer* "CHWMarkers")) ; persistent markers, created no-plot
+(if (not (boundp '*cn-mark-on*))    (setq *cn-mark-on*    "1"))     ; "0" = no markers (zwtest)
 ;; Branches...: return point offset along the header, fittings, valve box
 (if (not (boundp '*cn-ret-offset*)) (setq *cn-ret-offset* 480.0))  ; mm
 (if (not (boundp '*cn-fit-scale*))  (setq *cn-fit-scale*  1.657))  ; NOVA drawing's tie-in scale
