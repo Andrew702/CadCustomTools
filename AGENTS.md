@@ -10,6 +10,25 @@ ZWCAD AutoLISP tools by Andrew Hany: HVAC room tagging (`HvacRoom`), NFPA 13 spr
 - Not asked: what the code or this file already decides (namespaces, loader pattern, logging envelope, existing patterns). Follow it and name it in Assumptions.
 - If an answer changes an earlier decision, say what it changes before continuing.
 
+## Delegation (orchestrator / worker)
+The agent planning the work is the **orchestrator**. It can hand well-specified pieces to a cheaper **worker** model (which one: `CLAUDE.md` for Claude Code).
+- A plan for a new tool or new files has a "Delegation" table right after Assumptions. Optional in other plans. Andrew approves it with the plan.
+  ```
+  | Task | Owner | Check | Why safe |
+  | Loader + log wrapper from SmartFilter | worker | hook | mechanical copy + rename |
+  | <pfx>_calc.lsp area rules             | orchestrator | - | geometry decision |
+  | README / skill / root README rows     | worker | hook + diff skim | no logic |
+  ```
+- Delegate only tasks whose every decision is already confirmed in Assumptions. A worker cannot ask Andrew; it would guess.
+- Delegate by risk, not size:
+  - **Worker, hook only:** loader block / `<pfx>_log.lsp` copied from SmartFilter with the prefix renamed, the four-place command docs, the `cad-debug-analyzer` glob row and invariant section from a given list, `tools/zwcad_test` case boilerplate, read-only searches.
+  - **Worker, then `autolisp-reviewer`:** a `src/` function with a written spec (inputs, outputs, edge cases, locals), a static DCL layout from a sketch.
+  - **Orchestrator only:** design, geometry/routing and NFPA logic, anything in `common/`, reactors, `*error*` handlers, wiring modules together, the final diff review.
+- "Without revision" means the orchestrator doesn't re-read it. The edit hook and, before commit, `autolisp-reviewer` still check every change.
+- One file, one writer: two workers never edit the same file at once.
+- The brief is the contract: files to touch, the file to copy from, names/prefix, and what done means (e.g. hook reports 0 problems). Nothing else is assumed known.
+- If a worker reports a question or an ambiguity, the orchestrator takes it to Andrew; it does not let the worker pick.
+
 ## Git
 - Always work on `main`. Don't create branches.
 - Commit only when Andrew asks. Stage specific paths, never `git add -A` blindly.
