@@ -1,6 +1,6 @@
 ---
 name: fire-sprinkler
-description: Technical documentation and debugging reference for the ZWCAD FireSprinkler AutoLISP tool (FFSPRINKLER, FFAPPEND, FFEXPORT, FFDEBUG). Use when modifying, troubleshooting, or auditing NFPA 13 sprinkler calculations, FFSPRINKLER_DATA XDATA, ROOMTAG_DATA cross-compatibility, or FireSprinkler JSONL debug logs.
+description: Technical documentation and debugging reference for the ZWCAD FireSprinkler AutoLISP tool (FFSPRINKLER, FFAPPEND, FFEXPORT, FFDEBUG, and the stand-alone FFUNAPPEND cleanup). Use when modifying, troubleshooting, or auditing NFPA 13 sprinkler calculations, FFSPRINKLER_DATA XDATA, ROOMTAG_DATA cross-compatibility, or FireSprinkler JSONL debug logs.
 ---
 
 # FireSprinkler (ZWCAD AutoLISP Tool — NFPA 13)
@@ -29,6 +29,7 @@ All symbols use the isolated `ff-` / `*ff-*` namespace so `FireSprinkler` coexis
 - `FFAPPEND`: Selects existing `HvacRoom` / area `MTEXT` tags and, for each, creates a **separate** sprinkler MTEXT just below it (Top-Center at bbox centre, half a text height below; text height copied from the source tag; dialog MTEXT layer). The source tag is never modified. The new tag's `FFSPRINKLER_DATA` stores the source handle (1005); re-running updates that linked tag's text and XDATA in place (position kept) instead of creating a duplicate. Selecting a **sprinkler tag** instead recalculates that tag itself with the last dialog settings (`ff-read-self-info`): FFAPPEND tags take name/area from their linked HVAC tag while it exists (`source = "LINKED_TAG"`), else from their own XDATA (`"OWN_XDATA"`, link kept); FFSPRINKLER Pick Rooms tags use their own XDATA. Every updated or refreshed tag goes through `ct-update-tag` (XDATA, then text, then layer = dialog MTEXT layer, `<Current>` = CLAYER); position and height are kept.
 - `FFEXPORT`: Directly exports selected (or all) `FFSPRINKLER_DATA` tags to `FireSprinklers.csv`.
 - `FFDEBUG`: Interactive debug logger control `[On/Off/Path/Clear/Status] <Status>`.
+- `FFUNAPPEND` (`FireSprinkler/FFUnappend.lsp`, loaded separately, not by the entry file): whole-drawing cleanup of old in-place appended tags. For every MTEXT with `ROOMTAG_DATA`, strips `Sprinklers: <N>` and its separator (`\P` or spaces) and drops `FFSPRINKLER_DATA`, keeping `ROOMTAG_DATA`; tags without `ROOMTAG_DATA` are never touched. One undo mark. Kept on purpose because the FFAPPEND batch (`ff_cad.lsp`) skips such tags and HvacRoom's `rt-select-room-tag` (tag Update, `HVACEDIT`) refuses them, both telling the user to run it. Deliberate exceptions to the tool conventions: self-contained (no `common/`; its helpers use their own `ffu-` prefix), and no log run, so its `*error*` only ends the undo mark.
 
 ## NFPA 13 Coverage Presets & Formula
 

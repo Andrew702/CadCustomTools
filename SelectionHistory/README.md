@@ -22,6 +22,7 @@ Automatic 5-slot selection history for ZWCAD. Silently records your last 5 objec
 | `SH` / `SELHIST` | Outside a command | Opens the **Selection History** dialog showing slots `#1`–`#5` (newest first) with live counts, source, and object-type summaries. Double-click a row or click `1`–`5` to recall. |
 | `SH1` – `SH5` | Outside a command | Immediately recalls Slot `#1` (most recent) through `#5` with active pickfirst grips (`sssetfirst`). |
 | `(sh 1)` – `(sh 5)` | Inside any `Select objects:` prompt | Transparently returns the slot's selection set directly to the running command (e.g., `MOVE` → `Select objects: (sh 2)`). Short aliases `(sh1)`–`(sh5)` also work. |
+| `SHDEBUG` | Outside a command | Debug log control: `On` / `Off` / `Path` / `Clear` / `Status` (see Debug Logging). |
 
 ## Behavior & Notes
 
@@ -31,6 +32,13 @@ Automatic 5-slot selection history for ZWCAD. Silently records your last 5 objec
 - **Erased entities:** Selections are stored by entity handle (avoiding AutoLISP's 128-selection-set limit). Erased entities are automatically skipped on recall and reported on the command line.
 - **Performance guard:** Selections larger than 5,000 entities (configurable via `*sh-max-entities*`) are skipped to prevent lag on `Ctrl+A` in massive drawings.
 - **Per-drawing scope:** History is stored in memory per open drawing and resets when the drawing is closed.
+
+## Debug Logging
+
+Commands and reactor activity are written to `SelectionHistory/logs/selectionhistory_YYYYMMDD.jsonl` (gitignored; falls back to `TEMPPREFIX` if the folder is read-only). Logging is on by default; use `SHDEBUG` to turn it off, show the path, or clear old files.
+
+- Reactor stream (`cmd` = `REACTOR`): reactor install, each selection pushed or skipped (duplicate, suppressed, over the entity limit), pickfirst buffering and command start/end decisions, and `REACTOR_ERROR` for errors inside a reactor.
+- Command stream (`SH`, `SH1`–`SH5`, `(sh)`): `RUN_START` / `RUN_END` / `ERROR`, plus `DIALOG_CLOSE` / `DIALOG_ERROR` for the picker.
 
 ## Known CAD / AutoLISP Limitations
 

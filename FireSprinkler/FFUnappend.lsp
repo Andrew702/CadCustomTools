@@ -1,12 +1,13 @@
 ;;; ==========================================================================
-;;; FireSprinkler/FFUnappend.lsp - TEMPORARY one-off cleanup (ZWCAD)
+;;; FireSprinkler/FFUnappend.lsp - old-drawing cleanup (ZWCAD), loaded separately
 ;;; Commands: FFUNAPPEND
 ;;;
 ;;; Removes the old in-place "Sprinklers: N" append from HvacRoom tags across
 ;;; the whole drawing: strips the text (and its separator) and drops the
 ;;; FFSPRINKLER_DATA XDATA, keeping ROOMTAG_DATA. Tags without ROOMTAG_DATA
 ;;; (made by FFSPRINKLER itself) are never touched. One undo group: U reverts.
-;;; Self-contained (no common/). Delete this file after use.
+;;; Self-contained (no common/, no log run). Kept: FFAPPEND skips such old
+;;; tags and HvacRoom's tag Update / HVACEDIT refuse them, pointing here.
 ;;; ==========================================================================
 
 (vl-load-com)

@@ -1,4 +1,4 @@
-"""PostToolUse hook: validate edited ZWCAD AutoLISP / DCL files.
+"""PostToolUse hook: validate edited CadCustomTools files.
 
 Wired up in .claude/settings.json (Claude Code):
 stdin {"tool_input": {"file_path": ...}}; feedback = exit code 2 + stderr.
@@ -13,6 +13,12 @@ Checks:
           Files under <Tool>/src/: no defun whose body is a copy of one in
           common/ (put shared code in common/, see the common-runtime skill).
 - *.dcl : braces and parentheses balance; strings and /* */ comments closed.
+- *.py  : compiles (syntax only; nothing is imported or run).
+- Command lists (AGENTS.md "four places"): every (defun c:NAME) of a tool is
+          named in the entry header, <Tool>/README.md, the root README.md and
+          the tool skill. Runs for the tool(s) an edited .lsp/.md belongs to:
+          a tool file -> that tool, a tool skill -> its tool, the root
+          README.md -> every tool. Ranges such as `SH1`-`SH5` count.
 """
 import json
 import os
@@ -198,20 +204,133 @@ def check_dcl(path):
 
 
 # --------------------------------------------------------------------------
+# Python
+# --------------------------------------------------------------------------
+
+def check_py(path):
+    src = open(path, encoding="utf-8", errors="replace").read()
+    try:
+        compile(src, path, "exec")
+    except SyntaxError as e:
+        return ["line {}: {}".format(e.lineno, e.msg)]
+    return []
+
+
+# --------------------------------------------------------------------------
+# Command lists across the four places
+# --------------------------------------------------------------------------
+
+def read(path):
+    try:
+        return open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return None
+
+
+def tools():
+    """Top-level folders <Tool> that hold <Tool>/<Tool>.lsp."""
+    return sorted(d for d in os.listdir(REPO)
+                  if os.path.isfile(os.path.join(REPO, d, d + ".lsp")))
+
+
+def tool_skills():
+    """{Tool: skill folder}, from 'ZWCAD <Tool> AutoLISP tool' in a skill's description."""
+    found = {}
+    sdir = os.path.join(REPO, ".claude", "skills")
+    if os.path.isdir(sdir):
+        for name in os.listdir(sdir):
+            text = read(os.path.join(sdir, name, "SKILL.md")) or ""
+            m = re.search(r"^description:.*?ZWCAD (\w+) AutoLISP tool", text, re.M)
+            if m:
+                found[m.group(1)] = name
+    return found
+
+
+def doc_names(text):
+    """Upper-case names in a doc, with ranges like SH1-SH5 expanded."""
+    up = text.upper()
+    names = set(re.findall(r"[A-Z0-9_]+", up))
+    for stem, lo, hi in re.findall(r"\b([A-Z]+)(\d+)`?\s*(?:-|–|TO)\s*`?\1(\d+)\b", up):
+        names.update("{}{}".format(stem, k) for k in range(int(lo), int(hi) + 1))
+    return names
+
+
+def check_commands(tool, skills):
+    tdir = os.path.join(REPO, tool)
+    cmds = set()
+    for root, dirs, names in os.walk(tdir):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "logs"]
+        for f in names:
+            if f.lower().endswith(".lsp"):
+                _, code = scan_lisp(read(os.path.join(root, f)) or "")
+                cmds |= {m.upper() for m in re.findall(r"\(\s*defun\s+c:([^\s()]+)", code, re.I)}
+    places = [("{}/README.md".format(tool), os.path.join(tdir, "README.md")),
+              ("README.md", os.path.join(REPO, "README.md"))]
+    if tool in skills:
+        sk = ".claude/skills/{}/SKILL.md".format(skills[tool])
+        places.append((sk, os.path.join(REPO, sk)))
+    problems = [] if tool in skills else ["no skill whose description says 'ZWCAD {} AutoLISP tool'".format(tool)]
+    for label, path in places:
+        text = read(path)
+        if text is None:
+            problems.append("{} is missing".format(label))
+            continue
+        missing = sorted(cmds - doc_names(text))
+        if missing:
+            problems.append("{} doesn't name: {}".format(label, ", ".join(missing)))
+    return problems
+
+
+def related_tools(rel, all_tools, skills):
+    """Tools whose command lists an edit of repo path rel can affect."""
+    low = rel.lower()
+    if not low.endswith((".lsp", ".md")):
+        return set()
+    if low == "readme.md":
+        return set(all_tools)
+    first = rel.split("/")[0]
+    if first in all_tools:
+        return {first}
+    m = re.match(r"\.claude/skills/([^/]+)/skill\.md$", low)
+    if m:
+        return {t for t, s in skills.items() if s.lower() == m.group(1)}
+    return set()
+
+
+# --------------------------------------------------------------------------
+
+def rel_path(path):
+    return os.path.relpath(os.path.abspath(path), REPO).replace("\\", "/")
+
 
 def check(path):
-    norm = os.path.abspath(path).replace("\\", "/")
-    rel = os.path.relpath(norm, REPO).replace("\\", "/")
-    low = norm.lower()
+    rel = rel_path(path)
+    low = rel.lower()
     if low.endswith(".lsp"):
         return check_lsp(path, rel)
     if low.endswith(".dcl"):
         return check_dcl(path)
+    if low.endswith(".py"):
+        return check_py(path)
     return []
 
 
-def report(path, problems):
-    print("{} check failed:\n- {}".format(os.path.basename(path), "\n- ".join(problems)), file=sys.stderr)
+def check_command_lists(paths):
+    """[(label, problems)] for the tools the given paths belong to."""
+    all_tools, skills = tools(), tool_skills()
+    wanted = set()
+    for p in paths:
+        wanted |= related_tools(rel_path(p), all_tools, skills)
+    out = []
+    for t in sorted(wanted):
+        problems = check_commands(t, skills)
+        if problems:
+            out.append(("{} command lists".format(t), problems))
+    return out
+
+
+def report(name, problems):
+    print("{} check failed:\n- {}".format(name, "\n- ".join(problems)), file=sys.stderr)
 
 
 def main():
@@ -220,8 +339,10 @@ def main():
         for arg in sys.argv[1:]:
             if os.path.isdir(arg):
                 for root, dirs, names in os.walk(arg):
-                    dirs[:] = [d for d in dirs if not d.startswith(".")]
-                    files += [os.path.join(root, f) for f in names if f.lower().endswith((".lsp", ".dcl"))]
+                    dirs[:] = [d for d in dirs
+                               if d == ".claude" or not (d.startswith(".") or d == "__pycache__")]
+                    files += [os.path.join(root, f) for f in names
+                              if f.lower().endswith((".lsp", ".dcl", ".py", ".md"))]
             else:
                 files.append(arg)
         bad = 0
@@ -229,17 +350,26 @@ def main():
             problems = check(f)
             if problems:
                 bad += 1
-                report(f, problems)
-        print("{} file(s) checked, {} with problems".format(len(files), bad))
-        sys.exit(2 if bad else 0)
+                report(os.path.basename(f), problems)
+        lists = check_command_lists(files)
+        for label, problems in lists:
+            report(label, problems)
+        print("{} file(s) checked, {} with problems, {} tool(s) with command-list gaps"
+              .format(len(files), bad, len(lists)))
+        sys.exit(2 if bad or lists else 0)
 
     data = json.load(sys.stdin)
     path = (data.get("tool_input") or {}).get("file_path") or ""
     if not path or not os.path.isfile(path):
         sys.exit(0)
+    found = []
     problems = check(path)
     if problems:
-        report(path, problems)
+        found.append((os.path.basename(path), problems))
+    found += check_command_lists([path])
+    for label, problems in found:
+        report(label, problems)
+    if found:
         sys.exit(2)
 
 

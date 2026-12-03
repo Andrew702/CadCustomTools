@@ -5,7 +5,7 @@ description: Scaffold a new ZWCAD AutoLISP tool in CadCustomTools (tool folder, 
 
 # New CAD tool
 
-1. **Gather** (ask only for what is missing, in one round, per AGENTS.md):
+1. **Gather** (ask only for what is missing, in rounds of at most 4 questions, per AGENTS.md):
    - what the tool does, and its commands;
    - folder name (`PascalCase`, e.g. `DuctSizer`) and a 2–3 letter prefix that isn't taken (taken: `rt ff sf sh xlk cs cn rg ct`);
    - whether it needs a dialog (static `.dcl` like HvacRoom, or generated like SmartFilter), selection, reactors, XDATA (which app name), or CSV export.

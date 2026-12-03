@@ -1,6 +1,6 @@
 # CadCustomTools
 
-ZWCAD AutoLISP tools by Andrew Hany: HVAC room tagging (`HvacRoom`), NFPA 13 sprinkler counts (`FireSprinkler`), a Revit-style selection filter (`SmartFilter`), selection history (`SelectionHistory`), Xref selection lock (`XrefLock`) a Revit-style Create Similar (`CreateSimilar`), CHW network sizing (`ChwNet`) and room name + area tags without HVAC (`RoomTag`). Setup and how the agent kit is wired: `project-setup` skill. Shared runtime: `common-runtime` skill.
+ZWCAD AutoLISP tools by Andrew Hany: HVAC room tagging (`HvacRoom`), NFPA 13 sprinkler counts (`FireSprinkler`), a Revit-style selection filter (`SmartFilter`), selection history (`SelectionHistory`), Xref selection lock (`XrefLock`), a Revit-style Create Similar (`CreateSimilar`), CHW network sizing (`ChwNet`) and room name + area tags without HVAC (`RoomTag`). Setup and how the agent kit is wired: `project-setup` skill. Shared runtime: `common-runtime` skill.
 
 ## Decisions go through Andrew
 - Don't assume. Anything not settled by the request, the code or this file is asked: dimensions, defaults, hazard class, which elements, scope.
@@ -17,9 +17,9 @@ The agent planning the work is the **orchestrator**. It can hand well-specified 
   | Task | Owner | Check | Why safe |
   | Loader + log wrapper from SmartFilter | lisp-worker  | hook                     | mechanical copy + rename |
   | <pfx>_calc.lsp area rules             | orchestrator | hook + autolisp-reviewer | geometry decision |
-  | README / skill / root README rows     | lisp-worker  | hook + diff skim         | no logic |
+  | README / skill / root README rows     | lisp-worker  | hook                     | no logic; hook checks command lists |
   ```
-- Agent coverage: every worker row names an existing worker agent, and every reviewed row an existing reviewer agent. Agents come in pairs per environment, `<env>-worker` / `<env>-reviewer` (AutoLISP/DCL: `lisp-worker` / `autolisp-reviewer`).
+- Agent coverage: every worker row names an existing worker agent, and every reviewed row an existing reviewer agent. Agents come in pairs per environment, `<env>-worker` / `<env>-reviewer` (AutoLISP/DCL: `lisp-worker` / `autolisp-reviewer`; `lisp-worker` also writes `tools/zwcad_test/cases/*.py`).
 - If no agent covers a row's language or runtime, the plan adds an "Agent kit changes" table after Delegation. Andrew approves it with the plan; the agents are created with the `new-agent` skill before anything is delegated to them.
   ```
   | Agent | Kind | Model | Tools | Scope | Automated check |
@@ -32,7 +32,7 @@ The agent planning the work is the **orchestrator**. It can hand well-specified 
   - **Worker, hook only:** loader block / `<pfx>_log.lsp` copied from SmartFilter with the prefix renamed, the four-place command docs, the `cad-debug-analyzer` glob row and invariant section from a given list, `tools/zwcad_test` case boilerplate, read-only searches.
   - **Worker, then `autolisp-reviewer`:** a `src/` function with a written spec (inputs, outputs, edge cases, locals), a static DCL layout from a sketch.
   - **Orchestrator only:** design, geometry/routing and NFPA logic, anything in `common/`, reactors, `*error*` handlers, wiring modules together, the final diff review.
-- "Without revision" means the orchestrator doesn't re-read it. The edit hook and, before commit, `autolisp-reviewer` still check every change.
+- "Without revision" means the orchestrator doesn't re-read it. The edit hook still checks every file type it covers, and before commit the environment's reviewer (`autolisp-reviewer` for AutoLISP/DCL) reviews the whole diff.
 - One file, one writer: two workers never edit the same file at once.
 - The brief is the contract: files to touch, the file to copy from, names/prefix, and what done means (e.g. hook reports 0 problems). Nothing else is assumed known.
 - If a worker reports a question or an ambiguity, the orchestrator takes it to Andrew; it does not let the worker pick.
@@ -44,8 +44,8 @@ The agent planning the work is the **orchestrator**. It can hand well-specified 
 
 ## Runtime
 - ZWCAD AutoLISP / Visual LISP (`vl-load-com`), DCL dialogs. No external dependencies.
-- `tools/` is CPython 3 dev tooling (edit hook); it never runs in ZWCAD.
-- The edit hook (`tools/hooks/check_lsp.py`) checks every edited `.lsp` / `.dcl`: bracket balance, closed strings/comments, entry-file `Commands:` header, and copies of `common/` functions. Fix what it reports. Run it over the repo with `python tools/hooks/check_lsp.py .`
+- `tools/` is CPython 3 dev tooling; it never runs in ZWCAD: the edit hook (stdlib only) and the `zwcad_test` harness (needs `pywin32`).
+- The edit hook (`tools/hooks/check_lsp.py`) checks every edited `.lsp` / `.dcl` (bracket balance, closed strings/comments, entry-file `Commands:` header, copies of `common/` functions) and `.py` (syntax). After an edit to a tool's `.lsp`, its README, its skill or the root README, it also checks that every command is named in all four places. Fix what it reports. Run it over the repo with `python tools/hooks/check_lsp.py .`
 
 ## Layout
 - `common/ct_*.lsp`: shared runtime (`ct-` prefix) loaded by every tool: JSONL logger, number/area math, layer/area/preview CAD helpers, CSV/sort, counters, dialog list helpers. See the `common-runtime` skill.

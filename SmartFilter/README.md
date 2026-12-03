@@ -18,6 +18,7 @@ Revit-style smart selection filter for ZWCAD. Quickly narrow any selection set b
 ## Commands
 
 - `SF` (short alias) / `SMARTFILTER` — Filters the current pickfirst selection (or prompts you to select objects if none are pre-selected).
+- `SFDEBUG` — Debug log control: `On` / `Off` / `Path` / `Clear` / `Status` (see Debug Logging).
 
 ## Workflow
 
@@ -30,6 +31,14 @@ Revit-style smart selection filter for ZWCAD. Quickly narrow any selection set b
    - Watch the live `"Selected: X of Y objects"` counter update as you toggle.
 4. Click **OK** (or press **Enter**) to keep only the checked objects selected with active grips (`sssetfirst`), ready for `MOVE`, `COPY`, `DELETE`, `PROPERTIES`, etc.
 5. Click **Cancel** (or press **Esc**) to abort and preserve your original pre-selection.
+
+## Debug Logging
+
+Every run is written to `SmartFilter/logs/smartfilter_YYYYMMDD.jsonl` (gitignored; falls back to `TEMPPREFIX` if the folder is read-only). Logging is on by default; use `SFDEBUG` to turn it off, show the path, or clear old files.
+
+- `RUN_START` / `RUN_END` / `ERROR`: whether a pickfirst selection was used, **Break down by Layer**, outcome, total and selected counts, elapsed time.
+- `SELECTION_INPUT`, `GROUPS_BUILT`: where the selection came from and how it was grouped by type and layer.
+- `DIALOG_CLOSE`, `DIALOG_ERROR`, `FILTER_APPLIED`, `FILTER_CANCELLED`: what the dialog returned and what was kept selected.
 
 ## Supported Object Types
 

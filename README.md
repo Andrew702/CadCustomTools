@@ -8,7 +8,7 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 | --- | --- | --- | --- |
 | [HvacRoom](HvacRoom/README.md) | `HvacRoom/HvacRoom.lsp` | `HVACROOM`, `HVACAPPEND`, `HVACEDIT`, `HVACROOMEXPORT`, `RTDEBUG` | Xref-compatible room area tagger with scaling, bias, rounding, Chilled Water Flow (GPM), pipe diameter sizing (`EDRC-STD-H-PD-001`), exterior wall areas by orientation for Carrier HAP, in-place update of existing tags, manual tag editing (`HVACEDIT`), HVAC tags above FireSprinkler room tags (batch append), layer selection, and Excel CSV export |
 | [RoomTag](RoomTag/README.md) | `RoomTag/RoomTag.lsp` | `ROOMTAG`, `ROOMTAGEDIT`, `ROOMTAGEXPORT`, `RGDEBUG` | HvacRoom without the HVAC calculations: names rooms and places a name + area tag (area line optional, **Show Area in Label**), keeps the boundary polyline if asked, scaling, bias, rounding, in-place update, manual tag editing (`ROOMTAGEDIT`), layer selection and Excel CSV export. Own XDATA `ROOMAREA_DATA`, so HVAC, FireSprinkler and ChwNet tools ignore its tags |
-| [FireSprinkler](FireSprinkler/README.md) | `FireSprinkler/FireSprinkler.lsp` | `FFSPRINKLER`, `FFAPPEND`, `FFEXPORT`, `FFDEBUG` | Xref-compatible room area tagger with NFPA 13 hazard presets (`Light`, `Ordinary`, `Extra`, `Custom`), rounded-up sprinkler count, NFPA 13 pipe-schedule pipe size, separate sprinkler tags under HVAC room tags (batch append), layer selection, and Excel CSV export |
+| [FireSprinkler](FireSprinkler/README.md) | `FireSprinkler/FireSprinkler.lsp` | `FFSPRINKLER`, `FFAPPEND`, `FFEXPORT`, `FFDEBUG`; `FFUNAPPEND` (old-drawing cleanup, load `FireSprinkler/FFUnappend.lsp` separately) | Xref-compatible room area tagger with NFPA 13 hazard presets (`Light`, `Ordinary`, `Extra`, `Custom`), rounded-up sprinkler count, NFPA 13 pipe-schedule pipe size, separate sprinkler tags under HVAC room tags (batch append), layer selection, and Excel CSV export |
 | [SmartFilter](SmartFilter/README.md) | `SmartFilter/SmartFilter.lsp` | `SF`, `SMARTFILTER`, `SFDEBUG` | Revit-style interactive selection filter with live object-type & per-layer checkboxes, counts, Check All / Check None / Invert, and pickfirst grip support |
 | [SelectionHistory](SelectionHistory/README.md) | `SelectionHistory/SelectionHistory.lsp` | `SH`, `SELHIST`, `SH1`–`SH5`, `(sh 1)`–`(sh 5)`, `SHDEBUG` | Automatic 5-slot selection history tracking selections both outside and inside commands via reactors, with quick commands, DCL picker, and transparent mid-command recall |
 | [CreateSimilar](CreateSimilar/README.md) | `CreateSimilar/CreateSimilar.lsp` | `CS`, `CREATESIMILAR`, `CSSETTINGS`, `CSDEBUG` | Revit-style Create Similar: pick an object and its draw command starts with the source's layer, color, linetype, lineweight, transparency and type settings, repeating until Esc; configurable XDATA copy; COPY fallback for types without a draw command |
@@ -23,9 +23,9 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 | `<Tool>/<Tool>.lsp` | Entry point: finds the repo root, loads `common/`, then the tool's `src/` modules, and defines the commands |
 | `<Tool>/src/` | Tool-only modules (`<prefix>_*.lsp`, `.dcl`) |
 | `<Tool>/logs/` | JSONL debug logs (gitignored) |
-| `tools/zwcad_test/` | ZWCAD test harness: drives the running ZWCAD over COM in a blank drawing, runs per-tool case suites (`python tools/zwcad_test/zwtest.py <suite>`) |
-| `tools/hooks/check_lsp.py` | Validator for `.lsp` / `.dcl` (bracket balance, header command lists, copies of `common/` code). Run `python tools/hooks/check_lsp.py .` |
-| `AGENTS.md`, `CLAUDE.md`, `.claude/` | AI agent rules, skills, subagent, and Claude Code settings |
+| `tools/zwcad_test/` | ZWCAD test harness (needs `pywin32`): drives the running ZWCAD over COM in a blank drawing, runs per-tool case suites (`python tools/zwcad_test/zwtest.py <suite>`) |
+| `tools/hooks/check_lsp.py` | Validator (stdlib only) for `.lsp` / `.dcl` (bracket balance, header command lists, copies of `common/` code), `.py` syntax, and each tool's commands across the entry header, tool README, root README and tool skill. Run `python tools/hooks/check_lsp.py .` |
+| `AGENTS.md`, `CLAUDE.md`, `.claude/` | AI agent rules, skills, subagents, and Claude Code settings |
 
 ## Debug Logging
 
@@ -41,11 +41,12 @@ Project rules are in [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) imports them
 - [common-runtime](.claude/skills/common-runtime/SKILL.md): the shared `ct-` API, logger registry, and what belongs in `common/`
 - [cad-debug-analyzer](.claude/skills/cad-debug-analyzer/SKILL.md): finding and auditing `<Tool>/logs/*.jsonl` runs for errors or illogical behavior
 - [new-cad-tool](.claude/skills/new-cad-tool/SKILL.md): scaffolding a new tool
+- [new-agent](.claude/skills/new-agent/SKILL.md): creating a worker/reviewer subagent for a new environment
 - [zwcad-test](.claude/skills/zwcad-test/SKILL.md): running and extending the automated ZWCAD test harness
 - [ship-tool](.claude/skills/ship-tool/SKILL.md): review and commit (started only by `/ship-tool`)
 - [project-setup](.claude/skills/project-setup/SKILL.md): machine setup and how the kit is wired
 
-Subagent: [autolisp-reviewer](.claude/agents/autolisp-reviewer.md), a read-only AutoLISP/ZWCAD code reviewer used before commits. The edit hook `tools/hooks/check_lsp.py` runs after every agent edit.
+Subagents: [autolisp-reviewer](.claude/agents/autolisp-reviewer.md), a read-only AutoLISP/ZWCAD code reviewer used before commits, and [lisp-worker](.claude/agents/lisp-worker.md), which takes the delegated rows of a plan (AGENTS.md "Delegation"). The edit hook `tools/hooks/check_lsp.py` runs after every agent edit.
 
 ## Quick Setup in ZWCAD
 

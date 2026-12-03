@@ -10,7 +10,7 @@ Read `AGENTS.md` and the `common-runtime` skill (`.claude/skills/common-runtime/
 
 Check the changed code for:
 
-1. **Locals and namespace.** Every variable assigned with `setq` inside a `defun` must be declared after `/` in its argument list. A missing one leaks a global, and since all tools share one ZWCAD session, it can clobber another tool. Functions and globals must use the tool's prefix (`rt- ff- sf- sh- xlk-`, `ct-` in `common/`), with globals in the form `*pfx-name*`.
+1. **Locals and namespace.** Every variable assigned with `setq` inside a `defun` must be declared after `/` in its argument list. A missing one leaks a global, and since all tools share one ZWCAD session, it can clobber another tool. Functions and globals must use the tool's prefix (`rt- ff- sf- sh- xlk- cs- cn- rg-`, `ct-` in `common/`; AGENTS.md "Conventions" has the current list), with globals in the form `*pfx-name*`.
 2. **Error handling.** Each command defines a local `*error*` that:
    - restores every sysvar the command changes (`CMDECHO`, `OSMODE`, `CLAYER`, `DIMZIN`, `PICKFIRST`...);
    - ends an open `_.UNDO _Begin` group;

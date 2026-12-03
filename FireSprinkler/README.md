@@ -11,11 +11,13 @@ Modal-dialog room area tagger (Xref-compatible) that calculates required fire-fi
 - `src/ff_dialog.lsp` — Dialog callbacks, hazard preset sync, layer dropdowns, live preview, and validation
 - `src/ff_cad.lsp` — Local layer listing, boundary detection, polyline preview, and `MTEXT` + `FFSPRINKLER_DATA` XDATA creation
 - `src/ff_export.lsp` — Natural-sorted Excel-compatible CSV export with `=SUM(...)` totals
+- `FFUnappend.lsp` — Stand-alone cleanup command `FFUNAPPEND` for old drawings (loaded separately, see below)
 
 ## Setup in ZWCAD
 
 1. Add the `CadCustomTools` root folder to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**). Keep the whole repository together: every tool loads shared code from `CadCustomTools/common/`, so a tool folder copied on its own will not load.
 2. Run `APPLOAD` and load `FireSprinkler/FireSprinkler.lsp`.
+3. Only for drawings with old in-place sprinkler counts: `APPLOAD` `FireSprinkler/FFUnappend.lsp` as well (it needs nothing else).
 
 ## Commands
 
@@ -23,6 +25,7 @@ Modal-dialog room area tagger (Xref-compatible) that calculates required fire-fi
 - `FFAPPEND` — Select existing `HvacRoom` tags (or any MTEXT with `Area: <num>`). For each one a **separate** sprinkler tag is placed just below it (same room name, area from the HVAC tag, sprinkler count, pipe size, same text height). The HVAC tag is never changed. Running it again on the same HVAC tags updates their linked sprinkler tags in place (position kept) instead of adding duplicates. If you select a **sprinkler tag** instead (one made by `FFAPPEND` or by Pick Rooms), it is recalculated in place with the last dialog settings; an `FFAPPEND` tag re-reads the area from its HVAC tag if that still exists. Updated tags keep their position and size and move to the dialog's MTEXT layer.
 - `FFEXPORT` — Exports selected (or all) `FFSPRINKLER` tags to a naturally sorted `.csv` file (`Room Name, Room Type, Area (m2), Hazard, Sprinklers, Pipe Size` + `TOTAL` sums).
 - `FFDEBUG` — Debug logger control `[On/Off/Path/Clear/Status]`.
+- `FFUNAPPEND` — Cleans old drawings in one go: removes the old in-place `Sprinklers: N` line that earlier versions appended to `HvacRoom` tags, and drops their `FFSPRINKLER_DATA`, keeping the HVAC data. Tags made by `FFSPRINKLER` itself are never touched. One undo group (`U` reverts). `FFAPPEND` skips such old tags, and HvacRoom's tag Update and `HVACEDIT` refuse them; both tell you to run it. Load `FFUnappend.lsp` separately; it doesn't write debug logs.
 
 ## NFPA 13 Coverage Presets
 
