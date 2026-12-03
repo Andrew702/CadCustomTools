@@ -2,7 +2,9 @@
 ;;; RoomTag/src/rg_edit.lsp - ROOMTAGEDIT: edit one room tag's values in a dialog
 ;;; ==========================================================================
 ;;; The tag's ROOMAREA_DATA and its text are rewritten together (ct-update-tag),
-;;; so ROOMTAGEXPORT sees the edit. Position, height and layer are kept.
+;;; so ROOMTAGEXPORT sees the edit. Position, height, layer and the boundary
+;;; link are kept. Room type is picked from common/room_types.csv; a type not on
+;;; the list is offered as "<type> (not on list)" and kept unless another is picked.
 ;;; ROOMTAG Update recalculates a tag from its room and overwrites these edits.
 
 ;; Constant text that followed the values on the old label, or "".
@@ -47,7 +49,7 @@
 (defun rg-edit-read (/ aStr)
   (setq aStr (vl-string-trim " \t" (get_tile "area")))
   (list (vl-string-trim " \t" (get_tile "name"))
-        (vl-string-trim " \t" (get_tile "rtype"))
+        (ct-dlg-rtype-get "rtype" *rg-edit-rtypes*)
         (if (ct-valid-number-p aStr) (atof aStr))
         (= (get_tile "show_area") "1"))
 )
@@ -106,8 +108,9 @@
           nil
         )
         (progn
+          (set_tile "bndry"     (if *rg-edit-bndry* (cdr *rg-edit-bndry*) ""))
           (set_tile "name"      (nth 0 rec))
-          (set_tile "rtype"     (nth 1 rec))
+          (setq *rg-edit-rtypes* (ct-dlg-rtype-fill "rtype" (nth 1 rec) (ct-rtypes-load)))
           (set_tile "area"      (ct-num-str (nth 2 rec)))
           (set_tile "show_area" (if (nth 3 rec) "1" "0"))
           (rg-edit-sync)
@@ -150,7 +153,12 @@
                              (T " "))
             extra          (rg-edit-old-extra oldText sep rec)
             *rg-edit-extra* extra)
-      (if (setq vals (rg-edit-dialog rec))
+      ;; the linked boundary is highlighted and described while the dialog is open
+      (setq *rg-edit-bndry* (ct-bndry-edit-begin ent *rg-factor* *rg-prec*)
+            vals            (rg-edit-dialog rec))
+      (ct-bndry-edit-end *rg-edit-bndry*)
+      (setq *rg-edit-bndry* nil)
+      (if vals
         (progn
           (setq labelStr (rg-format-label (nth 0 vals) (nth 2 vals) *rg-prec* extra sep (nth 3 vals)))
           (ct-undo-begin)

@@ -2,7 +2,7 @@
 ;;; FireSprinkler/src/ff_cad.lsp - Layers, Boundary Preview & MTEXT/XDATA
 ;;; ==========================================================================
 
-;; Shared helpers used here live in common/ct_cad.lsp (ct-get-local-layers, ct-resolve-layer, ct-get-area-at, ct-get-area-from-ent, ct-show-preview, ct-clear-preview).
+;; Shared helpers used here live in common/ct_cad.lsp (ct-get-local-layers, ct-resolve-layer, ct-get-area-at, ct-get-area-from-ent, ct-show-preview, ct-clear-preview) and common/ct_bndry.lsp (ct-tag-bndry, ct-bndry-tag-with-app, ct-bndry-link-new).
 
 ;; Build the FFSPRINKLER_DATA XDATA app list.
 ;; XDATA layout:
@@ -15,10 +15,11 @@
 ;;   6: (1000 . pipeSched)     - NFPA 13 schedule used: "Light"/"Ordinary"/"Extra"
 ;;   7: (1000 . pipeSize)      - e.g. "1-1/2\"", "40mm", ">3-1/2\""
 ;;   8: (1000 . pipeUnit)      - "inch" or "mm"
-;;   9: (1005 . srcHandle)     - Append tags only: handle of the linked HvacRoom tag
-;; Tags written before v3 carry items 0-5 only.
+;; Tags written before v3 carry items 0-5 only. FFAPPEND tags written before
+;; 2026-12 may carry an old item 9 (1005 . hvacTag), no longer written or read.
+;; The tag's link to its room boundary is a separate app (common/ct_bndry.lsp).
 (defun ff-build-xdata-app (roomName rtype areaM2 hazardLabel covArea sprCount
-                           pipeSched pipeSize pipeUnit srcHandle)
+                           pipeSched pipeSize pipeUnit)
   (append
     (list "FFSPRINKLER_DATA"
       (cons 1000 roomName)
@@ -31,7 +32,6 @@
       (cons 1000 pipeSize)
       (cons 1000 pipeUnit)
     )
-    (if srcHandle (list (cons 1005 srcHandle)) nil)
   )
 )
 
@@ -71,16 +71,12 @@
 ;; Read (list roomName rtype areaM2 source) from an HvacRoom / plain MTEXT tag:
 ;;   1. ROOMTAG_DATA XDATA (from HvacRoom)
 ;;   2. Fallback: parse "Area: <num>" from the MTEXT text string
-;; Returns nil for MTEXT that carries FFSPRINKLER_DATA but no ROOMTAG_DATA
-;; (a sprinkler tag) and for HVAC tags placed by HVACAPPEND (ROOMTAG_DATA with
-;; a 1005 link), so FFAPPEND and HVACAPPEND never chain into duplicates.
+;; Returns nil for MTEXT that carries FFSPRINKLER_DATA (a sprinkler tag).
 (defun ff-read-tag-area-info (ent txt / edata xdList xd areaM2 roomName rtype firstTok spPos)
   (setq edata  (entget ent '("FFSPRINKLER_DATA" "ROOMTAG_DATA"))
         xdList (cdr (assoc -3 edata))
   )
   (cond
-    ;; HVAC tag made by HVACAPPEND whose sprinkler tag still exists: not a source
-    ((ct-xdata-link-alive-p ent "ROOMTAG_DATA") nil)
     ;; Old in-place appended tag (both apps): clean it with FFUNAPPEND first,
     ;; otherwise FFEXPORT would count the room twice
     ((and (assoc "ROOMTAG_DATA" xdList) (assoc "FFSPRINKLER_DATA" xdList)) nil)
@@ -125,47 +121,35 @@
   )
 )
 
-;; Room info for refreshing a sprinkler tag itself:
-;;   (list roomName rtype areaM2 srcHandle source), or nil.
-;; Applies to MTEXT with FFSPRINKLER_DATA and no ROOMTAG_DATA:
-;;   - FFAPPEND tags (1005 link): name/area from the linked HVAC tag while it
-;;     exists (source "LINKED_TAG"), else the tag's own XDATA ("OWN_XDATA");
-;;     the link handle is kept either way.
-;;   - FFSPRINKLER Pick Rooms tags (no link): own XDATA ("OWN_XDATA").
-(defun ff-read-self-info (ent / xdList xd h src rxd)
+;; Room info for refreshing a sprinkler tag itself from its own XDATA:
+;;   (list roomName rtype areaM2), or nil.
+;; Applies to MTEXT with FFSPRINKLER_DATA and no ROOMTAG_DATA.
+(defun ff-read-self-info (ent / xdList xd)
   (setq xdList (cdr (assoc -3 (entget ent '("FFSPRINKLER_DATA" "ROOMTAG_DATA"))))
         xd     (cdr (assoc "FFSPRINKLER_DATA" xdList))
-        h      (cdr (assoc 1005 xd))
   )
-  (cond
-    ((or (null xd) (assoc "ROOMTAG_DATA" xdList)) nil)
-    ((and h
-          (setq src (handent h))
-          (entget src)
-          (setq rxd (cdr (assoc "ROOMTAG_DATA" (cdr (assoc -3 (entget src '("ROOMTAG_DATA")))))))
-          (>= (length rxd) 3)
-          (numberp (cdr (nth 2 rxd)))
-          (> (cdr (nth 2 rxd)) 0.0))
-     (list (cdr (nth 0 rxd)) (cdr (nth 1 rxd)) (cdr (nth 2 rxd)) h "LINKED_TAG")
-    )
-    ((and (>= (length xd) 3)
-          (numberp (cdr (nth 2 xd)))
-          (> (cdr (nth 2 xd)) 0.0))
-     (list (cdr (nth 0 xd)) (cdr (nth 1 xd)) (cdr (nth 2 xd)) h "OWN_XDATA")
-    )
-    (T nil)
+  (if (and xd
+           (not (assoc "ROOMTAG_DATA" xdList))
+           (>= (length xd) 3)
+           (numberp (cdr (nth 2 xd)))
+           (> (cdr (nth 2 xd)) 0.0))
+    (list (cdr (nth 0 xd)) (cdr (nth 1 xd)) (cdr (nth 2 xd)))
+    nil
   )
 )
 
 ;; Prompt for MTEXT tags. With the current (last dialog) settings:
-;;   - HVAC / area tags: create, or update, a separate linked sprinkler tag
-;;     under each one (the HVAC tag itself is never modified);
-;;   - sprinkler tags (FFAPPEND or Pick Rooms): recalculate the tag itself.
+;;   - HVAC / area tags: the sprinkler tag of the same room (the one linked to
+;;     the source tag's boundary) is updated; with none, a new sprinkler tag is
+;;     placed under the source tag and linked to that boundary (a source tag
+;;     without a boundary always gets a new, unlinked tag). The source tag is
+;;     never modified, and no tag stores another tag's handle.
+;;   - sprinkler tags: recalculated from their own XDATA.
 ;; Updated / refreshed tags keep position and height and move to the dialog
 ;; MTEXT layer.
 (defun ff-append-sprinklers-to-selection (/ ss selCount i ent obj txt info selfInfo
                                             areaM2 sprCount pipeSched pipeSize srcHandle
-                                            linkHandle linkMap linked height sep labelStr
+                                            bndry linked height sep labelStr
                                             xdApp pt ffEnt action source
                                             created updated refreshed skipped)
   (setq pipeSched (ff-pipe-schedule *ff-hazard* *ff-custom-sched*))
@@ -201,7 +185,6 @@
       (ct-undo-begin)
       (setq selCount (sslength ss)
             i        0
-            linkMap  (ct-linked-tag-map "FFSPRINKLER_DATA")
             sep      (if (= *ff-multiline* "1") "\\P" " ")
       )
       (repeat selCount
@@ -215,19 +198,18 @@
         )
         (cond
           ((or info selfInfo)
+           (setq srcHandle (cdr (assoc 5 (entget ent))))
            (if info
-             ;; Source HVAC tag: the target is its linked sprinkler tag
-             (setq srcHandle  (cdr (assoc 5 (entget ent)))
-                   linkHandle srcHandle
-                   source     (nth 3 info)
-                   linked     (cdr (assoc (strcase srcHandle) linkMap))
+             ;; Source HVAC / area tag: the target is the sprinkler tag on its boundary
+             (setq bndry  (ct-tag-bndry ent)
+                   source (nth 3 info)
+                   linked (if bndry (ct-bndry-tag-with-app bndry "FFSPRINKLER_DATA"))
              )
-             ;; Sprinkler tag itself: keep its link (nil for Pick Rooms tags)
-             (setq info       selfInfo
-                   srcHandle  (cdr (assoc 5 (entget ent)))
-                   linkHandle (nth 3 selfInfo)
-                   source     (nth 4 selfInfo)
-                   linked     ent
+             ;; Sprinkler tag itself
+             (setq info   selfInfo
+                   bndry  nil
+                   source "OWN_XDATA"
+                   linked ent
              )
            )
            (setq areaM2   (nth 2 info)
@@ -237,7 +219,7 @@
                                            pipeSize *ff-extra* sep nil)
                  xdApp    (ff-build-xdata-app (nth 0 info) (nth 1 info) areaM2
                             *ff-hazard* *ff-cov-area* sprCount
-                            pipeSched pipeSize *ff-pipe-unit* linkHandle)
+                            pipeSched pipeSize *ff-pipe-unit*)
            )
            (cond
              ;; Existing tag: rewrite it in place (failure, e.g. locked layer,
@@ -259,6 +241,8 @@
                                  *ff-mtext-layer* xdApp)))
               (setq action  "created"
                     created (1+ created))
+              ;; the new tag shares the source tag's room boundary
+              (if bndry (ct-bndry-link-new "FireSprinkler" ffEnt bndry))
              )
              (T (setq skipped (1+ skipped)))
            )
@@ -267,6 +251,7 @@
              (list
                (cons "src_handle" srcHandle)
                (cons "ff_handle"  (ff-log-handle ffEnt))
+               (cons "bndry_handle" (ff-log-handle bndry))
                (cons "room_name"  (nth 0 info))
                (cons "source"     source)
                (cons "area_m2"    (float areaM2))
@@ -309,7 +294,7 @@
         (strcat "\nSprinkler tags: " (itoa created) " created, "
                 (itoa updated) " updated, " (itoa refreshed) " refreshed"
                 (if (> skipped 0)
-                  (strcat ", " (itoa skipped) " skipped (no room data, HVAC tag linked to a sprinkler tag, old appended tag - run FFUNAPPEND, or locked layer).")
+                  (strcat ", " (itoa skipped) " skipped (no room data, old appended tag - run FFUNAPPEND, or locked layer).")
                   "."
                 ))
       )

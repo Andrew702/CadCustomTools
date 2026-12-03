@@ -29,10 +29,18 @@
 
 ;; Output & layer options
 (if (not *ff-multiline*)   (setq *ff-multiline*   "0"))          ; "1" = Multi-line, "0" = Single-line
-(if (not *ff-keepbndry*)   (setq *ff-keepbndry*   "0"))          ; "1" = Keep area polyline, "0" = Delete
 (if (not *ff-fast-bndry*)  (setq *ff-fast-bndry*  "0"))          ; "1" = Skip island detection in -boundary
 (if (not *ff-mtext-layer*) (setq *ff-mtext-layer* "<Current>"))  ; Target layer for MTEXT
-(if (not *ff-bndry-layer*) (setq *ff-bndry-layer* "<Current>"))  ; Target layer for persistent area polyline
+(if (not *ff-bndry-layer*) (setq *ff-bndry-layer* "<Current>"))  ; Layer for the room boundary (always kept, linked to its tag)
+;; FFEDIT
+(if (not *ff-edit-recompute*) (setq *ff-edit-recompute* "1"))   ; "1" = count from area / coverage
+;; *ff-edit-dlg-id* : open FFEDIT dialog id (unloaded by *error*)
+;; *ff-edit-result* : validated dialog values handed from OK to ff-edit-dialog
+;; *ff-edit-extra*  : the edited tag's constant text, for the dialog preview
+;; *ff-edit-rtypes* : type value of each Room type popup line
+;; *ff-edit-bndry*  : (linkedBoundary . statusText) while the dialog is open (unhighlighted by *error*)
+;; *ff-dlg-rtype-rows* : room_types.csv rows read when the dialog opened (nil = file missing)
+;; *ff-dlg-rtypes*     : type value of each Room Type popup line
 
 ;; --------------------------------------------------------------------------
 ;; Counter Helpers (per room type, case-insensitive)

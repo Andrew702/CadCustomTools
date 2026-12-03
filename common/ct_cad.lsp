@@ -33,7 +33,8 @@
 ;; for faster boundary tracing on dense floorplans.
 ;; Deletes any inner island boundaries and returns (list maxArea maxEnt),
 ;; leaving maxEnt alive so the caller can display a polyline preview and
-;; later clean it up with ct-clear-preview. Returns nil on failure.
+;; later clean it up with ct-clear-preview. Returns nil on failure, and when
+;; the largest outline has zero area (it is erased too).
 (defun ct-get-area-at (pt skipIslands / lastEnt e ents maxArea maxEnt a obj)
   (setq lastEnt (entlast))
   (if skipIslands
@@ -60,6 +61,12 @@
               maxEnt  ent
         )
       )
+    )
+  )
+  ;; A zero-area result (ZWCAD can trace a self-crossing outline) is no room
+  (if (and maxArea (<= maxArea 1e-9))
+    (setq maxArea nil
+          maxEnt  nil
     )
   )
   ;; Remove any secondary/inner boundary entities immediately
@@ -145,7 +152,7 @@
 )
 
 ;; --------------------------------------------------------------------------
-;; Linked tags (one tool's tag placed next to another tool's tag)
+;; Tags placed next to another tool's tag (FFAPPEND / HVACAPPEND)
 ;; --------------------------------------------------------------------------
 
 ;; Replace appName's XDATA on ent with xdApp ("APPNAME" (code . val) ...),
@@ -248,11 +255,6 @@
   )
 )
 
-;; 1005 link handle stored in ent's appName XDATA, or nil
-(defun ct-xdata-link-handle (ent appName)
-  (cdr (assoc 1005 (cdr (assoc appName (cdr (assoc -3 (entget ent (list appName))))))))
-)
-
 ;; Rewrite an existing tag in place: XDATA first (exports read it, so it must
 ;; never lag the text), then the label text, then the layer (layerChoice via
 ;; ct-resolve-layer; "<Current>" moves it to CLAYER). Position and height kept.
@@ -269,32 +271,6 @@
        (not (vl-catch-all-error-p
               (vl-catch-all-apply 'vla-put-Layer (list obj lay))))
   )
-)
-
-;; T when ent's appName XDATA links (1005) to an entity that still exists
-(defun ct-xdata-link-alive-p (ent appName / h e)
-  (and (setq h (ct-xdata-link-handle ent appName))
-       (setq e (handent h))
-       (entget e)
-       T)
-)
-
-;; All MTEXT whose appName XDATA carries a 1005 link:
-;; list of (UPPER_SOURCE_HANDLE . ename)
-(defun ct-linked-tag-map (appName / ss i e h out)
-  (setq ss (ssget "_X" (list '(0 . "MTEXT") (list -3 (list appName))))
-        i  0
-  )
-  (if ss
-    (repeat (sslength ss)
-      (setq e (ssname ss i)
-            h (ct-xdata-link-handle e appName)
-      )
-      (if h (setq out (cons (cons (strcase h) e) out)))
-      (setq i (1+ i))
-    )
-  )
-  out
 )
 
 ;; Insertion point (UCS) next to a tag, from its WCS bounding box:

@@ -1,0 +1,37 @@
+Type,Category
+Office,office
+Open Office,office
+Manager Office,office
+Meeting Room,meeting
+Conference Room,meeting
+Training Room,meeting
+Prayer Room,meeting
+Clinic,medical_service
+Reception,lobby
+Lobby,lobby
+Lift Lobby,lobby
+Corridor,circulation
+Toilet,wet
+Shower,wet
+Janitor,wet
+Pantry,kitchen
+Kitchen,kitchen
+Cafe,food_service
+Cafe&Restaurant,food_service
+Restaurant,food_service
+Shop,retail
+Bedroom,residential
+Living Room,residential
+Store,storage
+Archive,storage
+Electrical Room,electrical
+IT Room,it
+Server Room,it
+Mechanical Room,mechanical
+AHU Room,mechanical
+Pump Room,mechanical
+Stair,core
+Lift,core
+Shaft,core
+Parking,parking
+Room,other

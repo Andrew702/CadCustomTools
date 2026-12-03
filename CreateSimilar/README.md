@@ -22,7 +22,7 @@ Revit-style **Create Similar** for ZWCAD (ZWCAD 2024 has no `ADDSELECTED`). Pick
 - `CS` (short, same as Revit) / `CREATESIMILAR` — Uses the single pre-selected object, or asks you to pick one. Then the matching command starts; draw as usual. When the command ends it starts again with the same settings. **Esc**, or ending a command without drawing anything, finishes. Each placement is its own undo step.
 - `CSSETTINGS` — `Copy XDATA to new objects [None/ThirdParty/All] <None>:`. Remembered across ZWCAD sessions.
   - `None` (default): no XDATA is copied.
-  - `ThirdParty`: all XDATA except HvacRoom (`ROOMTAG_DATA`) and FireSprinkler (`FFSPRINKLER_DATA`) data, so CS never makes a duplicate linked tag.
+  - `ThirdParty`: all XDATA except HvacRoom (`ROOMTAG_DATA`), FireSprinkler (`FFSPRINKLER_DATA`) and RoomTag (`ROOMAREA_DATA`) data and the room-boundary links (`TAGBNDRY_DATA`, `BNDRYTAGS_DATA`), so CS never makes a duplicate tag or a copy that claims a room.
   - `All`: everything.
 - `CSDEBUG` — Debug log control `[On/Off/Path/Clear/Status]`.
 

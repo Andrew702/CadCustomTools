@@ -45,11 +45,6 @@
   )
 )
 
-;; Callback: Keep Area Polyline toggle changed
-(defun ct-dlg-on-keepbndry-toggle ()
-  (mode_tile "bndry_layer" (if (= (get_tile "keepbndry") "1") 0 1))
-)
-
 ;; Escape backslash, double-quote, and ampersand characters for safe DCL literals.
 ;; In DCL, a single '&' underlines the next character as a mnemonic, so literal
 ;; ampersands in labels/layer names must be doubled as '&&'.

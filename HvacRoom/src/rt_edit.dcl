@@ -8,7 +8,7 @@ hvacedit_dlg : dialog {
   : boxed_column {
     label = "Room";
     : edit_box { key = "name";  label = "Room name:"; edit_width = 30; }
-    : edit_box { key = "rtype"; label = "Room type:"; edit_width = 30; }
+    : popup_list { key = "rtype"; label = "Room type:"; edit_width = 30; }
     : edit_box { key = "area";  label = "Area (m2):"; edit_width = 12; }
   }
 
@@ -29,6 +29,7 @@ hvacedit_dlg : dialog {
     : popup_list { key = "pipe"; label = "Size:"; width = 30; }
   }
 
+  : text { key = "bndry"; label = ""; width = 60; }
   : text { key = "preview"; label = ""; width = 60; }
   : errtile { key = "error"; }
 

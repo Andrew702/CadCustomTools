@@ -42,13 +42,16 @@
 ;; *rt-edit-dlg-id* : open HVACEDIT dialog id (unloaded by *error*)
 ;; *rt-edit-result* : validated dialog values handed from OK to rt-edit-dialog
 ;; *rt-edit-extra*  : the edited tag's constant text, for the dialog preview
+;; *rt-edit-rtypes* : type value of each Room type popup line
+;; *rt-edit-bndry*  : (linkedBoundary . statusText) while the dialog is open (unhighlighted by *error*)
 
 ;; Output & layer options
 (if (not *rt-multiline*)   (setq *rt-multiline*   "0"))          ; "1" = Multi-line, "0" = Single-line
-(if (not *rt-keepbndry*)   (setq *rt-keepbndry*   "0"))          ; "1" = Keep area polyline, "0" = Delete
 (if (not *rt-fast-bndry*)  (setq *rt-fast-bndry*  "0"))          ; "1" = Skip island detection in -boundary
 (if (not *rt-mtext-layer*) (setq *rt-mtext-layer* "<Current>"))  ; Target layer for MTEXT
-(if (not *rt-bndry-layer*) (setq *rt-bndry-layer* "<Current>"))  ; Target layer for persistent area polyline
+(if (not *rt-bndry-layer*) (setq *rt-bndry-layer* "<Current>"))  ; Layer for the room boundary (always kept, linked to its tag)
+;; *rt-dlg-rtype-rows* : room_types.csv rows read when the dialog opened (nil = file missing)
+;; *rt-dlg-rtypes*     : type value of each Room Type popup line
 
 ;; --------------------------------------------------------------------------
 ;; Counter Helpers (per room type, case-insensitive)

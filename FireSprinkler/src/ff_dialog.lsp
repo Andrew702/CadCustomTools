@@ -2,7 +2,13 @@
 ;;; FireSprinkler/src/ff_dialog.lsp - Dialog Initialization, Callbacks & Check
 ;;; ==========================================================================
 
-;; Shared helpers used here live in common/ct_dialog.lsp (ct-dlg-list-index, ct-dlg-fill-list, ct-dlg-get-round-mode, ct-dlg-get-preset, ct-dlg-on-keepbndry-toggle).
+;; Shared helpers used here live in common/ct_dialog.lsp (ct-dlg-list-index, ct-dlg-fill-list, ct-dlg-get-round-mode, ct-dlg-get-preset) and common/ct_rtypes.lsp (ct-rtypes-load, ct-dlg-rtype-fill, ct-dlg-rtype-get, ct-rtype-allowed-p).
+
+;; Callback: Room Type picked - Start Number follows that type's counter
+(defun ff-dlg-on-rtype ()
+  (set_tile "startnum" (itoa (ff-get-count (ct-dlg-rtype-get "rtype" *ff-dlg-rtypes*))))
+  (ff-dlg-update-preview)
+)
 
 ;; Helper: read currently selected NFPA 13 hazard class
 (defun ff-dlg-get-hazard ()
@@ -90,7 +96,7 @@
 ;; Callback: update live label preview inside dialog
 (defun ff-dlg-update-preview (/ rt sn ex prStr pr ml sep biasStr bias rmode
                                 covStr cov sampleArea sprCount pipeSize)
-  (setq rt      (vl-string-trim " \t" (get_tile "rtype"))
+  (setq rt      (ct-dlg-rtype-get "rtype" *ff-dlg-rtypes*)
         sn      (vl-string-trim " \t" (get_tile "startnum"))
         ex      (get_tile "extra")
         prStr   (vl-string-trim " \t" (get_tile "prec"))
@@ -126,7 +132,7 @@
 (defun ff-dlg-validate-and-save (/ rt snStr htStr fStr bStr prStr covStr
                                    sn ht fac bias pr cov mIdx bIdx)
   (set_tile "error" "")
-  (setq rt     (vl-string-trim " \t" (get_tile "rtype"))
+  (setq rt     (ct-dlg-rtype-get "rtype" *ff-dlg-rtypes*)
         snStr  (vl-string-trim " \t" (get_tile "startnum"))
         htStr  (vl-string-trim " \t" (get_tile "height"))
         fStr   (vl-string-trim " \t" (get_tile "factor"))
@@ -135,8 +141,8 @@
         covStr (vl-string-trim " \t" (get_tile "cov_area"))
   )
   (cond
-    ((= rt "")
-     (set_tile "error" "Please enter a Room Type.")
+    ((not (ct-rtype-allowed-p rt *ff-dlg-rtype-rows*))
+     (set_tile "error" "Pick a Room Type from the list (common/room_types.csv).")
      (ff-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "rtype") (cons "value" rt)))
      nil
     )
@@ -196,7 +202,6 @@
            *ff-pipe-unit*   (ff-dlg-get-pipe-unit)
            *ff-custom-sched* (ff-dlg-get-custom-sched)
            *ff-multiline*   (get_tile "multiline")
-           *ff-keepbndry*   (get_tile "keepbndry")
            *ff-fast-bndry*  (get_tile "fastbndry")
            *ff-mtext-layer* (if (and *ff-dlg-layers* (< mIdx (length *ff-dlg-layers*)))
                               (nth mIdx *ff-dlg-layers*)
@@ -235,8 +240,14 @@
           (ct-dlg-fill-list "bndry_layer" *ff-dlg-layers*)
           (ct-dlg-fill-list "custom_sched" *ff-sched-names*)
 
+          ;; Room Type list (re-read so edits to the CSV apply at once)
+          (setq *ff-dlg-rtype-rows* (ct-rtypes-load)
+                *ff-dlg-rtypes*     (ct-dlg-rtype-fill "rtype" *ff-rtype* *ff-dlg-rtype-rows*))
+          (if (null *ff-dlg-rtype-rows*)
+            (set_tile "error" "common/room_types.csv not found: only the current Room Type is offered.")
+          )
+
           ;; Populate tiles from session state
-          (set_tile "rtype"       *ff-rtype*)
           (set_tile "startnum"    (itoa (ff-get-count *ff-rtype*)))
           (set_tile "height"      (rtos *ff-height* 2 2))
           (set_tile "extra"       *ff-extra*)
@@ -245,7 +256,6 @@
           (set_tile "prec"        (itoa *ff-prec*))
           (set_tile "cov_area"    *ff-cov-str*)
           (set_tile "multiline"   *ff-multiline*)
-          (set_tile "keepbndry"   *ff-keepbndry*)
           (set_tile "fastbndry"   *ff-fast-bndry*)
           (set_tile "mtext_layer" (itoa (ct-dlg-list-index *ff-mtext-layer* *ff-dlg-layers*)))
           (set_tile "bndry_layer" (itoa (ct-dlg-list-index *ff-bndry-layer* *ff-dlg-layers*)))
@@ -271,14 +281,11 @@
           )
 
           ;; Initial enable/disable state
-          (mode_tile "bndry_layer" (if (= *ff-keepbndry* "1") 0 1))
           (ff-dlg-sync-sched)
           (ff-dlg-update-preview)
 
           ;; Wire tile callbacks
-          (action_tile "rtype"
-            "(set_tile \"startnum\" (itoa (ff-get-count (vl-string-trim \" \\t\" $value)))) (ff-dlg-update-preview)"
-          )
+          (action_tile "rtype"     "(ff-dlg-on-rtype)")
           (action_tile "startnum"  "(ff-dlg-update-preview)")
           (action_tile "extra"     "(ff-dlg-update-preview)")
           (action_tile "p_mm"      "(ff-dlg-on-preset \"mm\")")
@@ -300,7 +307,6 @@
           (action_tile "pu_inch"   "(ff-dlg-update-preview)")
           (action_tile "pu_mm"     "(ff-dlg-update-preview)")
           (action_tile "multiline" "(ff-dlg-update-preview)")
-          (action_tile "keepbndry" "(ct-dlg-on-keepbndry-toggle)")
 
           (action_tile "pick"   "(if (ff-dlg-validate-and-save) (done_dialog 1))")
           (action_tile "append" "(if (ff-dlg-validate-and-save) (done_dialog 3))")

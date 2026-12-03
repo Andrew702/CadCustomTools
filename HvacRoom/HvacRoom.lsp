@@ -157,14 +157,15 @@
 
 ;; Rewrite an existing HVAC room tag in place from a re-measured room.
 ;; Name: kept when *rt-upd-keep-name* = "1", otherwise current Room Type and
-;; next number (counter advances). The 1005 sprinkler link is kept. walls nil
+;; next number (counter advances). An old 1005 tag link is dropped (tags link
+;; only to their boundary, see common/ct_bndry.lsp). walls nil
 ;; (Wall Areas off or skipped) keeps the wall data already on the tag.
 ;; Position and height are kept; layer = dialog MTEXT layer (ct-update-tag).
 ;; Returns an undo record
 ;;   ("update" ent oldText oldXdApp oldLayer numBefore renamed)
 ;; or nil if the tag couldn't be rewritten (e.g. locked layer).
 (defun rt-update-room-tag (tagEnt rawArea walls / obj ed oldXdApp xd oldText oldLayer
-                                                  oldName oldArea linkH keepName roomName rtype
+                                                  oldName oldArea keepName roomName rtype
                                                   vals areaM2 chwEn chwGpm pipeEn pipeStr
                                                   wallsKept sep labelStr ok numBefore rec)
   (setq obj       (vlax-ename->vla-object tagEnt)
@@ -175,7 +176,6 @@
         oldLayer  (cdr (assoc 8 ed))
         oldName   (cdr (nth 0 xd))
         oldArea   (cdr (nth 2 xd))
-        linkH     (cdr (assoc 1005 xd))
         keepName  (and (= *rt-upd-keep-name* "1") (= (type oldName) 'STR) (/= oldName ""))
         numBefore *rt-num*
         wallsKept (and (null walls) (rt-xdata-walls xd) T)
@@ -197,7 +197,7 @@
         labelStr (rt-format-label roomName areaM2 *rt-prec* *rt-extra* sep chwEn chwGpm pipeStr nil)
         ok       (ct-update-tag tagEnt
                    (rt-build-xdata-app roomName rtype areaM2 chwEn chwGpm *rt-ton-factor*
-                                       pipeStr linkH walls)
+                                       pipeStr walls)
                    labelStr *rt-mtext-layer*)
   )
   ;; ct-update-tag can fail after writing part of the tag (e.g. the layer
@@ -239,7 +239,6 @@
       (cons "chw_gpm"      (float chwGpm))
       (cons "pipe_en"      (rt-log-bool pipeEn))
       (cons "pipe_size"    (if pipeStr pipeStr ""))
-      (cons "link_handle"  linkH)
       (cons "wall_en"      (rt-log-bool (and walls (not wallsKept))))
       (cons "walls_kept"   (rt-log-bool wallsKept))
       (cons "layer"        *rt-mtext-layer*)
@@ -281,7 +280,7 @@
         mtextEnt  (ct-create-tag-mtext
                     placePt *rt-height* labelStr 5 *rt-mtext-layer*
                     (rt-build-xdata-app roomName *rt-rtype* areaM2
-                                        chwEn chwGpm *rt-ton-factor* pipeStr nil walls)
+                                        chwEn chwGpm *rt-ton-factor* pipeStr walls)
                   )
   )
   (setq statusMsg (strcat "\nPlaced: " (rt-tag-status roomName areaM2 chwEn chwGpm pipeStr walls)))
@@ -321,14 +320,14 @@
 ;; --------------------------------------------------------------------------
 (defun c:HVACROOM (/ *error* oldEcho keepLoop rc pickLoop pickMode updMode inp res
                      ent selRes previewEnt previewOwned lastAction detRes tagEnt updRec
-                     placedCnt updatedCnt undoneCnt undoHandle numBefore outcome)
+                     newTag placedCnt updatedCnt undoneCnt undoHandle numBefore outcome)
   (defun *error* (msg)
     (if ct-undo-end (ct-undo-end))
     (redraw) ; clear exterior-wall pick vectors
     (if *rt-wall-osm*
       (progn (setvar "OSMODE" *rt-wall-osm*) (setq *rt-wall-osm* nil))
     )
-    (if previewEnt (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned))
+    (if previewEnt (ct-bndry-clear-preview previewEnt *rt-bndry-layer* previewOwned))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if rt-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
@@ -395,7 +394,6 @@
             (cons "pipe_unit"    *rt-pipe-unit*)
             (cons "pipe_min_idx" *rt-pipe-min-idx*)
             (cons "multiline"    (rt-log-bool (= *rt-multiline* "1")))
-            (cons "keepbndry"    (rt-log-bool (= *rt-keepbndry* "1")))
             (cons "fast_bndry"   (rt-log-bool (= *rt-fast-bndry* "1")))
             (cons "wall_en"      (rt-log-bool (= *rt-wall-en* "1")))
             (cons "wall_height"  (float *rt-wall-height*))
@@ -486,7 +484,10 @@
                    (setq undoHandle (rt-log-handle (cadr lastAction))
                          numBefore  *rt-num*
                    )
+                   (ct-bndry-unlink (cadr lastAction))
                    (entdel (cadr lastAction))
+                   ;; its boundary goes too if this pick made it and no other tag uses it
+                   (ct-bndry-drop-if-orphan (nth 2 lastAction) (nth 3 lastAction))
                    (setq lastAction nil)
                    (if previewEnt
                      (progn
@@ -518,6 +519,9 @@
                    (setq undoHandle (rt-log-handle (nth 1 lastAction))
                          numBefore  *rt-num*
                    )
+                   ;; old boundary and its tags back first, then drop the new one
+                   (ct-bndry-undo-update (nth 7 lastAction))
+                   (ct-bndry-drop-if-orphan (nth 2 (nth 7 lastAction)) (nth 8 lastAction))
                    (if previewEnt
                      (progn
                        (ct-clear-preview previewEnt nil nil previewOwned)
@@ -559,7 +563,7 @@
                ((= inp "Dialog")
                 (if previewEnt
                   (progn
-                    (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+                    (ct-bndry-clear-preview previewEnt *rt-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
@@ -575,7 +579,7 @@
                   (progn
                     (if previewEnt
                       (progn
-                        (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+                        (ct-bndry-clear-preview previewEnt *rt-bndry-layer* previewOwned)
                         (setq previewEnt   nil
                               previewOwned nil
                         )
@@ -591,7 +595,7 @@
                ((and (= pickMode "select") (listp inp) (eq (type (car inp)) 'ENAME))
                 (if previewEnt
                   (progn
-                    (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+                    (ct-bndry-clear-preview previewEnt *rt-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
@@ -624,13 +628,14 @@
                ((listp inp)
                 (if previewEnt
                   (progn
-                    (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+                    (ct-bndry-clear-preview previewEnt *rt-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
                   )
                 )
-                (setq res (ct-get-area-at inp (= *rt-fast-bndry* "1")))
+                ;; New tags reuse a room's linked boundary; Update re-measures
+                (setq res (ct-bndry-detect-at inp (= *rt-fast-bndry* "1") (not updMode)))
                 (rt-log-event (if res "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
                     (cons "mode"       "point")
@@ -639,15 +644,16 @@
                     (cons "success"    (rt-log-bool res))
                     (cons "raw_area"   (if res (float (car res)) 0.0))
                     (cons "ent_handle" (if res (rt-log-handle (cadr res)) nil))
+                    (cons "reused"     (rt-log-bool (and res (nth 3 res))))
                   )
                 )
                 (if res
                   (progn
                     (setq previewEnt   (cadr res)
-                          previewOwned T
+                          previewOwned (caddr res)
                           detRes       (list (car res) inp (cadr res))
                     )
-                    (ct-show-preview previewEnt)
+                    (if previewOwned (ct-show-preview previewEnt) (redraw previewEnt 3))
                   )
                   (princ "\nCould not detect a closed boundary. Ensure the full room is visible and has no gaps.")
                 )
@@ -662,7 +668,11 @@
                    (if (setq tagEnt (rt-select-update-tag))
                      (if (setq updRec (rt-update-room-tag tagEnt (car detRes)
                                         (if (= *rt-wall-en* "1") (rt-calc-room-walls (caddr detRes)) nil)))
-                       (setq lastAction updRec
+                       ;; the re-measured boundary takes over the room
+                       ;; (item 7 = its undo record, item 8 = made by this pick)
+                       (setq lastAction (append updRec
+                                          (list (ct-bndry-update-log "HvacRoom" tagEnt (caddr detRes))
+                                                previewOwned))
                              updatedCnt (1+ updatedCnt)
                        )
                      )
@@ -679,10 +689,23 @@
                      )
                    )
                  )
-                 (setq lastAction (list "new"
-                                        (rt-place-room-tag (cadr detRes) (car detRes)
-                                          (if (= *rt-wall-en* "1") (rt-calc-room-walls (caddr detRes)) nil)))
-                       placedCnt  (1+ placedCnt)
+                 ;; New tag: one HVAC tag per room, linked to the room's boundary
+                 (if (ct-bndry-refuse-same "HvacRoom" (caddr detRes) "ROOMTAG_DATA"
+                       "Use UPdate to rewrite it.")
+                   (progn
+                     (ct-bndry-clear-preview previewEnt *rt-bndry-layer* previewOwned)
+                     (setq previewEnt   nil
+                           previewOwned nil
+                     )
+                   )
+                   (progn
+                     (setq newTag     (rt-place-room-tag (cadr detRes) (car detRes)
+                                        (if (= *rt-wall-en* "1") (rt-calc-room-walls (caddr detRes)) nil))
+                           lastAction (list "new" newTag (caddr detRes) previewOwned)
+                           placedCnt  (1+ placedCnt)
+                     )
+                     (if newTag (ct-bndry-link-new "HvacRoom" newTag (caddr detRes)))
+                   )
                  )
                )
              )
@@ -692,7 +715,7 @@
       )
 
       (if previewEnt
-        (ct-clear-preview previewEnt (= *rt-keepbndry* "1") *rt-bndry-layer* previewOwned)
+        (ct-bndry-clear-preview previewEnt *rt-bndry-layer* previewOwned)
       )
       (setvar "CMDECHO" oldEcho)
       (rt-log-end outcome
@@ -751,6 +774,7 @@
 (defun c:HVACEDIT (/ *error* ent edited)
   (defun *error* (msg)
     (if *rt-edit-dlg-id* (progn (unload_dialog *rt-edit-dlg-id*) (setq *rt-edit-dlg-id* nil)))
+    (if *rt-edit-bndry* (progn (ct-bndry-edit-end *rt-edit-bndry*) (setq *rt-edit-bndry* nil)))
     (if ct-undo-end (ct-undo-end))
     (if rt-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))

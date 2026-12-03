@@ -2,7 +2,7 @@
 ;;; src/rt_dialog.lsp - Modal Dialog Initialization, Callbacks & Validation
 ;;; ==========================================================================
 
-;; Shared helpers used here live in common/ct_dialog.lsp (ct-dlg-list-index, ct-dlg-fill-list, ct-dlg-get-round-mode, ct-dlg-get-preset, ct-dlg-on-keepbndry-toggle).
+;; Shared helpers used here live in common/ct_dialog.lsp (ct-dlg-list-index, ct-dlg-fill-list, ct-dlg-get-round-mode, ct-dlg-get-preset) and common/ct_rtypes.lsp (ct-rtypes-load, ct-dlg-rtype-fill, ct-dlg-rtype-get, ct-rtype-allowed-p).
 
 ;; Helper: read currently selected pipe unit ("mm" or "inch")
 (defun rt-dlg-get-pipe-unit ()
@@ -51,6 +51,12 @@
   (rt-dlg-update-preview)
 )
 
+;; Callback: Room Type picked - Start Number follows that type's counter
+(defun rt-dlg-on-rtype ()
+  (set_tile "startnum" (itoa (rt-get-count (ct-dlg-rtype-get "rtype" *rt-dlg-rtypes*))))
+  (rt-dlg-update-preview)
+)
+
 ;; Callback: Chilled Water toggle changed
 (defun rt-dlg-on-chw-toggle ()
   (rt-dlg-sync-pipe-modes)
@@ -74,7 +80,7 @@
 ;; Callback: update live label preview inside dialog
 (defun rt-dlg-update-preview (/ rt sn ex prStr pr ml sep biasStr bias rmode
                                 sampleArea chwEn tfStr tf chwGpm pipeEn pipeStr)
-  (setq rt      (vl-string-trim " \t" (get_tile "rtype"))
+  (setq rt      (ct-dlg-rtype-get "rtype" *rt-dlg-rtypes*)
         sn      (vl-string-trim " \t" (get_tile "startnum"))
         ex      (get_tile "extra")
         prStr   (vl-string-trim " \t" (get_tile "prec"))
@@ -123,7 +129,7 @@
                                    sn ht fac bias pr chwEn tf mIdx bIdx
                                    wallEn whStr wmStr)
   (set_tile "error" "")
-  (setq rt    (vl-string-trim " \t" (get_tile "rtype"))
+  (setq rt    (ct-dlg-rtype-get "rtype" *rt-dlg-rtypes*)
         snStr (vl-string-trim " \t" (get_tile "startnum"))
         htStr (vl-string-trim " \t" (get_tile "height"))
         fStr  (vl-string-trim " \t" (get_tile "factor"))
@@ -136,8 +142,8 @@
         wmStr (vl-string-trim " \t" (get_tile "wall_min"))
   )
   (cond
-    ((= rt "")
-     (set_tile "error" "Please enter a Room Type.")
+    ((not (ct-rtype-allowed-p rt *rt-dlg-rtype-rows*))
+     (set_tile "error" "Pick a Room Type from the list (common/room_types.csv).")
      (rt-log-event "WARN" "DIALOG_VALIDATION_FAIL" (list (cons "field" "rtype") (cons "value" rt)))
      nil
     )
@@ -209,7 +215,6 @@
            *rt-pipe-unit*    (rt-dlg-get-pipe-unit)
            *rt-pipe-min-idx* (atoi (get_tile "min_pipe"))
            *rt-multiline*    (get_tile "multiline")
-           *rt-keepbndry*    (get_tile "keepbndry")
            *rt-fast-bndry*   (get_tile "fastbndry")
            *rt-wall-en*      (if wallEn "1" "0")
            *rt-upd-keep-name* (get_tile "upd_keepname")
@@ -262,8 +267,14 @@
           ;; Populate Min Pipe Diameter dropdown
           (ct-dlg-fill-list "min_pipe" (ct-pipe-size-labels *rt-pipe-unit*))
 
+          ;; Room Type list (re-read so edits to the CSV apply at once)
+          (setq *rt-dlg-rtype-rows* (ct-rtypes-load)
+                *rt-dlg-rtypes*     (ct-dlg-rtype-fill "rtype" *rt-rtype* *rt-dlg-rtype-rows*))
+          (if (null *rt-dlg-rtype-rows*)
+            (set_tile "error" "common/room_types.csv not found: only the current Room Type is offered.")
+          )
+
           ;; Populate tiles from session state
-          (set_tile "rtype"       *rt-rtype*)
           (set_tile "startnum"    (itoa (rt-get-count *rt-rtype*)))
           (set_tile "height"      (rtos *rt-height* 2 2))
           (set_tile "extra"       *rt-extra*)
@@ -275,7 +286,6 @@
           (set_tile "pipe_en"     *rt-pipe-en*)
           (set_tile "min_pipe"    (itoa *rt-pipe-min-idx*))
           (set_tile "multiline"   *rt-multiline*)
-          (set_tile "keepbndry"   *rt-keepbndry*)
           (set_tile "fastbndry"   *rt-fast-bndry*)
           (set_tile "wall_en"     *rt-wall-en*)
           (set_tile "upd_keepname" *rt-upd-keep-name*)
@@ -305,13 +315,10 @@
           ;; Initial enable/disable states
           (rt-dlg-sync-pipe-modes)
           (rt-dlg-sync-wall-modes)
-          (mode_tile "bndry_layer" (if (= *rt-keepbndry* "1") 0 1))
           (rt-dlg-update-preview)
 
           ;; Wire tile callbacks
-          (action_tile "rtype"
-            "(set_tile \"startnum\" (itoa (rt-get-count (vl-string-trim \" \\t\" $value)))) (rt-dlg-update-preview)"
-          )
+          (action_tile "rtype"     "(rt-dlg-on-rtype)")
           (action_tile "startnum"  "(rt-dlg-update-preview)")
           (action_tile "extra"     "(rt-dlg-update-preview)")
           (action_tile "p_mm"      "(rt-dlg-on-preset \"mm\")")
@@ -331,7 +338,6 @@
           (action_tile "pipe_u_in" "(rt-dlg-on-pipe-unit)")
           (action_tile "min_pipe"  "(rt-dlg-update-preview)")
           (action_tile "multiline" "(rt-dlg-update-preview)")
-          (action_tile "keepbndry" "(ct-dlg-on-keepbndry-toggle)")
           (action_tile "wall_en"   "(rt-dlg-sync-wall-modes)")
           (action_tile "set_north" "(if (rt-dlg-validate-and-save) (done_dialog 4))")
 

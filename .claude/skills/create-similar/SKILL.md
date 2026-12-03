@@ -10,7 +10,7 @@ Revit-style Create Similar: pick a source object, its draw command starts with t
 ## Decisions (confirmed by Andrew)
 
 - Copy general props (layer, color incl. true color, linetype, ltscale, lineweight, transparency) + type props.
-- XDATA by `CSSETTINGS` mode `None` (default) / `ThirdParty` (skip `ROOMTAG_DATA`, `FFSPRINKLER_DATA`) / `All`, stored with `setenv "CS_XDATA_MODE"`.
+- XDATA by `CSSETTINGS` mode `None` (default) / `ThirdParty` (skip `ROOMTAG_DATA`, `FFSPRINKLER_DATA`, `ROOMAREA_DATA`, `TAGBNDRY_DATA`, `BNDRYTAGS_DATA`) / `All`, stored with `setenv "CS_XDATA_MODE"`.
 - Blocks/text (phase 2): rotation and scale from the source, user picks only the point; text and attribute content start empty.
 - Unsupported types → `COPY` of the source. Placement repeats until Esc / a pass that creates nothing.
 - One undo group per pass (`ct-undo-begin`/`ct-undo-end`).
@@ -72,7 +72,7 @@ In `cs-apply-pass`, a new object whose type is not in the spec's `"types"` (defa
 - `RUN_END.created_count == sum(CS_CREATE.count)`; `passes == number of CS_CREATE events`.
 - Only the last `CS_CREATE` of a run may have `count == 0` or `cancelled == true`.
 - `xdata_mode == "None"` and `kind == "command"` → `xdata_apps` empty. `kind == "copy"`: `xdata_apps` lists removed apps; never `ACAD` under `None`, only own apps under `ThirdParty`, empty under `All`.
-- `ThirdParty` never lists `ROOMTAG_DATA` / `FFSPRINKLER_DATA` as copied.
+- `ThirdParty` never lists `ROOMTAG_DATA` / `FFSPRINKLER_DATA` / `ROOMAREA_DATA` / `TAGBNDRY_DATA` / `BNDRYTAGS_DATA` as copied.
 - `Elevation` in `CS_APPLY.skipped` for a polyline: the new object's normal (DXF 210) differs from the source's (drawn in another UCS), so the OCS elevation was not copied. `EntityTransparency(dxf)` in `applied`/`failed`: ZWCAD has no `EntityTransparency` property and the DXF 440 fallback was used.
 - CMDACTIVE loops test bit 1 only (`logand 1`), so CS works inside scripts.
 - `CS_PRESET.failed` non-empty: that sysvar is unknown to ZWCAD or refused the value (e.g. `CETRANSPARENCY`, `RGB:` CECOLOR); post-apply still fixes the object, check `CS_APPLY.failed`.

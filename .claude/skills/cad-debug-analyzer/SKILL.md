@@ -84,8 +84,14 @@ For every JSONL file being audited:
   - Sum of the 8 `areas` values ≈ `exterior_len_m * height_m` (allow `8 * 10**-prec` for per-sector rounding).
   - `exterior_count == 0` means all 8 `areas` are 0 (interior room, Enter with no picks).
   - `len_factor ** 2` should equal the run's area `factor` (from `DIALOG_CLOSE`); `height_m > 0`, `min_edge_m > 0`, `0 <= north_deg < 360`.
+- **`BNDRY_LINK`** (tag <-> boundary link; `action`, `tag_handle`, `bndry_handle`, `old_bndry_handle`, `moved_count`, `success`): written after every new tag (`linked`), after every Update (any action) and after HVACAPPEND creates a tag for a source that has a boundary (`linked`).
+  - `action == "linked"`: `old_bndry_handle` null and `moved_count == 0`.
+  - `action == "replaced"`: `old_bndry_handle` non-null, `!= bndry_handle`, and `moved_count >= 1`.
+  - `action == "kept"`: `old_bndry_handle == bndry_handle` and `moved_count == 0`.
+- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"` or `"bndry_layer_locked"`, `bndry_handle`, `existing_handle`, `existing_name`; the last two are null for `"bndry_layer_locked"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
+- **`BOUNDARY_DETECT`** with mode `"point"` has `reused`: `reused == true` only in non-Update picks (`update == false`); false otherwise.
 - **`NORTH_SET`**: `angle_deg` must equal the angle of `p2 - p1` (degrees, CCW from +X, normalised to 0..360).
-- **`TAG_EDITED`** (HVACEDIT: `tag_handle`, `old_name`, `new_name`, `rtype`, `old_area_m2`, `area_m2`, `chw_en`, `ton_factor`, `recompute`, `old_chw_gpm`, `chw_gpm`, `pipe_size`, `link_handle`, `walls_kept`, `success`, `label`):
+- **`TAG_EDITED`** (HVACEDIT: `tag_handle`, `old_name`, `new_name`, `rtype`, `old_area_m2`, `area_m2`, `chw_en`, `ton_factor`, `recompute`, `old_chw_gpm`, `chw_gpm`, `pipe_size`, `walls_kept`, `success`, `label`):
   1. `recompute == true` and `chw_en == true`: `chw_gpm == round(area_m2 / ton_factor * 2.4, prec)` (prec from RUN_START). `chw_en == false`: `chw_gpm == 0` and `pipe_size == ""`.
   2. `pipe_size` may differ from the EDRC size for `chw_gpm`: a fixed size picked by hand is allowed. Point it out only if it's smaller than the EDRC size.
   3. `success == false` (ERROR): any partial write was rolled back. RUN_END `edited` equals the number of `success == true` events.
@@ -99,8 +105,9 @@ For every JSONL file being audited:
   - `action == "placed"` (or missing, older logs): if `num_before > 0`, `num_after` must equal `num_before - 1`.
   - `action == "updated"`: `num_after == num_before - 1` when `renamed == true`, else `num_after == num_before`. WARN with `success: false` means the tag couldn't be fully restored (erased or locked layer); the undo record is kept, so a retry may follow.
 - **`APPEND_ITEM`** (HVACAPPEND / dialog Append to Sprinkler Tags):
-  - When `action` is `"created"` or `"updated"`: `rt_handle` non-empty and `!= src_handle`. When `"refreshed"` (the selected HVAC tag itself; `source` `LINKED_TAG`/`OWN_XDATA`): `rt_handle == src_handle`. In all three: if `chw_en == true`, `chw_gpm == round_nearest((area_m2 / ton_factor) * 2.4, prec)`; if `pipe_en == true`, `pipe_size` non-empty and matches the EDRC table.
-  - `source == "NONE"` means the selected MTEXT was neither a Pick Rooms sprinkler tag nor an HVAC tag (FFAPPEND tag with live link, old in-place tag, plain text, or no area). A high rate is worth pointing out.
+  - When `action` is `"created"` or `"updated"`: `rt_handle` non-empty and `!= src_handle`. When `"refreshed"` (the selected HVAC tag itself; `source` `OWN_XDATA`): `rt_handle == src_handle`. In all three: if `chw_en == true`, `chw_gpm == round_nearest((area_m2 / ton_factor) * 2.4, prec)`; if `pipe_en == true`, `pipe_size` non-empty and matches the EDRC table.
+  - `bndry_handle` is the source tag's boundary, or null (null for `refreshed` tags and for sources with no boundary). `action == "created"` with a non-null `bndry_handle` is followed by a `BNDRY_LINK` event (`linked`).
+  - `source == "NONE"` means the selected MTEXT was neither a FireSprinkler tag nor an HVAC tag (old in-place tag with both apps, plain text, or no area). A high rate is worth pointing out.
   - Within one run, the same `src_handle` should not be `"created"` twice.
 - **`APPEND_COMPLETE`**:
   - `created + updated + refreshed + skipped == selected_count`.
@@ -115,6 +122,12 @@ For every JSONL file being audited:
 - **`TAG_UNDONE`**: same counter rules as HvacRoom (`placed` / `updated`, `renamed`).
 - **`TAG_EDITED`** (ROOMTAGEDIT): `label` contains `Area:` exactly when `show_area == true`; `success == false` is rolled back; RUN_END `edited` equals the number of `success == true` events. WARN with `reason: bad_xdata` = unreadable ROOMAREA_DATA.
 - **`EXPORT_COMPLETE`**: `parsed_rows + skipped_rows == entity_count`; `total_area >= 0`.
+- **`BNDRY_LINK`** (tag <-> boundary link; `action`, `tag_handle`, `bndry_handle`, `old_bndry_handle`, `moved_count`, `success`): written after every new tag (`linked`) and after every Update (any action) and after HVACAPPEND creates a tag for a source that has a boundary (`linked`).
+  - `action == "linked"`: `old_bndry_handle` null and `moved_count == 0`.
+  - `action == "replaced"`: `old_bndry_handle` non-null, `!= bndry_handle`, and `moved_count >= 1`.
+  - `action == "kept"`: `old_bndry_handle == bndry_handle` and `moved_count == 0`.
+- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"` or `"bndry_layer_locked"`, `bndry_handle`, `existing_handle`, `existing_name`; the last two are null for `"bndry_layer_locked"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
+- **`BOUNDARY_DETECT`** with mode `"point"` has `reused`: `reused == true` only in non-Update picks (`update == false`); false otherwise.
 
 ### FireSprinkler (`tool == "FireSprinkler"`)
 
@@ -126,14 +139,24 @@ For every JSONL file being audited:
   5. Counter consistency: `num_after == num_before + 1`.
   6. `pipe_size` matches the NFPA 13 steel pipe schedule for `sprinklers` on `pipe_schedule` and `pipe_unit` (table in the `fire-sprinkler` skill): first row with `sprinklers <= max`, else `">" + largest size`.
 - **`APPEND_ITEM`**:
-  - When `action` is `"created"` or `"updated"`: `ff_handle` non-empty, `src_handle` non-empty and different from `ff_handle`. When `"refreshed"` (the selected sprinkler tag itself; `source` `LINKED_TAG`/`OWN_XDATA`): `ff_handle == src_handle`. In all three: `sprinklers == max(1, math.ceil(area_m2 / cov_area - 1e-9))`; `pipe_size` matches the schedule table for `sprinklers` on `schedule`.
-  - Flag high rates of `action == "skipped"` (`source == "NONE"`: no room area data, an HVACAPPEND HVAC tag whose sprinkler tag still exists, or an old in-place appended tag with both apps that needs FFUNAPPEND). Selected sprinkler tags are not skipped; they show `action == "refreshed"`.
+  - When `action` is `"created"` or `"updated"`: `ff_handle` non-empty, `src_handle` non-empty and different from `ff_handle`. When `"refreshed"` (the selected sprinkler tag itself; `source` `OWN_XDATA`): `ff_handle == src_handle`. In all three: `sprinklers == max(1, math.ceil(area_m2 / cov_area - 1e-9))`; `pipe_size` matches the schedule table for `sprinklers` on `schedule`.
+  - Flag high rates of `action == "skipped"` (`source == "NONE"`: no room area data, or an old in-place appended tag with both apps that needs FFUNAPPEND). Selected sprinkler tags are not skipped; they show `action == "refreshed"`.
   - Within one run, the same `src_handle` should not be `"created"` twice (would mean a duplicate sprinkler tag).
+  - `bndry_handle` is the source tag's boundary, or null (null for `refreshed` tags and for sources with no boundary).
+- **`BNDRY_LINK`** (`action`, `tag_handle`, `bndry_handle`, `old_bndry_handle`, `moved_count`, `success`): written after every new tag and after FFAPPEND creates a tag for a source that has a boundary; `action == "linked"` always, with `old_bndry_handle` null and `moved_count == 0`.
+- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"` or `"bndry_layer_locked"`, `bndry_handle`, `existing_handle`, `existing_name`; the last two are null for `"bndry_layer_locked"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
+- **`BOUNDARY_DETECT`** with mode `"point"` has `reused` (true when a linked boundary was reused, else false). FireSprinkler has no `update` field.
 - **`PIPE_OVER_SCHEDULE`** (WARN): room exceeds the schedule's last row; `pipe_size` starts with `">"`. Expected for very large rooms, worth pointing out.
 - **`APPEND_COMPLETE`**:
   - `created + updated + refreshed + skipped == selected_count`.
 - **`EXPORT_COMPLETE`**:
   - `parsed_rows + skipped_rows == entity_count`.
+
+- **`TAG_EDITED`** (FFEDIT: `tag_handle`, `old_name`, `new_name`, `rtype`, `old_area_m2`, `area_m2`, `hazard`, `cov_area`, `recompute`, `old_sprinklers`, `sprinklers`, `pipe_schedule`, `pipe_unit`, `pipe_size`, `renamed_sibling`, `success`, `label`):
+  1. `sprinklers >= 1`, `area_m2 > 0`, `cov_area > 0`. `recompute == true`: `sprinklers == max(1, ceil(area_m2 / cov_area - 1e-9))`; false: any hand-typed count (point out one below the computed value).
+  2. `hazard` Light / Ordinary / Extra: `cov_area` is 18.6 / 12.1 / 9.3 and `pipe_schedule == hazard`; `Custom`: any coverage, schedule from the popup.
+  3. `pipe_size` is the schedule size for `sprinklers` (Auto) or a hand-picked size of that schedule; point it out only when smaller than the schedule size.
+  4. `renamed_sibling` (list of handles, or null) is non-empty only when `new_name != old_name`. `success == false` (ERROR): rolled back, the tag is unchanged. RUN_END `edited` equals the number of `success == true` events.
 
 ### SmartFilter (`tool == "SmartFilter"`)
 

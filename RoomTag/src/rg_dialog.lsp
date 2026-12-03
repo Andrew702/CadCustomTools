@@ -3,7 +3,14 @@
 ;;; ==========================================================================
 
 ;; Shared helpers used here live in common/ct_dialog.lsp (ct-dlg-list-index,
-;; ct-dlg-fill-list, ct-dlg-get-round-mode, ct-dlg-get-preset, ct-dlg-on-keepbndry-toggle).
+;; ct-dlg-fill-list, ct-dlg-get-round-mode, ct-dlg-get-preset) and common/ct_rtypes.lsp
+;; (ct-rtypes-load, ct-dlg-rtype-fill, ct-dlg-rtype-get, ct-rtype-allowed-p).
+
+;; Callback: Room Type picked - Start Number follows that type's counter
+(defun rg-dlg-on-rtype ()
+  (set_tile "startnum" (itoa (rg-get-count (ct-dlg-rtype-get "rtype" *rg-dlg-rtypes*))))
+  (rg-dlg-update-preview)
+)
 
 ;; Callback: preset radio button clicked
 (defun rg-dlg-on-preset (preset)
@@ -30,7 +37,7 @@
 
 ;; Callback: update live label preview inside dialog
 (defun rg-dlg-update-preview (/ rt sn ex prStr pr sep biasStr bias sampleArea)
-  (setq rt      (vl-string-trim " \t" (get_tile "rtype"))
+  (setq rt      (ct-dlg-rtype-get "rtype" *rg-dlg-rtypes*)
         sn      (vl-string-trim " \t" (get_tile "startnum"))
         ex      (get_tile "extra")
         prStr   (vl-string-trim " \t" (get_tile "prec"))
@@ -58,7 +65,7 @@
 ;; Validate all dialog fields and persist to session globals
 (defun rg-dlg-validate-and-save (/ rt snStr htStr fStr bStr prStr mIdx bIdx)
   (set_tile "error" "")
-  (setq rt    (vl-string-trim " \t" (get_tile "rtype"))
+  (setq rt    (ct-dlg-rtype-get "rtype" *rg-dlg-rtypes*)
         snStr (vl-string-trim " \t" (get_tile "startnum"))
         htStr (vl-string-trim " \t" (get_tile "height"))
         fStr  (vl-string-trim " \t" (get_tile "factor"))
@@ -66,8 +73,8 @@
         prStr (vl-string-trim " \t" (get_tile "prec"))
   )
   (cond
-    ((= rt "")
-     (rg-dlg-fail "rtype" rt "Please enter a Room Type."))
+    ((not (ct-rtype-allowed-p rt *rg-dlg-rtype-rows*))
+     (rg-dlg-fail "rtype" rt "Pick a Room Type from the list (common/room_types.csv)."))
     ((not (ct-valid-uint-p snStr))
      (rg-dlg-fail "startnum" snStr "Start Number must be a non-negative integer."))
     ((or (not (ct-valid-number-p htStr)) (<= (atof htStr) 0.0))
@@ -93,7 +100,6 @@
            *rg-round-mode*    (ct-dlg-get-round-mode)
            *rg-prec*          (atoi prStr)
            *rg-multiline*     (get_tile "multiline")
-           *rg-keepbndry*     (get_tile "keepbndry")
            *rg-fast-bndry*    (get_tile "fastbndry")
            *rg-upd-keep-name* (get_tile "upd_keepname")
            *rg-mtext-layer*   (if (and *rg-dlg-layers* (< mIdx (length *rg-dlg-layers*)))
@@ -132,8 +138,14 @@
           (ct-dlg-fill-list "mtext_layer" *rg-dlg-layers*)
           (ct-dlg-fill-list "bndry_layer" *rg-dlg-layers*)
 
+          ;; Room Type list (re-read so edits to the CSV apply at once)
+          (setq *rg-dlg-rtype-rows* (ct-rtypes-load)
+                *rg-dlg-rtypes*     (ct-dlg-rtype-fill "rtype" *rg-rtype* *rg-dlg-rtype-rows*))
+          (if (null *rg-dlg-rtype-rows*)
+            (set_tile "error" "common/room_types.csv not found: only the current Room Type is offered.")
+          )
+
           ;; Populate tiles from session state
-          (set_tile "rtype"        *rg-rtype*)
           (set_tile "startnum"     (itoa (rg-get-count *rg-rtype*)))
           (set_tile "height"       (rtos *rg-height* 2 2))
           (set_tile "extra"        *rg-extra*)
@@ -142,7 +154,6 @@
           (set_tile "bias"         (rtos *rg-bias* 2 4))
           (set_tile "prec"         (itoa *rg-prec*))
           (set_tile "multiline"    *rg-multiline*)
-          (set_tile "keepbndry"    *rg-keepbndry*)
           (set_tile "fastbndry"    *rg-fast-bndry*)
           (set_tile "upd_keepname" *rg-upd-keep-name*)
           (set_tile "mtext_layer"  (itoa (ct-dlg-list-index *rg-mtext-layer* *rg-dlg-layers*)))
@@ -159,14 +170,10 @@
             (T                          (set_tile "rnd_near" "1"))
           )
 
-          ;; Keep Area Polyline works whether or not the area is shown
-          (mode_tile "bndry_layer" (if (= *rg-keepbndry* "1") 0 1))
           (rg-dlg-update-preview)
 
           ;; Wire tile callbacks
-          (action_tile "rtype"
-            "(set_tile \"startnum\" (itoa (rg-get-count (vl-string-trim \" \\t\" $value)))) (rg-dlg-update-preview)"
-          )
+          (action_tile "rtype"     "(rg-dlg-on-rtype)")
           (foreach k '("startnum" "extra" "show_area" "bias" "rnd_near" "rnd_up" "rnd_down" "prec" "multiline")
             (action_tile k "(rg-dlg-update-preview)")
           )
@@ -175,7 +182,6 @@
           (action_tile "p_m"       "(rg-dlg-on-preset \"m\")")
           (action_tile "p_custom"  "(rg-dlg-on-preset \"custom\")")
           (action_tile "factor"    "(rg-dlg-on-factor)")
-          (action_tile "keepbndry" "(ct-dlg-on-keepbndry-toggle)")
 
           (action_tile "pick"   "(if (rg-dlg-validate-and-save) (done_dialog 1))")
           (action_tile "export" "(done_dialog 2)")

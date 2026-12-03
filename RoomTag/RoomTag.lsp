@@ -238,9 +238,15 @@
   mtextEnt
 )
 
-;; Clear the boundary preview; keepBoundary honours Keep Area Polyline
+;; Clear the boundary preview. keepBoundary non-nil: a boundary this pick
+;; made is kept (on the dialog's boundary layer) while a tag links to it;
+;; nil: it is erased (Undo / cancelled Update). Reused or selected boundaries
+;; are only unhighlighted.
 (defun rg-clear-preview (ent owned keepBoundary)
-  (ct-clear-preview ent (and keepBoundary (= *rg-keepbndry* "1")) *rg-bndry-layer* owned)
+  (if keepBoundary
+    (ct-bndry-clear-preview ent *rg-bndry-layer* owned)
+    (ct-clear-preview ent nil nil owned)
+  )
 )
 
 ;; --------------------------------------------------------------------------
@@ -314,7 +320,6 @@
             (cons "round_mode"  *rg-round-mode*)
             (cons "prec"        *rg-prec*)
             (cons "multiline"   (rg-log-bool (= *rg-multiline* "1")))
-            (cons "keepbndry"   (rg-log-bool (= *rg-keepbndry* "1")))
             (cons "fast_bndry"  (rg-log-bool (= *rg-fast-bndry* "1")))
             (cons "mtext_layer" *rg-mtext-layer*)
             (cons "bndry_layer" *rg-bndry-layer*)
@@ -391,7 +396,10 @@
                    (setq undoHandle (rg-log-handle (cadr lastAction))
                          numBefore  *rg-num*
                    )
+                   (ct-bndry-unlink (cadr lastAction))
                    (entdel (cadr lastAction))
+                   ;; its boundary goes too if this pick made it and no other tag uses it
+                   (ct-bndry-drop-if-orphan (nth 2 lastAction) (nth 3 lastAction))
                    (setq lastAction nil)
                    (if previewEnt
                      (progn
@@ -423,6 +431,9 @@
                    (setq undoHandle (rg-log-handle (nth 1 lastAction))
                          numBefore  *rg-num*
                    )
+                   ;; old boundary and its tags back first, then drop the new one
+                   (ct-bndry-undo-update (nth 7 lastAction))
+                   (ct-bndry-drop-if-orphan (nth 2 (nth 7 lastAction)) (nth 8 lastAction))
                    (if previewEnt
                      (progn
                        (rg-clear-preview previewEnt previewOwned nil)
@@ -518,7 +529,7 @@
                   (progn
                     (setq previewEnt   ent
                           previewOwned nil
-                          detRes       (list (car selRes) (cadr selRes))
+                          detRes       (list (car selRes) (cadr selRes) ent)
                     )
                     (redraw ent 3) ; Highlight selected polyline
                   )
@@ -535,7 +546,8 @@
                     )
                   )
                 )
-                (setq res (ct-get-area-at inp (= *rg-fast-bndry* "1")))
+                ;; New tags reuse a room's linked boundary; Update re-measures
+                (setq res (ct-bndry-detect-at inp (= *rg-fast-bndry* "1") (not updMode)))
                 (rg-log-event (if res "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
                     (cons "mode"       "point")
@@ -544,21 +556,22 @@
                     (cons "success"    (rg-log-bool res))
                     (cons "raw_area"   (if res (float (car res)) 0.0))
                     (cons "ent_handle" (if res (rg-log-handle (cadr res)) nil))
+                    (cons "reused"     (rg-log-bool (and res (nth 3 res))))
                   )
                 )
                 (if res
                   (progn
                     (setq previewEnt   (cadr res)
-                          previewOwned T
-                          detRes       (list (car res) inp)
+                          previewOwned (caddr res)
+                          detRes       (list (car res) inp (cadr res))
                     )
-                    (ct-show-preview previewEnt)
+                    (if previewOwned (ct-show-preview previewEnt) (redraw previewEnt 3))
                   )
                   (princ "\nCould not detect a closed boundary. Ensure the full room is visible and has no gaps.")
                 )
                )
              )
-             ;; A room was measured: detRes = (rawArea placePt)
+             ;; A room was measured: detRes = (rawArea placePt boundaryEnt)
              (if detRes
                (if updMode
                  ;; Update: room first, then the tag to rewrite
@@ -566,7 +579,11 @@
                    (setq updRec nil)
                    (if (setq tagEnt (rg-select-room-tag "\nSelect room tag to update <Cancel>: "))
                      (if (setq updRec (rg-update-room-tag tagEnt (car detRes)))
-                       (setq lastAction updRec
+                       ;; the re-measured boundary takes over the room
+                       ;; (item 7 = its undo record, item 8 = made by this pick)
+                       (setq lastAction (append updRec
+                                          (list (ct-bndry-update-log "RoomTag" tagEnt (caddr detRes))
+                                                previewOwned))
                              updatedCnt (1+ updatedCnt)
                        )
                      )
@@ -583,9 +600,20 @@
                      )
                    )
                  )
-                 (if (setq ent (rg-place-room-tag (cadr detRes) (car detRes)))
-                   (setq lastAction (list "new" ent)
-                         placedCnt  (1+ placedCnt)
+                 ;; New tag: one RoomTag tag per room, linked to the room's boundary
+                 (cond
+                   ((ct-bndry-refuse-same "RoomTag" (caddr detRes) "ROOMAREA_DATA"
+                      "Use UPdate to rewrite it.")
+                    (rg-clear-preview previewEnt previewOwned T)
+                    (setq previewEnt   nil
+                          previewOwned nil
+                    )
+                   )
+                   ((setq ent (rg-place-room-tag (cadr detRes) (car detRes)))
+                    (setq lastAction (list "new" ent (caddr detRes) previewOwned)
+                          placedCnt  (1+ placedCnt)
+                    )
+                    (ct-bndry-link-new "RoomTag" ent (caddr detRes))
                    )
                  )
                )
@@ -617,6 +645,7 @@
 (defun c:ROOMTAGEDIT (/ *error* ent edited)
   (defun *error* (msg)
     (if *rg-edit-dlg-id* (progn (unload_dialog *rg-edit-dlg-id*) (setq *rg-edit-dlg-id* nil)))
+    (if *rg-edit-bndry* (progn (ct-bndry-edit-end *rg-edit-bndry*) (setq *rg-edit-bndry* nil)))
     (if ct-undo-end (ct-undo-end))
     (if rg-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))

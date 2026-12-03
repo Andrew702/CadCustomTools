@@ -3,7 +3,10 @@
 ;;; ==========================================================================
 ;;; The tag's ROOMTAG_DATA and its text are rewritten together (ct-update-tag),
 ;;; so HVACROOMEXPORT and ChwNet see the edit. Position, height, layer, the
-;;; 1005 sprinkler link and the walls block are kept. HVACROOM Update and
+;;; boundary link and the walls block are kept (an old 1005 tag link is
+;;; dropped). Room type is picked from common/room_types.csv; a type not on the
+;;; list is offered as "<type> (not on list)" and kept unless another is picked.
+;;; HVACROOM Update and
 ;;; HVACAPPEND recalculate a tag from its room and overwrite these edits.
 
 ;; Pipe popup: index 0 = Auto (from GPM), 1 = None, 2.. = table sizes
@@ -79,7 +82,7 @@
                   ((= idx 0) (if gpm (ct-pipe-size gpm *rt-pipe-min-idx* (rt-edit-unit))))
                   (T (nth (- idx 2) (ct-pipe-size-labels (rt-edit-unit))))))
   (list (vl-string-trim " \t" (get_tile "name"))
-        (vl-string-trim " \t" (get_tile "rtype"))
+        (ct-dlg-rtype-get "rtype" *rt-edit-rtypes*)
         area chwEn ton gpm pipeStr)
 )
 
@@ -177,8 +180,11 @@
                           ((member pipeOld (cddr items))
                            (+ 2 (- (length (cddr items)) (length (member pipeOld (cddr items))))))
                           (T 0)))
+          (set_tile "bndry" (if *rt-edit-bndry* (cdr *rt-edit-bndry*) ""))
           (set_tile "name"  (if (= (type (cdr (nth 0 xd))) 'STR) (cdr (nth 0 xd)) ""))
-          (set_tile "rtype" (if (= (type (cdr (nth 1 xd))) 'STR) (cdr (nth 1 xd)) ""))
+          (setq *rt-edit-rtypes*
+                 (ct-dlg-rtype-fill "rtype" (if (= (type (cdr (nth 1 xd))) 'STR) (cdr (nth 1 xd)) "")
+                                    (ct-rtypes-load)))
           (set_tile "area"  (if (numberp (cdr (nth 2 xd))) (ct-num-str (cdr (nth 2 xd))) "0"))
           (set_tile "chw_en" (if chwEn "1" "0"))
           (set_tile "ton_factor"
@@ -209,7 +215,7 @@
 )
 
 ;; Edit one tag. Returns T when it was rewritten, nil on Cancel or failure.
-(defun rt-edit-tag (ent / ed oldXdApp xd oldText oldLayer sep extra vals linkH walls
+(defun rt-edit-tag (ent / ed oldXdApp xd oldText oldLayer sep extra vals walls
                           labelStr ok chwEn)
   (setq ed       (entget ent '("ROOMTAG_DATA"))
         oldXdApp (assoc "ROOMTAG_DATA" (cdr (assoc -3 ed)))
@@ -219,10 +225,14 @@
   (setq sep            (if (vl-string-search "\\P" oldText) "\\P" " ")
         extra          (rt-edit-old-extra oldText sep xd)
         *rt-edit-extra* extra)
-  (if (setq vals (rt-edit-dialog xd))
+  ;; the linked boundary is highlighted and described while the dialog is open
+  (setq *rt-edit-bndry* (ct-bndry-edit-begin ent *rt-factor* *rt-prec*)
+        vals            (rt-edit-dialog xd))
+  (ct-bndry-edit-end *rt-edit-bndry*)
+  (setq *rt-edit-bndry* nil)
+  (if vals
     (progn
       (setq chwEn    (nth 3 vals)
-            linkH    (cdr (assoc 1005 xd))
             walls    (rt-xdata-walls xd)
             labelStr (rt-format-label (nth 0 vals) (nth 2 vals) *rt-prec* extra sep
                                       chwEn (nth 5 vals) (nth 6 vals) nil))
@@ -230,7 +240,7 @@
       (setq ok (ct-update-tag ent
                  (rt-build-xdata-app (nth 0 vals) (nth 1 vals) (nth 2 vals) chwEn
                                      (nth 5 vals) (if chwEn (nth 4 vals) 0.0)
-                                     (nth 6 vals) linkH walls)
+                                     (nth 6 vals) walls)
                  labelStr oldLayer))
       ;; a partial write (e.g. locked layer) is put back as it was
       (if (and (not ok) (entget ent))
@@ -253,7 +263,6 @@
               (cons "old_chw_gpm" (if (numberp (cdr (nth 4 xd))) (float (cdr (nth 4 xd))) nil))
               (cons "chw_gpm"     (float (nth 5 vals)))
               (cons "pipe_size"   (if (nth 6 vals) (nth 6 vals) ""))
-              (cons "link_handle" linkH)
               (cons "walls_kept"  (rt-log-bool walls))
               (cons "success"     (rt-log-bool ok))
               (cons "label"       labelStr)))

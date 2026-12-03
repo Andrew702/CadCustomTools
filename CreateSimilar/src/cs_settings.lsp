@@ -4,9 +4,10 @@
 ;;; under CS_XDATA_MODE so it survives ZWCAD sessions.
 ;;; ==========================================================================
 
-;; XDATA apps owned by CadCustomTools linked-tag tools. "ThirdParty" skips them
-;; so CS never makes a duplicate HvacRoom / FireSprinkler linked tag.
-(setq *cs-own-xdata-apps* '("ROOMTAG_DATA" "FFSPRINKLER_DATA"))
+;; XDATA apps owned by CadCustomTools tag tools and their room-boundary links
+;; (common/ct_bndry.lsp). "ThirdParty" skips them so CS never makes a
+;; duplicate HvacRoom / FireSprinkler / RoomTag tag or a copy that claims a room.
+(setq *cs-own-xdata-apps* '("ROOMTAG_DATA" "FFSPRINKLER_DATA" "ROOMAREA_DATA" "TAGBNDRY_DATA" "BNDRYTAGS_DATA"))
 
 (setq *cs-xdata-modes* '("None" "ThirdParty" "All"))
 
@@ -24,7 +25,7 @@
 ;; CSSETTINGS: command-line keyword prompt. Returns the mode now in effect.
 (defun cs-settings-prompt (/ cur kw)
   (setq cur (cs-get-xdata-mode))
-  (princ "\nXDATA modes: None = copy no XDATA; ThirdParty = all except ROOMTAG_DATA / FFSPRINKLER_DATA; All = everything.")
+  (princ "\nXDATA modes: None = copy no XDATA; ThirdParty = all except ROOMTAG_DATA / FFSPRINKLER_DATA / ROOMAREA_DATA and room-boundary links; All = everything.")
   (initget "None ThirdParty All")
   (setq kw (getkword (strcat "\nCopy XDATA to new objects [None/ThirdParty/All] <" cur ">: ")))
   (if (null kw) (setq kw cur))

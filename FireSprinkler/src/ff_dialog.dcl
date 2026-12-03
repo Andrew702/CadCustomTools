@@ -7,7 +7,7 @@ ffsprinkler_dlg : dialog {
 
   : boxed_column {
     label = "Room Info";
-    : edit_box {
+    : popup_list {
       key = "rtype";
       label = "Room Type:";
       edit_width = 30;
@@ -116,16 +116,10 @@ ffsprinkler_dlg : dialog {
         label = "Multi-line MTEXT";
       }
     }
-    : row {
-      : toggle {
-        key = "keepbndry";
-        label = "Keep Area Polyline";
-      }
-      : popup_list {
-        key = "bndry_layer";
-        label = "Polyline Layer:";
-        edit_width = 22;
-      }
+    : popup_list {
+      key = "bndry_layer";
+      label = "Boundary Layer:";
+      edit_width = 22;
     }
     : toggle {
       key = "fastbndry";

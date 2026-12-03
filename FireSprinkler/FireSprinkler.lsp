@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; FireSprinkler/FireSprinkler.lsp - Entry Point & Loader (ZWCAD, NFPA 13)
-;;; Commands: FFSPRINKLER, FFAPPEND, FFEXPORT, FFDEBUG
+;;; Commands: FFSPRINKLER, FFAPPEND, FFEDIT, FFEXPORT, FFDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -89,6 +89,7 @@
                       "src/ff_math.lsp"
                       "src/ff_cad.lsp"
                       "src/ff_dialog.lsp"
+                      "src/ff_edit.lsp"
                       "src/ff_export.lsp")
       )
       (foreach m (if ok modules nil)
@@ -131,7 +132,7 @@
         mtextEnt  (ff-create-room-mtext
                     placePt *ff-height* labelStr 5 *ff-mtext-layer*
                     (ff-build-xdata-app roomName *ff-rtype* areaM2 *ff-hazard* *ff-cov-area*
-                                        sprCount pipeSched pipeSize *ff-pipe-unit* nil)
+                                        sprCount pipeSched pipeSize *ff-pipe-unit*)
                   )
   )
   (princ
@@ -174,11 +175,33 @@
 ;; COMMAND: FFSPRINKLER
 ;; --------------------------------------------------------------------------
 (defun c:FFSPRINKLER (/ *error* oldEcho keepLoop rc pickLoop pickMode inp res
-                        ent selRes previewEnt previewOwned lastMtext
-                        placedCnt undoneCnt undoHandle numBefore outcome)
+                        ent selRes previewEnt previewOwned lastMtext lastBndry lastOwned
+                        placedCnt undoneCnt undoHandle numBefore outcome ff-tag-room)
+  ;; Tag the measured room (one sprinkler tag per room, linked to its
+  ;; boundary bndry), or refuse when the boundary already has one. Updates
+  ;; lastMtext / lastBndry / lastOwned / placedCnt, or drops the preview on refusal.
+  (defun ff-tag-room (placePt rawArea bndry / tag)
+    (if (ct-bndry-refuse-same "FireSprinkler" bndry "FFSPRINKLER_DATA" "Select it with FFAPPEND to recalculate it.")
+      (progn
+        (ct-bndry-clear-preview previewEnt *ff-bndry-layer* previewOwned)
+        (setq previewEnt   nil
+              previewOwned nil
+        )
+      )
+      (progn
+        (setq tag       (ff-place-room-tag placePt rawArea)
+              lastMtext tag
+              lastBndry bndry
+              lastOwned previewOwned
+              placedCnt (1+ placedCnt)
+        )
+        (if tag (ct-bndry-link-new "FireSprinkler" tag bndry))
+      )
+    )
+  )
   (defun *error* (msg)
     (if ct-undo-end (ct-undo-end))
-    (if previewEnt (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned))
+    (if previewEnt (ct-bndry-clear-preview previewEnt *ff-bndry-layer* previewOwned))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if ff-log-error
       (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
@@ -239,7 +262,6 @@
             (cons "hazard"      *ff-hazard*)
             (cons "cov_area"    (float *ff-cov-area*))
             (cons "multiline"   (ff-log-bool (= *ff-multiline* "1")))
-            (cons "keepbndry"   (ff-log-bool (= *ff-keepbndry* "1")))
             (cons "fast_bndry"  (ff-log-bool (= *ff-fast-bndry* "1")))
             (cons "mtext_layer" *ff-mtext-layer*)
             (cons "bndry_layer" *ff-bndry-layer*)
@@ -298,7 +320,10 @@
                     (setq undoHandle (ff-log-handle lastMtext)
                           numBefore  *ff-num*
                     )
+                    (ct-bndry-unlink lastMtext)
                     (entdel lastMtext)
+                    ;; its boundary goes too if this pick made it and no other tag uses it
+                    (ct-bndry-drop-if-orphan lastBndry lastOwned)
                     (setq lastMtext nil)
                     (if previewEnt
                       (progn
@@ -333,7 +358,7 @@
                ((= inp "Dialog")
                 (if previewEnt
                   (progn
-                    (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+                    (ct-bndry-clear-preview previewEnt *ff-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
@@ -350,7 +375,7 @@
                   (progn
                     (if previewEnt
                       (progn
-                        (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+                        (ct-bndry-clear-preview previewEnt *ff-bndry-layer* previewOwned)
                         (setq previewEnt   nil
                               previewOwned nil
                         )
@@ -366,7 +391,7 @@
                ((and (= pickMode "select") (listp inp) (eq (type (car inp)) 'ENAME))
                 (if previewEnt
                   (progn
-                    (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+                    (ct-bndry-clear-preview previewEnt *ff-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
@@ -389,9 +414,7 @@
                           previewOwned nil
                     )
                     (redraw ent 3) ; Highlight selected polyline
-                    (setq lastMtext (ff-place-room-tag (cadr selRes) (car selRes))
-                          placedCnt (1+ placedCnt)
-                    )
+                    (ff-tag-room (cadr selRes) (car selRes) ent)
                   )
                   (princ "\nSelected object has no closed area. Select a closed polyline, circle, region, or hatch.")
                 )
@@ -400,13 +423,14 @@
                ((listp inp)
                 (if previewEnt
                   (progn
-                    (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+                    (ct-bndry-clear-preview previewEnt *ff-bndry-layer* previewOwned)
                     (setq previewEnt   nil
                           previewOwned nil
                     )
                   )
                 )
-                (setq res (ct-get-area-at inp (= *ff-fast-bndry* "1")))
+                ;; -boundary; a linked boundary with the same outline is reused
+                (setq res (ct-bndry-detect-at inp (= *ff-fast-bndry* "1") T))
                 (ff-log-event (if res "INFO" "WARN") "BOUNDARY_DETECT"
                   (list
                     (cons "mode"       "point")
@@ -414,17 +438,16 @@
                     (cons "success"    (ff-log-bool res))
                     (cons "raw_area"   (if res (float (car res)) 0.0))
                     (cons "ent_handle" (if res (ff-log-handle (cadr res)) nil))
+                    (cons "reused"     (ff-log-bool (and res (nth 3 res))))
                   )
                 )
                 (if res
                   (progn
                     (setq previewEnt   (cadr res)
-                          previewOwned T
+                          previewOwned (caddr res)
                     )
-                    (ct-show-preview previewEnt)
-                    (setq lastMtext (ff-place-room-tag inp (car res))
-                          placedCnt (1+ placedCnt)
-                    )
+                    (if previewOwned (ct-show-preview previewEnt) (redraw previewEnt 3))
+                    (ff-tag-room inp (car res) previewEnt)
                   )
                   (princ "\nCould not detect a closed boundary. Ensure the full room is visible and has no gaps.")
                 )
@@ -436,7 +459,7 @@
       )
 
       (if previewEnt
-        (ct-clear-preview previewEnt (= *ff-keepbndry* "1") *ff-bndry-layer* previewOwned)
+        (ct-bndry-clear-preview previewEnt *ff-bndry-layer* previewOwned)
       )
       (setvar "CMDECHO" oldEcho)
       (ff-log-end outcome
@@ -480,6 +503,49 @@
       )
       (ff-append-sprinklers-to-selection)
       (ff-log-end "done" nil)
+    )
+    (princ "\nFireSprinkler modules are not loaded.")
+  )
+  (princ)
+)
+
+;; --------------------------------------------------------------------------
+;; COMMAND: FFEDIT (edit sprinkler tags in a dialog, src/ff_edit.lsp)
+;; --------------------------------------------------------------------------
+(defun c:FFEDIT (/ *error* ent edited)
+  (defun *error* (msg)
+    (if *ff-edit-dlg-id* (progn (unload_dialog *ff-edit-dlg-id*) (setq *ff-edit-dlg-id* nil)))
+    (if *ff-edit-bndry* (progn (ct-bndry-edit-end *ff-edit-bndry*) (setq *ff-edit-bndry* nil)))
+    (if ct-undo-end (ct-undo-end))
+    (if ff-log-error
+      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+        (ff-log-error msg)
+        (ff-log-end "cancelled" (list (cons "edited" (if edited edited 0))))
+      )
+    )
+    (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+      (princ (strcat "\nError: " msg))
+    )
+    (princ)
+  )
+  (if (not *ff-loaded*)
+    (setq *ff-loaded* (ff-load-modules))
+  )
+  (if *ff-loaded*
+    (progn
+      (regapp "FFSPRINKLER_DATA")
+      (setq edited 0)
+      (ff-log-begin "FFEDIT"
+        (list (cons "prec" *ff-prec*)
+              (cons "recompute" (ff-log-bool (= *ff-edit-recompute* "1")))))
+      (while (setq ent (ct-select-tag "\nSelect sprinkler tag to edit <Done>: "
+                         "FFSPRINKLER_DATA" "ROOMTAG_DATA"
+                         "\nThat is not a sprinkler tag."
+                         "\nThis tag still has an old in-place sprinkler count. Run FFUNAPPEND first."))
+        (if (ff-edit-tag ent) (setq edited (1+ edited)))
+      )
+      (princ (strcat "\n" (itoa edited) " tag(s) edited."))
+      (ff-log-end "done" (list (cons "edited" edited)))
     )
     (princ "\nFireSprinkler modules are not loaded.")
   )
