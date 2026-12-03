@@ -15,10 +15,18 @@ The agent planning the work is the **orchestrator**. It can hand well-specified 
 - A plan for a new tool or new files has a "Delegation" table right after Assumptions. Optional in other plans. Andrew approves it with the plan.
   ```
   | Task | Owner | Check | Why safe |
-  | Loader + log wrapper from SmartFilter | worker | hook | mechanical copy + rename |
-  | <pfx>_calc.lsp area rules             | orchestrator | - | geometry decision |
-  | README / skill / root README rows     | worker | hook + diff skim | no logic |
+  | Loader + log wrapper from SmartFilter | lisp-worker  | hook                     | mechanical copy + rename |
+  | <pfx>_calc.lsp area rules             | orchestrator | hook + autolisp-reviewer | geometry decision |
+  | README / skill / root README rows     | lisp-worker  | hook + diff skim         | no logic |
   ```
+- Agent coverage: every worker row names an existing worker agent, and every reviewed row an existing reviewer agent. Agents come in pairs per environment, `<env>-worker` / `<env>-reviewer` (AutoLISP/DCL: `lisp-worker` / `autolisp-reviewer`).
+- If no agent covers a row's language or runtime, the plan adds an "Agent kit changes" table after Delegation. Andrew approves it with the plan; the agents are created with the `new-agent` skill before anything is delegated to them.
+  ```
+  | Agent | Kind | Model | Tools | Scope | Automated check |
+  | python-worker   | worker   | sonnet  | Read, Grep, Glob, Edit, Write, Bash | <Tool>/**/*.py | hook (py_compile) |
+  | python-reviewer | reviewer | session | Read, Grep, Glob, Bash              | read-only      | hook + checklist |
+  ```
+- "Hook only" rows go only to workers whose file types the edit hook checks. Until the hook covers a new environment's files, all of that worker's output goes through its reviewer.
 - Delegate only tasks whose every decision is already confirmed in Assumptions. A worker cannot ask Andrew; it would guess.
 - Delegate by risk, not size:
   - **Worker, hook only:** loader block / `<pfx>_log.lsp` copied from SmartFilter with the prefix renamed, the four-place command docs, the `cad-debug-analyzer` glob row and invariant section from a given list, `tools/zwcad_test` case boilerplate, read-only searches.

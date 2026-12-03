@@ -21,10 +21,11 @@ The tools need no third-party software beyond ZWCAD.
 - `AGENTS.md` holds the project rules for any agent. `CLAUDE.md` imports it (`@AGENTS.md`) and adds the Claude-only notes.
 - `.claude/skills/<name>/SKILL.md`: one folder per skill. Edit them here only.
   - Tool references: `hvac-room`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`.
-  - `common-runtime`, `cad-debug-analyzer`, `new-cad-tool`, `zwcad-test`, `ship-tool`, `project-setup`.
+  - `common-runtime`, `cad-debug-analyzer`, `new-cad-tool`, `new-agent`, `zwcad-test`, `ship-tool`, `project-setup`.
 - `ship-tool` has `disable-model-invocation: true`: only `/ship-tool` (typed by Andrew) starts it.
 - `.claude/agents/autolisp-reviewer.md`: the read-only reviewer used by `ship-tool`.
 - `.claude/agents/lisp-worker.md`: the worker (pinned to Sonnet) that takes the worker rows of a plan's Delegation table (AGENTS.md "Delegation"). It edits only the files its brief names and never commits.
+- New worker/reviewer pairs for other environments (`<env>-worker` / `<env>-reviewer`) are created with the `new-agent` skill, from a plan's approved "Agent kit changes" table, and listed here.
 - `.claude/settings.json`: allows the read-only git commands, `git add`/`git commit` and `python tools/`; **denies `git push`** (no internet access; work stops at a local commit). It also wires the `PostToolUse` hook on `Edit|Write|MultiEdit` to `tools/hooks/check_lsp.py`.
 - The hook logic lives only in `tools/hooks/check_lsp.py`, which also runs standalone: `python tools/hooks/check_lsp.py .`. Exit code 2 plus stderr is fed back to the agent.
 - `.gitattributes` pins LF line endings for every clone, whatever `core.autocrlf` says.
