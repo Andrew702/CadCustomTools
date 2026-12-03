@@ -273,6 +273,16 @@
   )
 )
 
+;; Raw MTEXT contents (DXF 3 chunks then 1), format codes such as \U+03D5
+;; kept, unlike vla-get-TextString, which ZWCAD returns decoded
+(defun ct-tag-raw-text (ent / ed out)
+  (setq ed (entget ent))
+  (foreach g ed
+    (if (= (car g) 3) (setq out (strcat (if out out "") (cdr g))))
+  )
+  (strcat (if out out "") (cdr (assoc 1 ed)))
+)
+
 ;; Insertion point (UCS) next to a tag, from its WCS bounding box:
 ;;   side "below": bbox bottom-centre minus half a text height (use attach 2 Top-Center)
 ;;   side "above": bbox top-centre plus half a text height (use attach 8 Bottom-Center)

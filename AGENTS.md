@@ -55,7 +55,7 @@ The agent planning the work is the **orchestrator**. It can hand well-specified 
 - `<Tool>/README.md`: user docs. `.claude/skills/<tool>/SKILL.md`: agent docs.
 
 ## Conventions
-- Every tool owns a prefix namespace for functions and globals: `rt-` HvacRoom, `ff-` FireSprinkler, `sf-` SmartFilter, `sh-` SelectionHistory, `xlk-` XrefLock, `cs-` CreateSimilar, `cn-` ChwNet, `rg-` RoomTag, `ct-` common. Globals are `*pfx-name*`.
+- Every tool owns a prefix namespace for functions and globals: `rt-` HvacRoom, `ff-` FireSprinkler, `sf-` SmartFilter, `sh-` SelectionHistory, `xlk-` XrefLock, `cs-` CreateSimilar, `cn-` ChwNet, `rg-` RoomTag, `tgm-` TAGMIGRATE (`HvacRoom/TagMigrate.lsp`), `ct-` common. Globals are `*pfx-name*`.
 - Code used by two or more tools goes in `common/`, never copied into a tool. `common/` functions take tool state as arguments; they never read a tool's `*pfx-*` globals.
 - Declare every local in the `defun` `/ ...` list. Every command has an `*error*` handler that restores sysvars and closes its log run.
 - New or renamed commands are updated in four places: the entry-file header, the tool README, the root README table and the tool skill.

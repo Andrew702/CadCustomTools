@@ -1,13 +1,13 @@
 # FFEDIT — edit a sprinkler tag (plan)
 
-Status: built 2026-12-03 (reviewed by autolisp-reviewer, fixes applied); not tested in ZWCAD.
+Status: built 2026-12-03; pre-commit autolisp-reviewer findings fixed 2026-12-03 (extra-text fallback, hand-typed count opens with Recompute off, raw text in the rename); not tested in ZWCAD.
 
 ## Assumptions
-1. **Confirmed:** new command `FFEDIT` in FireSprinkler, modelled on `HVACEDIT`. It loops "Select sprinkler tag to edit <Done>", opens one dialog per tag, and rewrites the tag in place. The whole command is one undo mark, so `U` reverts it.
+1. **Confirmed:** new command `FFEDIT` in FireSprinkler, modelled on `HVACEDIT`. It loops "Select sprinkler tag to edit <Done>", opens one dialog per tag, and rewrites the tag in place. Each tag's edit is one undo mark, so `U` reverts the last edit.
 2. **Confirmed:** the dialog shows the linked boundary. `ct-bndry-edit-begin` highlights it while the dialog is open, and a status line reads "Boundary: linked (highlighted, area … m2)" or "Boundary: none - run TAGMIGRATE or re-tag the room".
 3. **Confirmed:** editable room fields are the name, the type (popup from `common/room_types.csv`, off-list types shown as `<type> (not on list)`) and the area in m2.
 4. **Confirmed:** hazard works as in FFSPRINKLER. Light / Ordinary / Extra set coverage to 18.6 / 12.1 / 9.3 m2 and lock it; Custom unlocks the coverage box and the pipe-schedule popup.
-5. **Confirmed:** a "Recompute count from area / coverage" toggle, on by default.
+5. **Confirmed:** a "Recompute count from area / coverage" toggle, on by default (it remembers its last state). Changed 2026-12-03 with Andrew: a tag whose stored count isn't ceil(area / coverage) opens with it off, without changing the remembered state.
    - On: count = `ff-calc-sprinklers`.
    - Off: the count box is editable (integer ≥ 1).
    - In both cases the pipe size follows the count on the schedule (`ff-calc-pipe-size`) and can still be picked by hand. The unit is mm or inch, as stored on the tag.

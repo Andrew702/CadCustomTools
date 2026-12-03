@@ -37,15 +37,6 @@
   (cond ((= (type v) 'INT) v) ((numberp v) (fix v)) (T 0))
 )
 
-;; Raw MTEXT contents (DXF 3 chunks then 1), escapes such as \U+03D5 kept,
-;; unlike vla-get-TextString, which ZWCAD returns decoded
-(defun ff-edit-raw-text (ent / out)
-  (foreach g (entget ent)
-    (if (= (car g) 3) (setq out (strcat (if out out "") (cdr g))))
-  )
-  (strcat (if out out "") (cdr (assoc 1 (entget ent))))
-)
-
 ;; Pipe sizes of a schedule in a unit, smallest first
 (defun ff-edit-sizes (sched unit / col)
   (setq col (if (= unit "mm") 2 1))
@@ -68,7 +59,9 @@
 
 ;; Constant text that followed the values on the old label, or "".
 ;; Multi-line: lines other than the name, "Area:", "Sprinklers:" and "Pipe:".
-;; Single-line: what follows the old values rebuilt at precision 0..6.
+;; Single-line: what follows the old values rebuilt at precision 0..6, else
+;; what follows the last value part (the pipe size, or "Sprinklers: <n>")
+;; when the rebuild doesn't match (DIMZIN changed, text rewritten by ZWCAD).
 (defun ff-edit-old-extra (oldText sep xd / parts pos p line out anchor)
   (if (= sep "\\P")
     (progn
@@ -95,7 +88,14 @@
         (if (= (substr oldText 1 (strlen anchor)) anchor)
           (setq out (vl-string-left-trim " " (substr oldText (1+ (strlen anchor))))))
         (setq p (1+ p)))
-      (if out out "")
+      (setq anchor (if (and (= (type (cdr (nth 7 xd))) 'STR) (/= (cdr (nth 7 xd)) ""))
+                     (cdr (nth 7 xd))
+                     (strcat "Sprinklers: " (itoa (ff-edit-xd-count xd)))))
+      (cond
+        (out out)
+        ((setq p (ct-str-last-pos anchor oldText))
+         (vl-string-left-trim " " (substr oldText (+ p (strlen anchor) 1))))
+        (T ""))
     )
   )
 )
@@ -172,8 +172,12 @@
     ((or (null (nth 5 rec)) (< (nth 5 rec) 1) (> (nth 5 rec) 32767))
      (ff-edit-fail "count" (get_tile "count") "Sprinkler count must be a whole number from 1 to 32767."))
     (T
-     (setq *ff-edit-recompute* (get_tile "recompute")
-           *ff-edit-result*    rec)
+     ;; the toggle is remembered for the next tag unless it was only opened
+     ;; off because this tag's count had been typed by hand
+     (setq *ff-edit-used-recompute* (get_tile "recompute")
+           *ff-edit-result*         rec)
+     (if (not *ff-edit-hand-count*)
+       (setq *ff-edit-recompute* *ff-edit-used-recompute*))
      T)
   )
 )
@@ -229,7 +233,13 @@
                           (T *ff-cov-area*))))
           (ct-dlg-fill-list "sched" *ff-sched-names*)
           (set_tile "sched" (itoa (- (length *ff-sched-names*) (length (member sched *ff-sched-names*)))))
-          (set_tile "recompute" *ff-edit-recompute*)
+          ;; a count that isn't ceil(area / coverage) was typed by hand: open
+          ;; with Recompute off so an unrelated edit doesn't overwrite it
+          (setq *ff-edit-hand-count*
+                 (and (numberp (cdr (nth 2 xd))) (numberp (cdr (nth 4 xd)))
+                      (> (cdr (nth 4 xd)) 0.0) (> cnt 0)
+                      (/= cnt (ff-calc-sprinklers (cdr (nth 2 xd)) (cdr (nth 4 xd))))))
+          (set_tile "recompute" (if *ff-edit-hand-count* "0" *ff-edit-recompute*))
           (set_tile "count" (itoa cnt))
           (set_tile (if (= unit "inch") "u_inch" "u_mm") "1")
           (ct-dlg-fill-list "pipe" (ff-edit-pipe-items sched unit))
@@ -302,7 +312,7 @@
         oldLayer (cdr (assoc 8 ed))
         oldName  (if (= (type (cdr (nth 0 xd))) 'STR) (cdr (nth 0 xd)) ""))
   (setq sep             (if (vl-string-search "\\P" oldText) "\\P" " ")
-        extra           (ff-edit-old-extra (ff-edit-raw-text ent) sep xd)
+        extra           (ff-edit-old-extra (ct-tag-raw-text ent) sep xd)
         *ff-edit-extra* extra)
   ;; the linked boundary is highlighted and described while the dialog is open
   (setq *ff-edit-bndry* (ct-bndry-edit-begin ent *ff-factor* *ff-prec*)
@@ -342,7 +352,7 @@
               (cons "area_m2"         (float (nth 2 vals)))
               (cons "hazard"          (nth 3 vals))
               (cons "cov_area"        (float (nth 4 vals)))
-              (cons "recompute"       (ff-log-bool (= *ff-edit-recompute* "1")))
+              (cons "recompute"       (ff-log-bool (= *ff-edit-used-recompute* "1")))
               (cons "old_sprinklers"  (if (numberp (cdr (nth 5 xd))) (cdr (nth 5 xd)) nil))
               (cons "sprinklers"      (nth 5 vals))
               (cons "pipe_schedule"   (nth 6 vals))

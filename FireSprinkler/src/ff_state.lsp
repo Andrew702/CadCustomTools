@@ -34,6 +34,8 @@
 (if (not *ff-bndry-layer*) (setq *ff-bndry-layer* "<Current>"))  ; Layer for the room boundary (always kept, linked to its tag)
 ;; FFEDIT
 (if (not *ff-edit-recompute*) (setq *ff-edit-recompute* "1"))   ; "1" = count from area / coverage
+;; *ff-edit-hand-count*     : T when the edited tag's count isn't ceil(area / coverage) (Recompute opens off)
+;; *ff-edit-used-recompute* : the Recompute toggle of the last accepted edit (logged)
 ;; *ff-edit-dlg-id* : open FFEDIT dialog id (unloaded by *error*)
 ;; *ff-edit-result* : validated dialog values handed from OK to ff-edit-dialog
 ;; *ff-edit-extra*  : the edited tag's constant text, for the dialog preview

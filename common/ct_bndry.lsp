@@ -423,7 +423,9 @@
     (progn
       (setq oldXdApp (cons appName items)
             obj      (vlax-ename->vla-object tag)
-            txt      (vla-get-TextString obj))
+            ;; raw contents: written back as they are, so format codes such
+            ;; as \U+03D5 aren't turned into literal characters
+            txt      (ct-tag-raw-text tag))
       (setq out (cons (cons 1000 newName) (cdr items)))
       (cond
         ;; the name must be the first item; anything else is left alone

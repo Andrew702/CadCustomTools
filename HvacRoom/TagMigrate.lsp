@@ -84,10 +84,22 @@
   (mapcar 'tgm-tag-app (ct-bndry-tags b))
 )
 
+;; T when the insertion point of every tag linked to boundary b lies inside
+;; the outline of boundary keep
+(defun tgm-tags-inside-p (b keep / pts ok)
+  (setq pts (ct-pline-pts keep)
+        ok  T)
+  (foreach tg (ct-bndry-tags b)
+    (if (not (ct-pt-in-poly-p (cdr (assoc 10 (entget tg))) pts)) (setq ok nil))
+  )
+  ok
+)
+
 ;; Merge stacked room boundaries: linked closed LWPOLYLINEs in the current
 ;; space with the same extents (ct-bndry-same-extents-p) whose tags all come
 ;; from different tools (e.g. an HVAC tag on one, a sprinkler tag on the
-;; other, from a -boundary that traced a bad outline at one of them). The
+;; other, from a -boundary that traced a bad outline at one of them) and whose
+;; moving tags sit inside the kept outline (tgm-tags-inside-p). The
 ;; tags move onto one boundary (positive area first, then fewer vertices) and
 ;; the other is erased if the tools made it (ct-bndry-replace, all or nothing).
 ;; Returns (merged failed).
@@ -125,10 +137,14 @@
             (setq keep o   dup cur)
             (setq keep cur dup o)
           )
-          (if (ct-bndry-replace (car dup) (car keep))
-            (setq nMerged (1+ nMerged)
-                  cur     keep)
-            (setq nFail (1+ nFail))
+          ;; two different rooms can share extents (a split by a diagonal
+          ;; wall): merge only when the moving tags sit inside the kept outline
+          (if (tgm-tags-inside-p (car dup) (car keep))
+            (if (ct-bndry-replace (car dup) (car keep))
+              (setq nMerged (1+ nMerged)
+                    cur     keep)
+              (setq nFail (1+ nFail))
+            )
           )
         )
       )
