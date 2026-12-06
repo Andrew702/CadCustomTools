@@ -57,12 +57,56 @@
   (set_tile "pipe" (itoa (if (< idx (length items)) idx 0)))
 )
 
+;; Number of format-group braces (char code 123 or 125) in s; escaped ones
+;; (\{ \}, literal braces in MTEXT) are not counted
+(defun ff-edit-count-brace (s code / n prev)
+  (setq n 0 prev nil)
+  (foreach c (vl-string->list s)
+    (if (and (= c code) (/= prev 92)) (setq n (1+ n)))
+    (setq prev (if (and (= c 92) (= prev 92)) nil c)))
+  n
+)
+
+;; s without the trailing "}" that closes a format group opened before it
+;; (text restyled in the MTEXT editor: "{\fArial|b0;...}"), spaces trimmed.
+;; An escaped "\}" is kept.
+(defun ff-edit-trim-brace (s)
+  (setq s (vl-string-right-trim " " s))
+  (while (and (> (strlen s) 0)
+              (= (substr s (strlen s)) "}")
+              (not (and (> (strlen s) 1) (= (substr s (1- (strlen s)) 1) "\\")))
+              (> (ff-edit-count-brace s 125) (ff-edit-count-brace s 123)))
+    (setq s (vl-string-right-trim " " (substr s 1 (1- (strlen s))))))
+  s
+)
+
+;; line without the leading "{" and format codes of a restyle group
+;; ("{\fArial|b0;\H0.8x;Area: ..." -> "Area: ..."), to recognise value lines
+(defun ff-edit-strip-codes (line / go p)
+  (setq go T)
+  (while go
+    (cond
+      ((= (substr line 1 1) "{")
+       (setq line (substr line 2)))
+      ((and (= (substr line 1 1) "\\")
+            (wcmatch (substr line 2 1) "[fFHCTQWAcp]")
+            (setq p (vl-string-search ";" line)))
+       (setq line (substr line (+ p 2))))
+      ((and (= (substr line 1 1) "\\") (wcmatch (substr line 2 1) "[LlOoKk]"))
+       (setq line (substr line 3)))
+      (T (setq go nil))))
+  line
+)
+
 ;; Constant text that followed the values on the old label, or "".
+;; oldText is the raw MTEXT contents (ct-tag-raw-text).
 ;; Multi-line: lines other than the name, "Area:", "Sprinklers:" and "Pipe:".
 ;; Single-line: what follows the old values rebuilt at precision 0..6, else
-;; what follows the last value part (the pipe size, or "Sprinklers: <n>")
-;; when the rebuild doesn't match (DIMZIN changed, text rewritten by ZWCAD).
-(defun ff-edit-old-extra (oldText sep xd / parts pos p line out anchor)
+;; (DIMZIN changed, text rewritten by ZWCAD) what follows the last value part:
+;; the stored pipe size first found after the first "Pipe: " that follows
+;; "Sprinklers: ", or "Sprinklers: <n>" when there is no pipe size.
+;; A trailing "}" closing a restyle group is dropped (ff-edit-trim-brace).
+(defun ff-edit-old-extra (oldText sep xd / parts pos p line out anchor pipe)
   (if (= sep "\\P")
     (progn
       (setq pos 0)
@@ -71,9 +115,11 @@
               pos   (+ p 2)))
       (setq parts (reverse (cons (substr oldText (1+ pos)) parts)))
       (foreach line (cdr parts)
-        (if (not (wcmatch line "Area:*,Sprinklers:*,Pipe:*"))
+        ;; a dropped value line may open a restyle group; its closing "}"
+        ;; is then unmatched at the end of out and trimmed below
+        (if (not (wcmatch (ff-edit-strip-codes line) "Area:*,Sprinklers:*,Pipe:*"))
           (setq out (if out (strcat out "\\P" line) line))))
-      (if out out "")
+      (if out (ff-edit-trim-brace out) "")
     )
     (progn
       (setq p 0)
@@ -88,13 +134,18 @@
         (if (= (substr oldText 1 (strlen anchor)) anchor)
           (setq out (vl-string-left-trim " " (substr oldText (1+ (strlen anchor))))))
         (setq p (1+ p)))
-      (setq anchor (if (and (= (type (cdr (nth 7 xd))) 'STR) (/= (cdr (nth 7 xd)) ""))
-                     (cdr (nth 7 xd))
-                     (strcat "Sprinklers: " (itoa (ff-edit-xd-count xd)))))
+      (setq pipe   (if (and (= (type (cdr (nth 7 xd))) 'STR) (/= (cdr (nth 7 xd)) ""))
+                     (cdr (nth 7 xd)))
+            anchor (if pipe pipe (strcat "Sprinklers: " (itoa (ff-edit-xd-count xd))))
+            ;; value parts come before the extra text: search forward from
+            ;; "Sprinklers: " (then "Pipe: ") so a size repeated in the extra
+            ;; text isn't taken
+            p      (vl-string-search "Sprinklers: " oldText))
+      (if (and p pipe) (setq p (vl-string-search "Pipe: " oldText p)))
+      (if p (setq p (vl-string-search anchor oldText p)))
       (cond
-        (out out)
-        ((setq p (ct-str-last-pos anchor oldText))
-         (vl-string-left-trim " " (substr oldText (+ p (strlen anchor) 1))))
+        (out (ff-edit-trim-brace out))
+        (p (ff-edit-trim-brace (vl-string-left-trim " " (substr oldText (+ p (strlen anchor) 1)))))
         (T ""))
     )
   )
@@ -308,11 +359,13 @@
   (setq ed       (entget ent '("FFSPRINKLER_DATA"))
         oldXdApp (assoc "FFSPRINKLER_DATA" (cdr (assoc -3 ed)))
         xd       (cdr oldXdApp)
-        oldText  (vla-get-TextString (vlax-ename->vla-object ent))
+        ;; raw contents (format codes such as \U+03D5 and \P kept): used for
+        ;; the line-break test, the extra text and the rollback
+        oldText  (ct-tag-raw-text ent)
         oldLayer (cdr (assoc 8 ed))
         oldName  (if (= (type (cdr (nth 0 xd))) 'STR) (cdr (nth 0 xd)) ""))
   (setq sep             (if (vl-string-search "\\P" oldText) "\\P" " ")
-        extra           (ff-edit-old-extra (ct-tag-raw-text ent) sep xd)
+        extra           (ff-edit-old-extra oldText sep xd)
         *ff-edit-extra* extra)
   ;; the linked boundary is highlighted and described while the dialog is open
   (setq *ff-edit-bndry* (ct-bndry-edit-begin ent *ff-factor* *ff-prec*)

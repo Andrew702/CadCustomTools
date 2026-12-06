@@ -12,8 +12,10 @@
 ;;;   - the old tag-to-tag item (1005) is dropped from a tag once it is linked,
 ;;;     and kept on tags that couldn't be linked.
 ;;;   - then stacked boundaries (same extents, tags of different tools) are
-;;;     merged onto one (tgm-merge-stacked); it also repairs drawings from an
-;;;     earlier run.
+;;;     merged onto one (tgm-merge-stacked) when the moving tags sit inside
+;;;     the kept outline; it also repairs drawings from an earlier run. A pair
+;;;     not merged (a tag outside the kept outline, locked layer) is counted
+;;;     and its boundaries are left selected.
 ;;; Skipped and listed: no closed boundary at the tag, a second tag of the same
 ;;; tool in one room, old in-place tags (ROOMTAG_DATA + FFSPRINKLER_DATA: run
 ;;; FFUNAPPEND first), locked layers. Skipped tags are left selected.
@@ -102,9 +104,11 @@
 ;; moving tags sit inside the kept outline (tgm-tags-inside-p). The
 ;; tags move onto one boundary (positive area first, then fewer vertices) and
 ;; the other is erased if the tools made it (ct-bndry-replace, all or nothing).
-;; Returns (merged failed).
-(defun tgm-merge-stacked (/ ss i e ab lst cur o keep dup apps1 apps2 nMerged nFail)
-  (setq nMerged 0 nFail 0
+;; Returns (merged failed outside skipSs): failed = locked layer, outside = a
+;; moving tag outside the kept outline; both pairs' boundaries are added to
+;; selection set skipSs.
+(defun tgm-merge-stacked (skipSs / ss i e ab lst cur o keep dup apps1 apps2 nMerged nFail nOut)
+  (setq nMerged 0 nFail 0 nOut 0
         ss (ssget "_X" (list '(0 . "LWPOLYLINE") '(-4 . "&") '(70 . 1)
                              (cons 410 (ct-bndry-space)) (list -3 (list "BNDRYTAGS_DATA"))))
         i  0)
@@ -139,18 +143,22 @@
           )
           ;; two different rooms can share extents (a split by a diagonal
           ;; wall): merge only when the moving tags sit inside the kept outline
-          (if (tgm-tags-inside-p (car dup) (car keep))
-            (if (ct-bndry-replace (car dup) (car keep))
-              (setq nMerged (1+ nMerged)
-                    cur     keep)
-              (setq nFail (1+ nFail))
-            )
+          (cond
+            ((not (tgm-tags-inside-p (car dup) (car keep)))
+             (setq nOut   (1+ nOut)
+                   skipSs (ssadd (car keep) (ssadd (car dup) skipSs))))
+            ((ct-bndry-replace (car dup) (car keep))
+             (setq nMerged (1+ nMerged)
+                   cur     keep))
+            (T
+             (setq nFail  (1+ nFail)
+                   skipSs (ssadd (car keep) (ssadd (car dup) skipSs))))
           )
         )
       )
     )
   )
-  (list nMerged nFail)
+  (list nMerged nFail nOut skipSs)
 )
 
 ;; Every MTEXT in the current space carrying one of the tag apps
@@ -171,7 +179,7 @@
 )
 
 (defun c:TAGMIGRATE (/ *error* oldEcho tags tag app res b ok skipSs fresh zoomed
-                       viewCtr viewSize nDone nTotal ht merged
+                       viewCtr viewSize nDone nTotal ht merged i grip
                        nLinked nNew nReused nAlready nNoBndry nDup nOld nFail nDropped)
   (defun *error* (msg)
     ;; the boundary of the tag being processed goes if nothing links to it yet
@@ -247,7 +255,8 @@
         )
       )
       (setq fresh  nil
-            merged (tgm-merge-stacked))
+            merged (tgm-merge-stacked skipSs)
+            skipSs (cadddr merged))
       (command "_.ZOOM" "_C" "_non" viewCtr viewSize)
       (setq zoomed nil)
       (ct-undo-end)
@@ -260,14 +269,24 @@
                      (if (> (cadr merged) 0)
                        (strcat ", " (itoa (cadr merged)) " not merged (locked layer)")
                        "")
-                     "."))
-      (if (> (sslength skipSs) 0)
+                     (if (> (caddr merged) 0)
+                       (strcat ", " (itoa (caddr merged)) " not merged (a tag outside the kept outline)")
+                       "")
+                     (if (> (+ (cadr merged) (caddr merged)) 0)
+                       "; their boundaries are left selected."
+                       ".")))
+      ;; a boundary of a pair not merged may have been erased by a later merge
+      (setq i 0 grip (ssadd))
+      (repeat (sslength skipSs)
+        (if (entget (ssname skipSs i)) (ssadd (ssname skipSs i) grip))
+        (setq i (1+ i)))
+      (if (> (sslength grip) 0) (sssetfirst nil grip))
+      (if (> (+ nNoBndry nDup nOld nFail) 0)
         (progn
           (princ (strcat "\nSkipped and left selected: " (itoa nNoBndry) " with no closed boundary at the tag, "
                          (itoa nDup) " second tag of the same tool in one room, "
                          (itoa nOld) " old in-place tag(s) (run FFUNAPPEND first), "
                          (itoa nFail) " on a locked layer."))
-          (sssetfirst nil skipSs)
         )
       )
       (princ "\nU undoes the whole migration.")
