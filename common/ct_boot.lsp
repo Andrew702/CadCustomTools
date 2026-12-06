@@ -8,7 +8,6 @@
 
 (setq *ct-modules* '("ct_log.lsp"
                      "ct_math.lsp"
-                     "ct_state.lsp"
                      "ct_cad.lsp"
                      "ct_dialog.lsp"
                      "ct_export.lsp"

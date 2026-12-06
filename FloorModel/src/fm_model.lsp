@@ -303,7 +303,7 @@
               ins (fm-pt2 (cdr (assoc 10 (entget tg)))))
         (if (and (fm-pt-in-or-on-p ins outline tol) (null (ct-tag-bndry tg)))
           (setq issues (cons (fm-issue "ERROR" "tag_no_boundary"
-                               (strcat "A " (cdr a) " tag has no room boundary (run TAGMIGRATE or re-tag the room).")
+                               (strcat "A " (cdr a) " tag has no room boundary (link it to one, or re-tag the room).")
                                (list tg) nil)
                              issues)))
       )

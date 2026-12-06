@@ -28,7 +28,7 @@ FloorModel only reads room tags (HvacRoom, RoomTag, FireSprinkler) and their lin
 
 ## Workflow
 
-1. Tag the rooms first with `HVACROOM`, `ROOMTAG` or `FFSPRINKLER`. Run `TAGMIGRATE` (`HvacRoom/TagMigrate.lsp`) on old drawings so every tag is linked to its room boundary.
+1. FloorModel still reads the old HvacRoom / RoomTag / FireSprinkler tags (those tools were removed with Rooms V2.0; FloorModel switches to Rooms rooms in Rooms phase 3). Every tag must be linked to its room boundary.
 2. `FMLAYERS`: map the layers (xref or drawing) to roles.
 3. `FMCONFIG`: make a Floor Config (outline and floor data) for each floor.
 4. `FMROLE` (only where needed): add shapes for things the layers don't give you (core, no-shaft zones, a column that isn't on a mapped layer).
@@ -93,7 +93,7 @@ Written by `FMLAYERS` next to the DWG. Header `Layer,Role`. Layer names have no 
 | --- | --- |
 | `config_bad` | A Floor Config field is missing or unreadable (possible after a hand edit) |
 | `config_overlap` | Two Floor Config outlines overlap |
-| `tag_no_boundary` | A tag inside the outline has no linked boundary (run `TAGMIGRATE` or re-tag the room) |
+| `tag_no_boundary` | A tag inside the outline has no linked boundary (link it to one, or re-tag the room) |
 | `same_tool_twice` | Two tags of the same tool on one boundary |
 | `tag_name_conflict` | Tags on one space give different names |
 | `tag_type_conflict` | Tags on one space give different types |

@@ -13,6 +13,9 @@ dialog would otherwise ask for, so no prompt can appear. The session copies of t
 area settings are set directly (rm-area-save is never called). The last setup
 entity is the harness source: one dummy LINE that the cases never touch.
 
+The migrate_* / report_* cases build old HvacRoom tags (ROOMTAG_DATA) with
+entmake + XDATA (zwt-rm-old) and call rm-mig-run directly.
+
 Fixtures are closed LWPOLYLINE rectangles in mm made with entmake
 (zwt-rm-mkdet). The last form of every case is (zwt-rm-clean), which erases every
 LWPOLYLINE and MTEXT in the drawing (the rooms, their views and their outlines).
@@ -53,6 +56,22 @@ COMMON_SETUP = [
     '(setq *rm-multiline* "0" *rm-extra* "" *rm-show-area* "1" *rm-height* 250.0)',
     '(setq *rm-layer-area* "<Current>" *rm-layer-hvac* "<Current>" *rm-layer-ff* "<Current>" *rm-bndry-layer* "<Current>")',
     '(setq *rm-factor* 1e-6 *rm-bias* 0.0 *rm-round-mode* "nearest" *rm-prec* 2)',
+    # --- ROOMSMIGRATE fixtures: old HvacRoom tags (ROOMTAG_DATA)
+    '(regapp "ROOMTAG_DATA")',
+    # old tag MTEXT at x y on layer lay with XDATA apps xds (list of app lists) and text txt
+    '(defun zwt-rm-old (x y lay xds txt) (entmake (list (quote (0 . "MTEXT")) (quote (100 . "AcDbEntity")) '
+    '(cons 8 lay) (quote (100 . "AcDbMText")) (list 10 x y 0.0) (quote (40 . 250.0)) (quote (71 . 5)) '
+    '(cons 1 txt) (cons -3 xds))) (entlast))',
+    # ROOMTAG_DATA of a 20 m2 Office with CHW on, ton factor 15, pipe (nil = pipe sizing off)
+    '(defun zwt-rm-hvx (name gpm pipe) (list "ROOMTAG_DATA" (cons 1000 name) (cons 1000 "Office") (cons 1040 20.0) '
+    '(cons 1070 1) (cons 1040 gpm) (cons 1040 15.0) (cons 1070 (if pipe 1 0)) (cons 1000 (if pipe pipe ""))))',
+    # the label text HvacRoom wrote (same format as rm-hvac-label)
+    '(defun zwt-rm-hvt (name gpm pipe extra sep) (rm-hvac-label name 20.0 2 extra sep T gpm pipe nil))',
+    # old HVAC tag Office#1 at x y with gpm / pipe / extra / sep; returns its ename
+    '(defun zwt-rm-hv (x y lay gpm pipe extra sep) (zwt-rm-old x y lay (list (zwt-rm-hvx "Office#1" gpm pipe)) '
+    '(zwt-rm-hvt "Office#1" gpm pipe extra sep)))',
+    # a field of the first room record of the rm-mig-run result zwt-rm-res
+    '(defun zwt-rm-mrec (key) (ct-room-get (car (ct-room-get zwt-rm-res "rooms")) key))',
     # --- the harness source (must be the last entity the setup makes)
     '(entmake (quote ((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))',
 ]
@@ -241,6 +260,157 @@ CASES = [
                   + chk("delete_returns_t", "(eq zwt-rm-res T)")
                   + chk("boundary_erased", "(null (entget zwt-rm-e))")
                   + chk("views_erased", "(vl-every (quote (lambda (v) (null (entget v)))) zwt-rm-v)")
+                  + CLEAN),
+        "expect": {},
+    },
+]
+
+# --- ROOMSMIGRATE (phase 2): old HVAC tags linked to a 5000 x 4000 mm outline (20.00 m2).
+MAKE_RECT = step("rect", "(setq zwt-rm-r (zwt-rm-mkdet 0.0 0.0 5000.0 4000.0) zwt-rm-e (caddr zwt-rm-r))")
+HV_TAG = step("hvac_tag", '(setq zwt-rm-t1 (zwt-rm-hv 2500.0 2000.0 "0" 3.2 "20mm" "" " "))')
+LINK1 = step("link", "(ct-bndry-link zwt-rm-t1 zwt-rm-e)")
+MIGRATE = step("migrate", '(setq zwt-rm-res (rm-mig-run "migrate"))')
+HV = '(ct-room-get (ct-room-data zwt-rm-e) "hvac")'
+IS_VIEW = '(and (= (ct-view-type zwt-rm-t1) "HVAC") (null (ct-xdata-items zwt-rm-t1 "ROOMTAG_DATA")))'
+STILL_OLD = '(and (ct-xdata-items zwt-rm-t1 "ROOMTAG_DATA") (null (ct-view-type zwt-rm-t1)))'
+
+CASES += [
+    {
+        "id": "migrate_linked",
+        "doc": "a linked HVAC tag Office#1: one room, the tag is its HVAC view (same handle), ROOMTAG_DATA gone, "
+               "GPM calculated, report counts 1 migrated",
+        "setup": [],
+        "input": (MAKE_RECT + HV_TAG + LINK1 + MIGRATE
+                  + chk("result_migrated", '(= (zwt-rm-mrec "result") "migrated")')
+                  + chk("room_made", '(= (ct-room-name zwt-rm-e) "Office#1")')
+                  + chk("same_handle_view", IS_VIEW)
+                  + chk("one_view", "(= (length (ct-room-views zwt-rm-e)) 1)")
+                  + chk("no_ff_section", '(null (ct-room-get (ct-room-data zwt-rm-e) "ff"))')
+                  + chk("gpm_calculated", '(and (not (ct-room-get %s "gpm_manual")) (equal (ct-room-get %s "gpm") 3.2 1e-9))' % (HV, HV))
+                  + chk("pipe_20mm", '(and (ct-room-get %s "pipe_en") (= (ct-room-get %s "pipe_size") "20mm"))' % (HV, HV))
+                  + chk("view_text_matches", VIEW_TEXT_OK)
+                  + chk("report_counts", '(= (ct-room-get (rm-mig-report zwt-rm-res) "migrated") 1)')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "migrate_two_hvac",
+        "doc": "two HVAC tags on one outline: stopped (duplicate_hvac), nothing changed",
+        "setup": [],
+        "input": (MAKE_RECT + HV_TAG
+                  + step("hvac_tag2", '(setq zwt-rm-t2 (zwt-rm-hv 2500.0 1000.0 "0" 3.2 "20mm" "" " "))')
+                  + step("link", "(foreach tg (list zwt-rm-t1 zwt-rm-t2) (ct-bndry-link tg zwt-rm-e))")
+                  + MIGRATE
+                  + chk("result_stopped", '(and (= (zwt-rm-mrec "result") "stopped") (= (zwt-rm-mrec "reason") "duplicate_hvac"))')
+                  + chk("no_room", "(not (ct-room-p zwt-rm-e))")
+                  + chk("tags_still_old", STILL_OLD)
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "migrate_manual_gpm",
+        "doc": "hand-typed GPM 9.9 (the tag's area and ton factor give 3.2): kept as manual",
+        "setup": [],
+        "input": (MAKE_RECT
+                  + step("hvac_tag", '(setq zwt-rm-t1 (zwt-rm-hv 2500.0 2000.0 "0" 9.9 nil "" " "))')
+                  + LINK1 + MIGRATE
+                  + chk("result_migrated", '(= (zwt-rm-mrec "result") "migrated")')
+                  + chk("gpm_manual", '(and (ct-room-get %s "gpm_manual") (equal (ct-room-get %s "gpm") 9.9 1e-9))' % (HV, HV))
+                  + chk("pipe_off", '(not (ct-room-get %s "pipe_en"))' % HV)
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "migrate_min_dia",
+        "doc": "pipe 25mm stored for 3.2 gpm (the table gives 20mm): Min Dia set to 25mm, size kept, unit mm",
+        "setup": [],
+        "input": (MAKE_RECT
+                  + step("hvac_tag", '(setq zwt-rm-t1 (zwt-rm-hv 2500.0 2000.0 "0" 3.2 "25mm" "" " "))')
+                  + LINK1 + MIGRATE
+                  + chk("min_idx_25mm", '(= (ct-room-get %s "pipe_min_idx") (vl-position "25mm" (ct-pipe-size-labels "mm")))' % HV)
+                  + chk("size_kept", '(= (ct-room-get %s "pipe_size") "25mm")' % HV)
+                  + chk("unit_mm", '(= (ct-room-get %s "pipe_unit") "mm")' % HV)
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "migrate_constant_text",
+        "doc": "constant text kept: single-line tag with LVL 2, multi-line tag with NOTE A",
+        "setup": [],
+        "input": (MAKE_RECT
+                  + step("hvac_tag", '(setq zwt-rm-t1 (zwt-rm-hv 2500.0 2000.0 "0" 3.2 "20mm" "LVL 2" " "))')
+                  + LINK1
+                  + step("rect2", "(setq zwt-rm-r2 (zwt-rm-mkdet 10000.0 0.0 5000.0 4000.0) zwt-rm-e2 (caddr zwt-rm-r2))")
+                  + step("hvac_tag2", r'(setq zwt-rm-t2 (zwt-rm-hv 12500.0 2000.0 "0" 3.2 "20mm" "NOTE A" "\\P"))')
+                  + step("link2", "(ct-bndry-link zwt-rm-t2 zwt-rm-e2)")
+                  + MIGRATE
+                  + chk("both_migrated", '(= (ct-room-get (rm-mig-report zwt-rm-res) "migrated") 2)')
+                  + chk("single_line_extra", '(and (= (ct-room-get (ct-view-data zwt-rm-t1) "extra") "LVL 2") '
+                                             '(not (ct-room-get (ct-view-data zwt-rm-t1) "multiline")))')
+                  + chk("multi_line_extra", '(and (= (ct-room-get (ct-view-data zwt-rm-t2) "extra") "NOTE A") '
+                                            '(ct-room-get (ct-view-data zwt-rm-t2) "multiline"))')
+                  + chk("view_text_matches", VIEW_TEXT_OK)
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "migrate_unlinked",
+        "doc": "an HVAC tag with no boundary link is listed in unlinked and left unchanged; no room is made",
+        "setup": [],
+        "input": (MAKE_RECT + HV_TAG + MIGRATE
+                  + chk("unlinked_listed", '(equal (ct-room-get zwt-rm-res "unlinked") (list zwt-rm-t1))')
+                  + chk("no_rooms", '(null (ct-room-get zwt-rm-res "rooms"))')
+                  + chk("tag_still_old", STILL_OLD)
+                  + chk("no_room", "(not (ct-room-p zwt-rm-e))")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "migrate_existing_room",
+        "doc": "an HVAC tag Office#1 linked to the existing Rooms room Office#1 (AREA tag only, no HVAC section): "
+               "it joins the room as its HVAC view and the room gets an HVAC section",
+        "setup": [],
+        "input": (MAKE_ROOM
+                  + chk("no_hvac_before", "(null %s)" % HV)
+                  + HV_TAG + LINK1 + MIGRATE
+                  + chk("result_migrated", '(= (zwt-rm-mrec "result") "migrated")')
+                  + chk("joined_as_view", IS_VIEW)
+                  + chk("two_views", "(= (length (ct-room-views zwt-rm-e)) 2)")
+                  + chk("hvac_section_added", '(and %s (equal (ct-room-get %s "gpm") 3.2 1e-9))' % (HV, HV))
+                  + chk("view_text_matches", VIEW_TEXT_OK)
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "report_unchanged",
+        "doc": "Report: the linked tag would migrate; nothing changes (no room data, tag text and XDATA unchanged)",
+        "setup": [],
+        "input": (MAKE_RECT + HV_TAG + LINK1
+                  + step("text_before", "(setq zwt-rm-tx (ct-tag-raw-text zwt-rm-t1))")
+                  + step("report", '(setq zwt-rm-res (rm-mig-run "report"))')
+                  + chk("would_migrate", '(= (zwt-rm-mrec "result") "would_migrate")')
+                  + chk("no_room", "(not (ct-room-p zwt-rm-e))")
+                  + chk("tag_unchanged", '(and %s (= (ct-tag-raw-text zwt-rm-t1) zwt-rm-tx))' % STILL_OLD)
+                  + chk("report_counts", '(= (ct-room-get (rm-mig-report zwt-rm-res) "would_migrate") 1)')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "migrate_locked",
+        "doc": "HVAC tag on a locked layer: stopped (locked) in Report and Migrate, no room data, the tag unchanged",
+        "setup": [],
+        "input": (MAKE_RECT
+                  + step("layer", '(zwt-layer "ZWT_LK" 1 nil)')
+                  + step("hvac_tag", '(setq zwt-rm-t1 (zwt-rm-hv 2500.0 2000.0 "ZWT_LK" 3.2 "20mm" "" " "))')
+                  + LINK1
+                  + step("lock", '(zwt-layer "ZWT_LK" 1 T)')
+                  + step("report", '(setq zwt-rm-res (rm-mig-run "report"))')
+                  + chk("report_sees_locked", '(= (zwt-rm-mrec "reason") "locked")')
+                  + MIGRATE
+                  + chk("result_stopped_locked", '(and (= (zwt-rm-mrec "result") "stopped") (= (zwt-rm-mrec "reason") "locked"))')
+                  + chk("no_room", "(not (ct-room-p zwt-rm-e))")
+                  + chk("tag_unchanged", STILL_OLD)
+                  + step("unlock", '(zwt-layer "ZWT_LK" 1 nil)')
                   + CLEAN),
         "expect": {},
     },

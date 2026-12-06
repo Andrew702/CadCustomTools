@@ -1,7 +1,7 @@
 ;;; ==========================================================================
 ;;; common/ct_pipe.lsp - Chilled water pipe sizing table (EDRC-STD-H-PD-001)
 ;;; ==========================================================================
-;;; Shared by HvacRoom (room tag pipe size) and ChwNet (network segment sizes),
+;;; Shared by Rooms (HVAC pipe size) and ChwNet (network segment sizes),
 ;;; so both tools size the same flow to the same pipe.
 ;;;   <= 4" (100mm): frictional loss of 4 ft of water / 100 ft
 ;;;   >= 5" (125mm): water velocity restricted to 8 fps (2.4 m/s)

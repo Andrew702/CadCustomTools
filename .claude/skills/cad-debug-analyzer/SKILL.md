@@ -1,6 +1,6 @@
 ---
 name: cad-debug-analyzer
-description: Find and audit the CadCustomTools JSONL debug logs (Rooms, HvacRoom, RoomTag, FireSprinkler, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
+description: Find and audit the CadCustomTools JSONL debug logs (Rooms, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
 ---
 
 # CadCustomTools Debug Log Analyzer
@@ -14,9 +14,6 @@ Each tool writes daily JSONL files (one JSON object per line) inside its own git
 | Tool | Log Glob | Debug Toggle Command |
 | --- | --- | --- |
 | `Rooms` | `Rooms/logs/rooms_YYYYMMDD.jsonl` | `RMDEBUG` |
-| `HvacRoom` | `HvacRoom/logs/hvacroom_YYYYMMDD.jsonl` | `RTDEBUG` |
-| `RoomTag` | `RoomTag/logs/roomtag_YYYYMMDD.jsonl` | `RGDEBUG` |
-| `FireSprinkler` | `FireSprinkler/logs/firesprinkler_YYYYMMDD.jsonl` | `FFDEBUG` |
 | `SmartFilter` | `SmartFilter/logs/smartfilter_YYYYMMDD.jsonl` | `SFDEBUG` |
 | `SelectionHistory` | `SelectionHistory/logs/selectionhistory_YYYYMMDD.jsonl` | `SHDEBUG` |
 | `XrefLock` | `XrefLock/logs/xreflock_YYYYMMDD.jsonl` | `XLKDEBUG` |
@@ -38,11 +35,11 @@ Each tool writes daily JSONL files (one JSON object per line) inside its own git
 {
   "ts": "2026-11-26T00:15:30",
   "ms": 14829310,
-  "tool": "HvacRoom",
-  "run_id": "rt-20261126-001530-1",
+  "tool": "Rooms",
+  "run_id": "rm-20261126-001530-1",
   "seq": 1,
   "dwg": "Level1.dwg",
-  "cmd": "HVACROOM",
+  "cmd": "ROOMS",
   "level": "INFO",
   "event": "RUN_START",
   "data": {}
@@ -64,10 +61,10 @@ For every JSONL file being audited:
 ### Rooms (`tool == "Rooms"`)
 Full description in the `rooms` skill.
 
-Events: `MODULE_LOAD`, `DIALOG_CLOSE`, `DIALOG_ERROR`, `DIALOG_VALIDATION_FAIL`, `MODE_SWITCH`, `BOUNDARY_DETECT`, `ROOM_CREATED`, `ROOM_REFUSED` (`reason` `bndry_layer_locked` / `room_exists` / `old_tags`), `ROOM_UPDATED`, `ROOM_UNDONE` (`action` `created` / `updated`), `UNDO_EMPTY`, `VIEW_CREATED`, `VIEW_REMOVED`, `SECTION_ADDED`, `BNDRY_LINK` (written by common `ct-bndry-link-new` with tool `"Rooms"`), `ROOM_EDITED`, `ROOM_REFRESHED` (`result` `updated` / `unchanged` / `bad_data` / `no_area` / `failed`), `REFRESH_COMPLETE`, `AREA_SETTINGS_CHANGED`, `CHECK_ISSUE` (`kind` `bad_data` / `duplicate_name` / `no_area` / `stale_area` / `stale_hvac` / `stale_ff` / `manual_gpm` / `manual_count` / `duplicate_view` / `view_text` / `old_tags` / `orphan_view`), `CHECK_COMPLETE`, `ROOM_DELETED`, `EXPORT_EMPTY`, `EXPORT_CANCELLED`, `EXPORT_ERROR`, `EXPORT_COMPLETE`, `NORTH_SET`, `NORTH_COPIED`, `WALLS_CALC`.
+Events: `MODULE_LOAD`, `DIALOG_CLOSE`, `DIALOG_ERROR`, `DIALOG_VALIDATION_FAIL`, `MODE_SWITCH`, `BOUNDARY_DETECT`, `ROOM_CREATED`, `ROOM_REFUSED` (`reason` `bndry_layer_locked` / `room_exists` / `old_tags`), `ROOM_UPDATED`, `ROOM_UNDONE` (`action` `created` / `updated`), `UNDO_EMPTY`, `VIEW_CREATED`, `VIEW_REMOVED`, `SECTION_ADDED`, `BNDRY_LINK` (written by common `ct-bndry-link-new` with tool `"Rooms"`), `ROOM_EDITED`, `ROOM_REFRESHED` (`result` `updated` / `unchanged` / `bad_data` / `no_area` / `failed`), `REFRESH_COMPLETE`, `AREA_SETTINGS_CHANGED`, `CHECK_ISSUE` (`kind` `bad_data` / `duplicate_name` / `no_area` / `stale_area` / `stale_hvac` / `stale_ff` / `manual_gpm` / `manual_count` / `duplicate_view` / `view_text` / `old_tags` / `orphan_view`), `CHECK_COMPLETE`, `ROOM_DELETED`, `EXPORT_EMPTY`, `EXPORT_CANCELLED`, `EXPORT_ERROR`, `EXPORT_COMPLETE`, `NORTH_SET`, `NORTH_COPIED`, `WALLS_CALC`, `MIGRATE_ROOM` (`mode`, `result` `migrated` / `would_migrate` / `stopped` / `failed`, `reason` `duplicate_hvac` / `unreadable` / `room_unreadable` / `room_conflict` / `no_area` / `locked` / `write_failed` / `restore_failed`, `bndry_handle`, `tag_handles`, `existing_room`, `notes`, plus `rm-room-log-fields` when the room was built, else `room_name`), `MIGRATE_COMPLETE` (`mode`, `tag_count`, `unlinked`, `boundaries`, `migrated`, `would_migrate`, `stopped`, `failed`). ROOMSMIGRATE only migrates old HvacRoom tags (ROOMTAG_DATA) already linked to a boundary; `RUN_END` outcome is `done`, `cancelled` or `no_area_settings`.
 
 Invariants:
-- (a) **`ROOM_CREATED`**: `area_m2 == round(raw_area * factor + bias, prec, round_mode)` (same pipeline as HvacRoom `TAG_PLACED`; tolerance 1e-6).
+- (a) **`ROOM_CREATED`**: `area_m2 == round(raw_area * factor + bias, prec, round_mode)` (tolerance 1e-6). With `biased = raw_area * factor + bias` and `mult = 10 ** prec`: `"up"` = `ceil(biased * mult - 1e-9) / mult`, `"down"` = `floor(biased * mult + 1e-9) / mult`, `"nearest"` = `int(biased * mult + 0.5 + 1e-9) / mult` (for `>= 0`; symmetric below 0).
 - (b) When `chw_en == true` and `gpm_manual == false`: `chw_gpm == round(area_m2 / ton_factor * 2.4, prec, nearest)`.
 - (c) When `ff == true` and `count_manual == false` and `area_m2 > 0`: `sprinklers == max(1, ceil(area_m2 / cov_area))`.
 - (d) A successful `ROOM_CREATED` has `view_count == len(view_types)`; otherwise some tag failed to create or link.
@@ -76,105 +73,9 @@ Invariants:
 - (g) `CHECK_COMPLETE.issue_count` equals the number of `CHECK_ISSUE` events in the run whose `kind` is not `manual_gpm` / `manual_count`.
 - (h) `EXPORT_COMPLETE`: `parsed_rows + skipped_rows == entity_count`.
 - (i) `RUN_END` `created_count` / `updated_count` / `undone_count` (ROOMS runs) match the number of successful `ROOM_CREATED` / `ROOM_UPDATED` / `ROOM_UNDONE` events of the run.
-
-### HvacRoom (`tool == "HvacRoom"`)
-
-- **`TAG_PLACED`**:
-  1. `mtext_handle` must be a non-empty string (null means `entmake` failed).
-  2. Recompute expected area:
-     - `biased = raw_area * factor + bias`
-     - `mult = 10 ** prec`
-     - `"up"`: `ceil(biased * mult - 1e-9) / mult`
-     - `"down"`: `floor(biased * mult + 1e-9) / mult`
-     - `"nearest"`: `int(biased * mult + 0.5 + 1e-9) / mult` (for `>= 0`; symmetric for `< 0`)
-     - Flag if `abs(expected_area - area_m2) > 1e-6`.
-  3. Flag if `area_m2 <= 0`.
-  4. If `chw_en == true`:
-     - Flag if `ton_factor <= 0`.
-     - Recompute `expected_gpm = round_nearest((area_m2 / ton_factor) * 2.4, prec)`; flag if `abs(expected_gpm - chw_gpm) > 1e-6`.
-  5. If `pipe_en == true`:
-     - Flag if `chw_en != true` (pipe sizing requires CHW enabled) or `pipe_size == ""`.
-     - Verify `pipe_size` matches `EDRC-STD-H-PD-001` table at `max(foundIdx, pipe_min_idx)`.
-  6. Counter consistency: `num_after == num_before + 1`.
-  7. `wall_en == true` must be preceded (same `run_id`) by a `WALLS_CALC` INFO event for that room.
-- **`WALLS_CALC`** (exterior wall areas for HAP; INFO = computed, WARN = skipped with `reason` `not_polyline` / `no_north` / `no_eligible_edges`; `no_eligible_edges` on every room usually means the Scale Factor preset doesn't match the drawing units):
-  - `exterior_count <= eligible_count <= edge_count`.
-  - Sum of the 8 `areas` values ≈ `exterior_len_m * height_m` (allow `8 * 10**-prec` for per-sector rounding).
-  - `exterior_count == 0` means all 8 `areas` are 0 (interior room, Enter with no picks).
-  - `len_factor ** 2` should equal the run's area `factor` (from `DIALOG_CLOSE`); `height_m > 0`, `min_edge_m > 0`, `0 <= north_deg < 360`.
-- **`BNDRY_LINK`** (tag <-> boundary link; `action`, `tag_handle`, `bndry_handle`, `old_bndry_handle`, `moved_count`, `success`): written after every new tag (`linked`), after every Update (any action) and after HVACAPPEND creates a tag for a source that has a boundary (`linked`).
-  - `action == "linked"`: `old_bndry_handle` null and `moved_count == 0`.
-  - `action == "replaced"`: `old_bndry_handle` non-null, `!= bndry_handle`, and `moved_count >= 1`.
-  - `action == "kept"`: `old_bndry_handle == bndry_handle` and `moved_count == 0`.
-- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"`, `"bndry_layer_locked"` or `"rooms_room"` (the outline is a Rooms V2 room), `bndry_handle`, `existing_handle`, `existing_name`; the last two are null except for `"room_already_tagged"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
-- **`BOUNDARY_DETECT`** with mode `"point"` has `reused`: `reused == true` only in non-Update picks (`update == false`); false otherwise.
-- **`NORTH_SET`**: `angle_deg` must equal the angle of `p2 - p1` (degrees, CCW from +X, normalised to 0..360).
-- **`TAG_EDITED`** (HVACEDIT: `tag_handle`, `old_name`, `new_name`, `rtype`, `old_area_m2`, `area_m2`, `chw_en`, `ton_factor`, `recompute`, `old_chw_gpm`, `chw_gpm`, `pipe_size`, `walls_kept`, `success`, `label`):
-  1. `recompute == true` and `chw_en == true`: `chw_gpm == round(area_m2 / ton_factor * 2.4, prec)` (prec from RUN_START). `chw_en == false`: `chw_gpm == 0` and `pipe_size == ""`.
-  2. `pipe_size` may differ from the EDRC size for `chw_gpm`: a fixed size picked by hand is allowed. Point it out only if it's smaller than the EDRC size.
-  3. `success == false` (ERROR): any partial write was rolled back. RUN_END `edited` equals the number of `success == true` events.
-- **`TAG_UPDATED`** (HVACROOM Update mode: existing tag rewritten in place):
-  1. When `success == true`: `tag_handle` non-empty; recompute `area_m2` from `raw_area` exactly as for `TAG_PLACED`; CHW / pipe checks as for `TAG_PLACED`.
-  2. When `success == true`: `name_kept == true` means `new_name == old_name` and `num_after == num_before`; `name_kept == false` means `num_after == num_before + 1`. When `success == false`, `num_after == num_before` always.
-  3. `wall_en` and `walls_kept` are never both true. `wall_en == true` must be preceded by a `WALLS_CALC` INFO event in the same run.
-  4. `success == false` (ERROR) usually means a locked layer; any partial write was rolled back, so the tag should be unchanged.
-  5. A big jump between `old_area_m2` and `area_m2` is worth pointing out (wrong room picked, or a changed scale factor).
-- **`TAG_UNDONE`**:
-  - `action == "placed"` (or missing, older logs): if `num_before > 0`, `num_after` must equal `num_before - 1`.
-  - `action == "updated"`: `num_after == num_before - 1` when `renamed == true`, else `num_after == num_before`. WARN with `success: false` means the tag couldn't be fully restored (erased or locked layer); the undo record is kept, so a retry may follow.
-- **`APPEND_ITEM`** (HVACAPPEND / dialog Append to Sprinkler Tags):
-  - When `action` is `"created"` or `"updated"`: `rt_handle` non-empty and `!= src_handle`. When `"refreshed"` (the selected HVAC tag itself; `source` `OWN_XDATA`): `rt_handle == src_handle`. In all three: if `chw_en == true`, `chw_gpm == round_nearest((area_m2 / ton_factor) * 2.4, prec)`; if `pipe_en == true`, `pipe_size` non-empty and matches the EDRC table.
-  - `bndry_handle` is the source tag's boundary, or null (null for `refreshed` tags and for sources with no boundary). `action == "created"` with a non-null `bndry_handle` is followed by a `BNDRY_LINK` event (`linked`).
-  - `source == "NONE"` means the selected MTEXT was neither a FireSprinkler tag nor an HVAC tag (old in-place tag with both apps, plain text, or no area). A high rate is worth pointing out.
-  - Within one run, the same `src_handle` should not be `"created"` twice.
-- **`APPEND_COMPLETE`**:
-  - `created + updated + refreshed + skipped == selected_count`.
-- **`EXPORT_COMPLETE`**:
-  - `parsed_rows + skipped_rows == entity_count`.
-  - Flag if `skipped_rows > 0` (corrupted/legacy XDATA).
-
-### RoomTag (`tool == "RoomTag"`)
-
-- **`TAG_PLACED`**: `mtext_handle` non-empty; `area_m2` recomputed from `raw_area`, `factor`, `bias`, `prec`, `round_mode` exactly as for HvacRoom; `num_after == num_before + 1`. `show_area == false` means the `label` has no `Area:` part (the area is still stored).
-- **`TAG_UPDATED`**: same `name_kept` / counter rules as HvacRoom; `area_m2` recomputed from `raw_area`; `success == false` means rolled back (tag unchanged).
-- **`TAG_UNDONE`**: same counter rules as HvacRoom (`placed` / `updated`, `renamed`).
-- **`TAG_EDITED`** (ROOMTAGEDIT): `label` contains `Area:` exactly when `show_area == true`; `success == false` is rolled back; RUN_END `edited` equals the number of `success == true` events. WARN with `reason: bad_xdata` = unreadable ROOMAREA_DATA.
-- **`EXPORT_COMPLETE`**: `parsed_rows + skipped_rows == entity_count`; `total_area >= 0`.
-- **`BNDRY_LINK`** (tag <-> boundary link; `action`, `tag_handle`, `bndry_handle`, `old_bndry_handle`, `moved_count`, `success`): written after every new tag (`linked`) and after every Update (any action) and after HVACAPPEND creates a tag for a source that has a boundary (`linked`).
-  - `action == "linked"`: `old_bndry_handle` null and `moved_count == 0`.
-  - `action == "replaced"`: `old_bndry_handle` non-null, `!= bndry_handle`, and `moved_count >= 1`.
-  - `action == "kept"`: `old_bndry_handle == bndry_handle` and `moved_count == 0`.
-- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"`, `"bndry_layer_locked"` or `"rooms_room"` (the outline is a Rooms V2 room), `bndry_handle`, `existing_handle`, `existing_name`; the last two are null except for `"room_already_tagged"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
-- **`BOUNDARY_DETECT`** with mode `"point"` has `reused`: `reused == true` only in non-Update picks (`update == false`); false otherwise.
-
-### FireSprinkler (`tool == "FireSprinkler"`)
-
-- **`TAG_PLACED`**:
-  1. `mtext_handle` must be non-empty.
-  2. Recompute `area_m2` using the same area pipeline as `HvacRoom`; flag if `abs(expected_area - area_m2) > 1e-6`.
-  3. Flag if `cov_area <= 0` or `area_m2 <= 0`.
-  4. Recompute `expected_spr = max(1, math.ceil(area_m2 / cov_area - 1e-9))` for `area_m2 > 0`; flag if `sprinklers != expected_spr`.
-  5. Counter consistency: `num_after == num_before + 1`.
-  6. `pipe_size` matches the NFPA 13 steel pipe schedule for `sprinklers` on `pipe_schedule` and `pipe_unit` (table in the `fire-sprinkler` skill): first row with `sprinklers <= max`, else `">" + largest size`.
-- **`APPEND_ITEM`**:
-  - When `action` is `"created"` or `"updated"`: `ff_handle` non-empty, `src_handle` non-empty and different from `ff_handle`. When `"refreshed"` (the selected sprinkler tag itself; `source` `OWN_XDATA`): `ff_handle == src_handle`. In all three: `sprinklers == max(1, math.ceil(area_m2 / cov_area - 1e-9))`; `pipe_size` matches the schedule table for `sprinklers` on `schedule`.
-  - Flag high rates of `action == "skipped"` (`source == "NONE"`: no room area data, or an old in-place appended tag with both apps that needs FFUNAPPEND). Selected sprinkler tags are not skipped; they show `action == "refreshed"`.
-  - Within one run, the same `src_handle` should not be `"created"` twice (would mean a duplicate sprinkler tag).
-  - `bndry_handle` is the source tag's boundary, or null (null for `refreshed` tags and for sources with no boundary).
-- **`BNDRY_LINK`** (`action`, `tag_handle`, `bndry_handle`, `old_bndry_handle`, `moved_count`, `success`): written after every new tag and after FFAPPEND creates a tag for a source that has a boundary; `action == "linked"` always, with `old_bndry_handle` null and `moved_count == 0`.
-- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"`, `"bndry_layer_locked"` or `"rooms_room"` (the outline is a Rooms V2 room), `bndry_handle`, `existing_handle`, `existing_name`; the last two are null except for `"room_already_tagged"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
-- **`BOUNDARY_DETECT`** with mode `"point"` has `reused` (true when a linked boundary was reused, else false). FireSprinkler has no `update` field.
-- **`PIPE_OVER_SCHEDULE`** (WARN): room exceeds the schedule's last row; `pipe_size` starts with `">"`. Expected for very large rooms, worth pointing out.
-- **`APPEND_COMPLETE`**:
-  - `created + updated + refreshed + skipped == selected_count`.
-- **`EXPORT_COMPLETE`**:
-  - `parsed_rows + skipped_rows == entity_count`.
-
-- **`TAG_EDITED`** (FFEDIT: `tag_handle`, `old_name`, `new_name`, `rtype`, `old_area_m2`, `area_m2`, `hazard`, `cov_area`, `recompute`, `old_sprinklers`, `sprinklers`, `pipe_schedule`, `pipe_unit`, `pipe_size`, `renamed_sibling`, `success`, `label`):
-  1. `sprinklers >= 1`, `area_m2 > 0`, `cov_area > 0`. `recompute == true`: `sprinklers == max(1, ceil(area_m2 / cov_area - 1e-9))`; false: any hand-typed count (point out one below the computed value).
-  2. `hazard` Light / Ordinary / Extra: `cov_area` is 18.6 / 12.1 / 9.3 and `pipe_schedule == hazard`; `Custom`: any coverage, schedule from the popup.
-  3. `pipe_size` is the schedule size for `sprinklers` (Auto) or a hand-picked size of that schedule; point it out only when smaller than the schedule size.
-  4. `renamed_sibling` (list of handles, or null) is non-empty only when `new_name != old_name`. `success == false` (ERROR): rolled back, the tag is unchanged. RUN_END `edited` equals the number of `success == true` events.
+- (j) ROOMSMIGRATE `MIGRATE_COMPLETE`: `migrated + would_migrate + stopped + failed == boundaries`, each count equals the number of `MIGRATE_ROOM` events of the run with that `result`, and `tag_count == unlinked + (sum of len(tag_handles))`. Report runs (`mode == "report"`) have `migrated == failed == 0`. `locked` is a stop reason (`stopped`, seen by Report too); `failed` means `write_failed` / `restore_failed` (always flag `restore_failed`).
+- (k) `MIGRATE_ROOM` `result == "migrated"` / `"would_migrate"` has exactly one `tag_handles` entry (two HVAC tags on one outline stop with `duplicate_hvac`). After a Migrate run the migrated tag keeps its handle and, in ZWCAD, carries `ROOMVIEW_DATA` (type HVAC) and no `ROOMTAG_DATA`.
+- (l) `MIGRATE_ROOM` with room fields: `area_m2` follows the drawing settings (invariant (a)); (b) holds when `gpm_manual == false`.
 
 ### SmartFilter (`tool == "SmartFilter"`)
 
@@ -243,4 +144,4 @@ Full event list in the `floor-model` skill.
 When reporting findings to the user, group by tool and `run_id`:
 - **Summary**: Total files scanned, total runs, total errors/warnings/anomalies.
 - **Anomalies Table**: `Tool | File:Line | Run ID | Event | Severity | Details`
-- **Root-Cause Hints**: Cross-reference the relevant tool skill (`rooms`, `hvac-room`, `room-tag`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`, `chwnet` or `floor-model`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.
+- **Root-Cause Hints**: Cross-reference the relevant tool skill (`rooms`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`, `chwnet` or `floor-model`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.

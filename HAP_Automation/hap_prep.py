@@ -3,7 +3,7 @@
 Usage:  python hap_prep.py [path\\to\\hap_config.ini]
 
 Reads [Settings] SourceWorkbook (one sheet per floor, as exported from ZWCAD
-HvacRoom), and writes [Settings] OutputWorkbook with two sheets:
+Rooms ROOMSEXPORT), and writes [Settings] OutputWorkbook with two sheets:
   HAP_Input  one row per space, in [Floors] order, read by HAP_Fill.ahk
   Report     checks: totals vs TOTAL rows, renamed names, zero-wall rooms,
              missing heights, duplicates, identical sheets, skipped sheets.

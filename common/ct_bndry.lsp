@@ -1,7 +1,7 @@
 ;;; ==========================================================================
 ;;; common/ct_bndry.lsp - Room boundary <-> tag links (shared, ct- namespace)
 ;;; ==========================================================================
-;;; A room tag (the MTEXT of HvacRoom, RoomTag or FireSprinkler) and its room
+;;; A room tag (a Rooms view MTEXT, or an old HvacRoom tag) and its room
 ;;; boundary (a closed polyline, circle, region or hatch) are linked both ways:
 ;;;   tag:      TAGBNDRY_DATA  (1005 . boundaryHandle)
 ;;;   boundary: BNDRYTAGS_DATA [(1070 . 1)] (1005 . tagHandle) ...  one 1005 per
@@ -9,8 +9,7 @@
 ;;;             made with -boundary (Update erases only those)
 ;;; A link counts only when both sides agree, so a copied tag or boundary
 ;;; (COPY, CreateSimilar) never takes over a room. Tags never link to other
-;;; tags: tools find "the other tag of this room" through the boundary, by the
-;;; tool XDATA app passed in as appName.
+;;; tags: the tags of a room are found through its boundary (ct-bndry-tags).
 
 ;; Items of appName's XDATA on ent, or nil
 (defun ct-xdata-items (ent appName)
@@ -114,41 +113,6 @@
     (ct-replace-xdata-app tag (list "TAGBNDRY_DATA"))
   )
   b
-)
-
-;; Tag on boundary b that carries appName XDATA (one tag per tool per room), or nil
-(defun ct-bndry-tag-with-app (b appName / found)
-  (foreach tg (ct-bndry-tags b)
-    (if (and (null found) (ct-xdata-items tg appName)) (setq found tg))
-  )
-  found
-)
-
-;; For a tag edit dialog: highlight the tag's linked boundary and return
-;; (boundary . statusText); boundary is nil when the tag has none. factor
-;; turns the drawing area into m2 (the tool's area factor), prec = decimals.
-;; Unhighlight afterwards with ct-bndry-edit-end.
-(defun ct-bndry-edit-begin (tag factor prec / b a)
-  (if (setq b (ct-tag-bndry tag))
-    (progn
-      (redraw b 3)
-      (setq a (vl-catch-all-apply 'vla-get-Area (list (vlax-ename->vla-object b))))
-      (cons b (strcat "Boundary: linked (highlighted"
-                      (if (numberp a) (strcat ", area " (rtos (* a factor) 2 prec) " m2") "")
-                      ")")))
-    (cons nil "Boundary: none - run TAGMIGRATE or re-tag the room")
-  )
-)
-
-;; Undo ct-bndry-edit-begin's highlight (rec = its result, may be nil)
-(defun ct-bndry-edit-end (rec)
-  (if (and (car rec) (entget (car rec))) (redraw (car rec) 4))
-)
-
-;; Room name (first string item of appName's XDATA) on a tag, or "?"
-(defun ct-bndry-tag-name (tag appName / it)
-  (setq it (car (ct-xdata-items tag appName)))
-  (if (and it (= (type (cdr it)) 'STR)) (cdr it) "?")
 )
 
 ;; T when WCS point pt lies inside the polygon pts ((x y) ...), ray casting
@@ -319,28 +283,9 @@
   )
 )
 
-;; After an Update rewrote tag from a re-measured boundary newB, newB takes
-;; over the room (all tags of the old boundary move, the old one is erased).
-;; Returns an undo record (tag oldB newB movedTags) for ct-bndry-undo-update.
-;; Rooms V2 rooms (ROOM_DATA) are protected: an old tag never moves onto a
-;; room (nil), and an old tag leaving a room moves alone, so the room's own
-;; tags stay with it.
-(defun ct-bndry-update (tag newB / oldB)
-  (setq oldB (ct-tag-bndry tag))
-  (cond
-    ((null newB) nil)
-    ((equal oldB newB) (list tag oldB newB nil))
-    ((ct-bndry-room-p newB) nil)
-    ((ct-bndry-room-p oldB)
-     (if (ct-bndry-link tag newB) (list tag oldB newB (list tag)) nil))
-    (oldB (list tag oldB newB (ct-bndry-replace oldB newB)))
-    (T (ct-bndry-link tag newB) (list tag nil newB nil))
-  )
-)
-
 ;; --------------------------------------------------------------------------
-;; Logged steps for the tag tools (tool = logger name, e.g. "HvacRoom").
-;; Event BNDRY_LINK: action "linked" / "replaced" / "kept", tag_handle,
+;; Logged steps (tool = logger name, e.g. "Rooms").
+;; Event BNDRY_LINK: action "linked", tag_handle,
 ;; bndry_handle, old_bndry_handle, moved_count, success.
 ;; --------------------------------------------------------------------------
 
@@ -349,46 +294,6 @@
   (and ent (entget ent)
        (setq lay (tblsearch "LAYER" (cdr (assoc 8 (entget ent)))))
        (= 4 (logand 4 (cdr (assoc 70 lay)))))
-)
-
-;; Refuse a new tag on boundary b, telling the user and logging TAG_REFUSED:
-;;   - b is a Rooms V2 room (ROOM_DATA): old-format tags never join a room,
-;;     its tags are added with ROOMSTAG: returns T;
-;;   - b is on a locked layer (the link couldn't be written): returns T;
-;;   - one tag per tool per room: b already has a tag carrying appName
-;;     (hint = what to do instead): returns that tag.
-;; Returns nil when the room may be tagged.
-(defun ct-bndry-refuse-same (tool b appName hint / other)
-  (cond
-    ((ct-bndry-room-p b)
-     (princ "\nThis room is a Rooms room (V2.0). Add its tags with ROOMSTAG instead.")
-     (ct-log-event tool "WARN" "TAG_REFUSED"
-       (list (cons "reason"          "rooms_room")
-             (cons "bndry_handle"    (ct-log-handle b))
-             (cons "existing_handle" nil)
-             (cons "existing_name"   nil)))
-     T)
-    ((ct-bndry-locked-p b)
-     (princ (strcat "\nThe room's boundary is on locked layer " (cdr (assoc 8 (entget b)))
-                    ". Unlock it to tag this room."))
-     (ct-log-event tool "WARN" "TAG_REFUSED"
-       (list (cons "reason"          "bndry_layer_locked")
-             (cons "bndry_handle"    (ct-log-handle b))
-             (cons "existing_handle" nil)
-             (cons "existing_name"   nil)))
-     T)
-    ((setq other (ct-bndry-tag-with-app b appName))
-     (progn
-      (princ (strcat "\nRoom already tagged (" (ct-bndry-tag-name other appName) "). " hint))
-      (ct-log-event tool "WARN" "TAG_REFUSED"
-        (list (cons "reason"          "room_already_tagged")
-              (cons "bndry_handle"    (ct-log-handle b))
-              (cons "existing_handle" (ct-log-handle other))
-              (cons "existing_name"   (ct-bndry-tag-name other appName))))
-     )
-     other)
-    (T nil)
-  )
 )
 
 ;; Link a newly placed tag to boundary b and log it. Returns T on success.
@@ -405,81 +310,6 @@
     (princ "\nWarning: the tag could not be linked to its room boundary (locked layer?).")
   )
   ok
-)
-
-;; ct-bndry-update with a BNDRY_LINK event. Returns its undo record.
-(defun ct-bndry-update-log (tool tag newB / oldB oldH rec ok)
-  (setq oldB (ct-tag-bndry tag)
-        oldH (if oldB (ct-bndry-handle oldB))
-        rec  (ct-bndry-update tag newB)
-        ok   (equal (ct-tag-bndry tag) newB))
-  (ct-log-event tool (if ok "INFO" "WARN") "BNDRY_LINK"
-    (list (cons "action"           (cond ((null oldB) "linked") ((equal oldB newB) "kept") (T "replaced")))
-          (cons "tag_handle"       (ct-log-handle tag))
-          (cons "bndry_handle"     (ct-log-handle newB))
-          (cons "old_bndry_handle" oldH)
-          (cons "moved_count"      (length (nth 3 rec)))
-          (cons "success"          (ct-log-bool ok))))
-  (if (not ok)
-    (princ "\nWarning: the tag could not be linked to its new room boundary (locked layer?).")
-  )
-  rec
-)
-
-;; Undo ct-bndry-update: bring the old boundary back (entdel restores an
-;; entity erased in this session) and relink its tags, or unlink the tag.
-(defun ct-bndry-undo-update (rec / oldB)
-  (setq oldB (nth 1 rec))
-  (cond
-    ((null rec) nil)
-    ((equal oldB (nth 2 rec)) nil)
-    (oldB
-     (if (not (entget oldB)) (entdel oldB))
-     (foreach tg (nth 3 rec)
-       (if (entget tg) (ct-bndry-link tg oldB))
-     )
-    )
-    (T (ct-bndry-unlink (nth 0 rec)))
-  )
-)
-
-;; Rename another tool's tag of the same room (FFEDIT's rename offer): the
-;; first 1000 item of appName (the room name in ROOMTAG_DATA, ROOMAREA_DATA and
-;; FFSPRINKLER_DATA) becomes newName, and a leading oldName in the MTEXT text
-;; is replaced. Nothing else of that tag changes (values, its tool's counter).
-;; Returns T when data and text were renamed, 'XDATA when the text didn't start
-;; with oldName (only the data renamed), nil when nothing changed (a failed
-;; text write is rolled back).
-(defun ct-bndry-rename-tag (tag appName oldName newName / items out oldXdApp obj txt res)
-  (if (and tag (entget tag) (setq items (ct-xdata-items tag appName)))
-    (progn
-      (setq oldXdApp (cons appName items)
-            obj      (vlax-ename->vla-object tag)
-            ;; raw contents: written back as they are, so format codes such
-            ;; as \U+03D5 aren't turned into literal characters
-            txt      (ct-tag-raw-text tag))
-      (setq out (cons (cons 1000 newName) (cdr items)))
-      (cond
-        ;; the name must be the first item; anything else is left alone
-        ((/= (car (car items)) 1000) nil)
-        ((not (ct-replace-xdata-app tag (cons appName out))) nil)
-        ;; text renamed only when it starts with the whole old name (followed
-        ;; by the end, a space or a \P line break)
-        ((not (and (> (strlen oldName) 0)
-                   (= (substr txt 1 (strlen oldName)) oldName)
-                   (or (= (strlen txt) (strlen oldName))
-                       (member (substr txt (1+ (strlen oldName)) 1) '(" " "\\")))))
-         'XDATA)
-        ((vl-catch-all-error-p
-           (setq res (vl-catch-all-apply 'vla-put-TextString
-                       (list obj (strcat newName (substr txt (1+ (strlen oldName))))))))
-         (ct-replace-xdata-app tag oldXdApp)
-         nil)
-        (T T)
-      )
-    )
-    nil
-  )
 )
 
 (princ)

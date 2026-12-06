@@ -1,6 +1,6 @@
 # Rooms V2.0: one room object, three tag views
 
-Status: **approved 2026-12-06. Phase 1 committed 2026-12-06 (rooms suite 11/11 in ZWCAD, two autolisp-reviewer passes). Dialogs and pick loops still to be hand-tested. Next: Phase 2 (ROOMSMIGRATE).** Source of truth for the Rooms V2.0 decisions.
+Status: **approved 2026-12-06. Phase 1 committed 2026-12-06 (rooms suite 11/11 in ZWCAD, two autolisp-reviewer passes). Phase 2 (ROOMSMIGRATE, cut to linked HVAC tags) written 2026-12-06 together with the phase 4 removal of HvacRoom / FireSprinkler / RoomTag (brought forward by Andrew); rooms suite 20/20 in ZWCAD; not committed. Next: Phase 3 (consumers).** Source of truth for the Rooms V2.0 decisions.
 
 Phase 1 notes: while the old tools are still loaded, they refuse Rooms rooms. `ct-bndry-refuse-same` gives reason `rooms_room`; `ct-bndry-update` and `ct-bndry-replace` protect ROOM_DATA outlines. HVACROOM/ROOMTAG UPdate refuse a room outline, FFAPPEND skips Rooms tags, and TAGMIGRATE ignores room outlines. The ROOMS dialog shows the next number read-only (A7: no start-number override).
 
@@ -92,7 +92,7 @@ V2.0 replaces them with one **Rooms** tool (`rm-`), modelled on Revit:
    - FloorModel `fm_state` / `fm_model` / `fm_layers`: a space is a boundary with `ROOM_DATA`; the name comes from the room.
    - CreateSimilar `*cs-own-xdata-apps*`: add `ROOM_DATA` / `ROOMVIEW_DATA`.
    - Update `chwnet.py`, `createsimilar.py` and `floormodel.py`, the related skills, and `docs/plans/shaft-placement-plan.md` (space definition).
-4. **Removal.** Delete `HvacRoom/`, `FireSprinkler/`, `RoomTag/` (including TagMigrate and FFUnappend) and their skills. Update the root README, AGENTS.md (tool list, prefixes, debug commands), the `cad-debug-analyzer` globs, `project-setup` and `common-runtime`. Remove `ct_bndry` functions nothing uses any more.
+4. **Removal** (done with Phase 2, 2026-12-06, see "Scope change" below). Delete `HvacRoom/`, `FireSprinkler/`, `RoomTag/` (including TagMigrate and FFUnappend) and their skills. Update the root README, AGENTS.md (tool list, prefixes, debug commands), the `cad-debug-analyzer` globs, `project-setup` and `common-runtime`. Remove `ct_bndry` functions nothing uses any more.
 
 ## Delegation
 | Task | Owner | Check | Why safe |
@@ -124,3 +124,85 @@ All rows are covered by the existing `lisp-worker` / `autolisp-reviewer`, so no 
 - Phase 2: migrate a copy of a real old drawing that has linked, unlinked, in-place and conflicting tags. Check the report, check that converted views keep their handles, and check that ChwNet terminals still find their flows.
 - Phase 3: the CHWNET and FloorModel suites pass on a migrated drawing, and both warn on an unmigrated one.
 - Phase 4: the hook passes repo-wide, and no references to the removed apps or commands are left (grep `ROOMTAG_DATA|FFSPRINKLER_DATA|ROOMAREA_DATA|HVACROOM|FFSPRINKLER|ROOMTAG\b`) outside `rm_migrate`.
+
+---
+
+# Phase 2 plan: ROOMSMIGRATE (approved 2026-12-06)
+
+## Scope change (Andrew, 2026-12-06, after the first draft was written)
+Andrew has only HVAC tags to migrate: "consider only the migration for HVAC linked boundaries, don't put in mind that I have any ff tags or room tags". He also chose to delete the old tools now.
+- **ROOMSMIGRATE converts only old HvacRoom tags (`ROOMTAG_DATA`) already linked to a boundary.** FireSprinkler / RoomTag tags and in-place appended tags are not considered. HVAC tags with no boundary link are listed and selected, and not linked (no `-boundary` step).
+- What this changes below: B2, B3 and B12 are dropped. B1 becomes "one HVAC tag per boundary; two stop the room (`duplicate_hvac`)". B10 is HVAC only. B13's link step, kinds, stacked-outline merge, in-place split and `MIGRATE_LINK` event are gone. `rm_mlink.lsp` is not written; `rm_mtext.lsp` keeps only the ROOMTAG_DATA reader and the HVAC Constant Text recovery.
+- An existing Rooms room with no HVAC section gets it from the tag (A3: showing a view enables its discipline). Its other data is kept.
+- **Phase 4 removal is brought forward into this change**: `HvacRoom/`, `FireSprinkler/`, `RoomTag/` (with TagMigrate and FFUnappend), their skills, `common/ct_state.lsp` (counters) and the `common/` functions only they used (`ct-bndry-tag-with-app`, `-tag-name`, `-edit-begin` / `-end`, `-update`, `-update-log`, `-undo-update`, `-refuse-same`, `-rename-tag`, `ct-select-tag`, `ct-restore-tag`) are deleted. The `logs/` folders of the old tools (gitignored) stay on disk. `ct-room-hvac-gpm` is kept for Phase 3.
+- Phase 3 is unchanged: ChwNet, FloorModel and CreateSimilar still read the old XDATA apps directly (no code dependency on the deleted folders) until they switch to rooms.
+
+
+Converts an old drawing's HvacRoom / FireSprinkler / RoomTag tags into Rooms rooms and views in one command.
+
+## Assumptions (Phase 2)
+| # | Decision | Status |
+|---|---|---|
+| B1 | A room is stopped only on a name or type mismatch between its tags; area differences are listed but don't block; the area is re-measured from the boundary (A11) | confirmed |
+| B2 | Tags with no linked boundary are linked first with TAGMIGRATE's method (-boundary at the tag, reuse a matching outline, merge stacked outlines) (A11) | confirmed |
+| B3 | Old in-place tags (ROOMTAG_DATA + FFSPRINKLER_DATA on one MTEXT) become one room with HVAC and FF data: the MTEXT becomes the HVAC view and a new FF view is placed below it (A11) | confirmed |
+| B4 | Tags are converted in place: handle, position, height and layer are kept, the old app is removed, and the text is rebuilt from the room data. Existing ChwNet terminals keep their tag handle (A11) | confirmed |
+| B5 | When the drawing has no Rooms area settings yet, ROOMSMIGRATE stops: "Set this drawing's area settings in ROOMS first" | confirmed |
+| B6 | Hand-typed values are detected and kept as manual. A GPM is manual when no precision 0..6 rebuilds it from stored area / ton factor x 2.4 (the old tag doesn't store the precision; changed from a fixed 0.01 gpm on 2026-12-06); a sprinkler count is manual when it differs from ceil(stored area / coverage). Otherwise the value is recalculated from the re-measured area. Manual values are listed in the report | confirmed |
+| B7 | `ROOMSMIGRATE [Report/Migrate] <Report>`: Report changes nothing, lists what Migrate would do and selects the problem tags. Migrate runs in one undo group (U reverts it) | confirmed |
+| B8 | Phase 3 lands before real use: Phase 2 is tested on copies only. Until Phase 3 is committed, ROOMSMIGRATE warns that ChwNet / FloorModel still read the old tags | confirmed |
+| B9 | One run covers the current space, as TAGMIGRATE does | confirmed |
+| B10 | Constant text is recovered from the old label the way HVACEDIT / FFEDIT / ROOMTAGEDIT do and stored as the view's Constant Text | confirmed |
+| B11 | HVAC pipe unit is read from the stored size label ("mm" or inch mark). Min Dia = smallest, or the stored size when it is bigger than the table gives for the GPM (picked by hand), so the tag keeps it. Listed in the report | confirmed |
+| B12 | Pre-v3 FF tags (items 0-5 only): schedule = hazard (Custom -> the dialog's Custom Pipe Schedule), unit = dialog default, pipe size calculated. Listed in the report | confirmed |
+| B13 | Details below (report mode limits, per-room all-or-nothing, an existing Rooms room with old tags, multi-line detection, exact name match, log events) | confirmed 2026-12-06 |
+
+## How ROOMSMIGRATE works (B13)
+1. **Start.** `rm-start`; stop when `CT_ROOMS` has no saved factor (B5). Print the Phase 3 warning (B8). Ask `[Report/Migrate] <Report>`.
+2. **Collect** every MTEXT in the current space with `ROOMTAG_DATA`, `ROOMAREA_DATA` or `FFSPRINKLER_DATA` and no `ROOMVIEW_DATA`. Kinds: HVAC, AREA, FF, BOTH (in-place).
+3. **Link** unlinked tags (Migrate only). TAGMIGRATE's `tgm-detect` / link / `tgm-merge-stacked` logic, moved into Rooms. One tag per kind per outline: a BOTH tag counts as HVAC and FF. Tags with no closed boundary, a second tag of the same kind, or a locked layer are listed and left. Report mode can't run `-boundary` without changing the drawing, so it only counts the unlinked tags ("linked during Migrate; their rooms are checked then").
+4. **Group** the linked tags by boundary.
+5. **Per boundary:**
+   - **Stop** when the tags' names or types differ (exact text match), when two tags have the same kind, or when an old tag's data is unreadable. The tags are selected and the reason is listed.
+   - **Build the room:** name and type from the tags. Raw area from the boundary, m² area from the drawing settings. HVAC section from `ROOMTAG_DATA`: CHW flag, ton factor (dialog default when the tag had CHW off), GPM, manual flag (B6), pipe flag, unit and Min Dia (B11), walls block. FF section from `FFSPRINKLER_DATA`: hazard, coverage, count with manual flag (B6), schedule, unit (B12). Then `rm-room-calc`.
+   - **Write and convert, all or nothing per room:**
+     1. Write `ROOM_DATA` on the boundary.
+     2. Each old tag gets `ROOMVIEW_DATA` and loses its old app. View options: type by kind; multi-line from `ROOMAREA_DATA` item 4, else from a `\P` in the old text; Constant Text recovered (B10); Show Area from `ROOMAREA_DATA` item 3. Then `rm-view-write` rebuilds the text.
+     3. A BOTH tag also gets a new FF view below it, with the same options and no Constant Text.
+
+     If any step fails (locked layer), the tags get their old XDATA and text back, the room data is removed, and the room is listed as failed.
+   - **Existing Rooms room** (the boundary already has `ROOM_DATA`, from a drawing tagged with both tool generations): an old tag is converted only when its name and type match the room and the room has no view of that kind yet. Otherwise the room is stopped. The room's data is kept; old values are not merged in.
+   - **List** area differences (stored vs re-measured beyond rounding), manual values, derived pipe settings, pre-v3 FF tags and dropped old tag-to-tag links.
+6. **Report:** totals per outcome (migrated, stopped, failed, unlinked left), then one line per room with a note. Problem tags stay selected. The view is zoomed back as TAGMIGRATE does.
+
+## Code layout (B13)
+- `Rooms/src/rm_mlink.lsp`: TAGMIGRATE's detect / link / merge-stacked, moved and renamed `tgm-` -> `rm-ml-`. Works on kinds instead of apps; skips Rooms rooms as TAGMIGRATE does now.
+- `Rooms/src/rm_mtext.lsp`: Constant Text recovery, moved from `rt-edit-old-extra`, `ff-edit-old-extra` (with its strip-codes / brace helpers) and `rg-edit-old-extra`, built on `rm-hvac-label` / `rm-ff-label` / `rm-area-label` (same signatures as the old label functions). Also old-XDATA readers: `rt-parse-xdata` + `rt-xdata-walls`, `ff-parse-xdata`, `rg-parse-xdata`.
+- `Rooms/src/rm_migrate.lsp`: collect, group, conflict check, room build (B6 / B11 / B12), convert with rollback, report, logging.
+- `Rooms/Rooms.lsp`: `c:ROOMSMIGRATE` with `*error*` (undo group, zoom back, a fresh boundary dropped, log run closed), plus the header and loader list.
+- Log events: `MIGRATE_LINK` (per tag: linked / no_boundary / duplicate / locked), `MIGRATE_ROOM` (per boundary: result migrated / stopped / failed, reason, notes, room fields, converted handles), `MIGRATE_COMPLETE` (counts). Invariants: migrated + stopped + failed == boundaries; every converted handle still exists and carries `ROOMVIEW_DATA` and no old app; `area_m2` follows the drawing settings.
+- Docs: the four places (ROOMSMIGRATE in the header, Rooms README, root README, rooms skill) and `cad-debug-analyzer` events and invariants.
+
+## Delegation (Phase 2)
+Changed 2026-12-06 (Andrew): the orchestrator writes all of Phase 2 (low-token mode keeps docs and test suites with the orchestrator, and `rm_mlink` changes TAGMIGRATE's logic). `autolisp-reviewer` reviews the whole diff.
+
+| Task | Owner | Check | Why safe |
+|---|---|---|---|
+| `rm_mtext.lsp`, `rm_mlink.lsp`, `rm_migrate.lsp` | orchestrator | hook + autolisp-reviewer | migration decisions |
+| `c:ROOMSMIGRATE`, `*error*`, wiring | orchestrator | hook + autolisp-reviewer | wiring, error handler |
+| Docs in four places + debug-analyzer events / invariants | orchestrator | hook | low-token mode |
+| `rooms.py` migration cases | orchestrator | hook | low-token mode |
+
+## Verification (Phase 2)
+- Hook 0 problems repo-wide; `autolisp-reviewer` on the whole phase diff (migration + removal).
+- `rooms.py` migrate / report cases (ask before the run). Fixtures are old HVAC tags built with entmake + XDATA:
+  - linked HVAC tag: one room, the tag is its HVAC view with the same handle, ROOMTAG_DATA gone, GPM calculated;
+  - two HVAC tags on one boundary: stopped, nothing changed;
+  - hand-typed GPM: kept as manual;
+  - pipe size picked by hand: Min Dia set, size kept;
+  - Constant Text kept (single-line and multi-line);
+  - unlinked tag: listed and left;
+  - existing Rooms room without HVAC: the tag joins it and the room gets an HVAC section;
+  - Report mode: the drawing is unchanged;
+  - locked tag layer: room failed, nothing changed.
+- Andrew: Report, then Migrate, on a copy of a real old drawing. Then ROOMSCHECK (only expected manual notes) and ROOMSEXPORT.

@@ -5,7 +5,7 @@ description: Technical documentation and debugging reference for the ZWCAD Floor
 
 # FloorModel (ZWCAD AutoLISP Tool)
 
-Phase 1 of the shaft-placement plan (`docs/plans/shaft-placement-plan.md`). Translates one floor plan into `<dwg>_<level>.floor_model.json` (schema v1, all lengths in metres) for the future shaft optimizer. It only reads room tags (HvacRoom, RoomTag, FireSprinkler) and their linked boundaries; Phase 0 (`common/ct_bndry.lsp`, `common/ct_rtypes.lsp`, TAGMIGRATE) is its input.
+Phase 1 of the shaft-placement plan (`docs/plans/shaft-placement-plan.md`). Translates one floor plan into `<dwg>_<level>.floor_model.json` (schema v1, all lengths in metres) for the future shaft optimizer. It only reads the old room tags (HvacRoom, RoomTag, FireSprinkler XDATA; those tools were removed with Rooms V2.0) and their linked boundaries; it switches to Rooms rooms in Rooms phase 3. Phase 0 (`common/ct_bndry.lsp`, `common/ct_rtypes.lsp`) is its input.
 
 Namespace `fm-` / `*fm-*`. Settings in `FloorModel/floormodel.ini`. Layers `FM-FLOOR` (color 6, Floor Config outlines and labels) and `FM-ROLE` (color 4, FMROLE shapes and labels).
 

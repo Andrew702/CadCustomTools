@@ -308,7 +308,8 @@
   found
 )
 
-;; Tags on b that are not views (old HvacRoom / FireSprinkler / RoomTag tags)
+;; Tags on b that are not views (old-format tags of the removed HvacRoom /
+;; FireSprinkler / RoomTag tools)
 (defun ct-room-old-tags (b)
   (vl-remove-if 'ct-view-type (ct-bndry-tags b))
 )

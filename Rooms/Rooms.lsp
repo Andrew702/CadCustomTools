@@ -1,7 +1,7 @@
 ;;; ==========================================================================
 ;;; Rooms/Rooms.lsp - Entry Point & Module Loader for Rooms V2.0 (ZWCAD)
 ;;; One room object per boundary (ROOM_DATA) with AREA / HVAC / FF tag views
-;;; Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, RMDEBUG
+;;; Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, ROOMSMIGRATE, RMDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -94,7 +94,9 @@
                       "src/rm_dialog.lsp"
                       "src/rm_edit.lsp"
                       "src/rm_check.lsp"
-                      "src/rm_export.lsp")
+                      "src/rm_export.lsp"
+                      "src/rm_mtext.lsp"
+                      "src/rm_migrate.lsp")
       )
       (foreach m (if ok modules nil)
         (setq modPath (strcat *rm-root-dir* m))
@@ -672,6 +674,47 @@
 )
 
 ;; --------------------------------------------------------------------------
+;; COMMAND: ROOMSMIGRATE (old HvacRoom tags linked to a boundary -> rooms)
+;; --------------------------------------------------------------------------
+(defun c:ROOMSMIGRATE (/ *error* oldEcho kw mode res counts)
+  (defun *error* (msg)
+    (if ct-undo-end (ct-undo-end))
+    (if oldEcho (setvar "CMDECHO" oldEcho))
+    (if rm-log-error (if (rm-cancel-msg-p msg) (rm-log-end "cancelled" (list (cons "mode" mode))) (rm-log-error msg)))
+    (if (not (rm-cancel-msg-p msg)) (princ (strcat "\nError: " msg)))
+    (if (= mode "migrate") (princ "\nU undoes what was migrated before the stop."))
+    (princ)
+  )
+  (if (rm-start)
+    (progn
+      (rm-log-begin "ROOMSMIGRATE" nil)
+      (if (not (numberp (rm-ldata-get "factor")))
+        (progn
+          (princ "\nROOMSMIGRATE: Set this drawing's area settings in ROOMS first (open the ROOMS dialog and press OK).")
+          (rm-log-end "no_area_settings" nil))
+        (progn
+          ;; B8: until Rooms phase 3, ChwNet and FloorModel read the old tags
+          (princ "\nNote: ChwNet and FloorModel still read the old HVAC tags until Rooms phase 3. Migrate a copy of the drawing.")
+          (initget "Report Migrate")
+          (setq kw   (getkword "\nROOMSMIGRATE [Report/Migrate] <Report>: ")
+                mode (if (= kw "Migrate") "migrate" "report"))
+          (setq oldEcho (getvar "CMDECHO"))
+          (setvar "CMDECHO" 0)
+          (if (= mode "migrate") (ct-undo-begin))
+          (setq res (rm-mig-run mode))
+          (if (= mode "migrate") (ct-undo-end))
+          (setvar "CMDECHO" oldEcho)
+          (setq oldEcho nil
+                counts  (rm-mig-report res))
+          (rm-log-end "done" counts)
+        )
+      )
+    )
+  )
+  (princ)
+)
+
+;; --------------------------------------------------------------------------
 ;; COMMAND: RMDEBUG (toggle / inspect the Rooms debug logger)
 ;; --------------------------------------------------------------------------
 (defun c:RMDEBUG ()
@@ -684,6 +727,6 @@
 )
 
 (if *rm-loaded*
-  (princ "\nRooms loaded. Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, RMDEBUG\n")
+  (princ "\nRooms loaded. Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, ROOMSMIGRATE, RMDEBUG\n")
 )
 (princ)

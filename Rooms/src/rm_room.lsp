@@ -229,7 +229,7 @@
            msg    (strcat "Room " (ct-room-name b) " already exists here. Use ROOMSTAG to add tags, ROOMSEDIT to change it, or UPdate to re-measure it.")))
     ((ct-room-old-tags b)
      (setq reason "old_tags"
-           msg    "This outline carries old HvacRoom / FireSprinkler / RoomTag tags. They are converted by ROOMSMIGRATE (Rooms phase 2); not tagged."))
+           msg    "This outline carries old HvacRoom / FireSprinkler / RoomTag tags. Run ROOMSMIGRATE to convert them; not tagged."))
   )
   (if reason
     (progn

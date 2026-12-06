@@ -1,6 +1,6 @@
 # HAP Automation
 
-Creates Carrier HAP 4.9 spaces from the room schedule exported by ZWCAD (HvacRoom), one sheet per floor (`All.xlsx`).
+Creates Carrier HAP 4.9 spaces from the room schedule exported by ZWCAD (Rooms, `ROOMSEXPORT`), one sheet per floor (`All.xlsx`).
 
 For each room HAP gets:
 - **Name**: `<FloorCode>-<Room Name>`, e.g. `B1-Cafe&Restaurant#29` (at most 24 characters)
@@ -62,9 +62,9 @@ Build the workbook in this format and `hap_config.ini` needs no changes apart fr
 - The order of the sheets in the workbook doesn't matter. `[Floors]` sets the row order.
 - Don't keep extra sheets (notes, old copies) in the workbook. Each one shows up as a `WARN`.
 
-**The easy way to get the names right:** in ZWCAD run `HVACROOMEXPORT` once per floor and save the CSV under the floor code (`B1.csv`, `GF.csv`, `F1.csv`, …). Open each CSV in Excel and use **Move or Copy → To book: All.xlsx** to copy it into All.xlsx. Excel names the sheet after the CSV, so it already has the right name.
+**The easy way to get the names right:** in ZWCAD run `ROOMSEXPORT` once per floor and save the CSV under the floor code (`B1.csv`, `GF.csv`, `F1.csv`, …). Open each CSV in Excel and use **Move or Copy → To book: All.xlsx** to copy it into All.xlsx. Excel names the sheet after the CSV, so it already has the right name.
 
-**Columns.** Row 1 is the header row, exactly as `HVACROOMEXPORT` writes it. The script uses these columns (any column order, header case doesn't matter):
+**Columns.** Row 1 is the header row, exactly as `ROOMSEXPORT` writes it. The script uses these columns (any column order, header case doesn't matter):
 
 | Header | Used for | If missing |
 |---|---|---|
@@ -73,7 +73,7 @@ Build the workbook in this format and `hap_config.ini` needs no changes apart fr
 | `Wall Height (m)` (any header containing `height`) | Avg Ceiling Height | The `TEMPLATE` value is kept, with a `WARN` |
 | `N Wall (m2)`, `NE Wall (m2)`, `E Wall (m2)`, `SE Wall (m2)`, `S Wall (m2)`, `SW Wall (m2)`, `W Wall (m2)`, `NW Wall (m2)` | One wall row per exposure with area > 0 | Taken as 0, with a `WARN` |
 
-Other columns (`Room Type`, `CHW Flow (gpm)`, `Pipe Size`) are ignored and can stay.
+Other columns (`Room Type`, `CHW Flow (gpm)`, `CHW Pipe`, the FF columns) are ignored and can stay.
 
 **Rows.**
 - One row per room. Rows with a blank name are skipped.

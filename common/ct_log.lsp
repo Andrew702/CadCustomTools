@@ -36,7 +36,7 @@
 )
 
 ;; Register a tool. prefix = run_id prefix ("rt"), stem = file stem
-;; ("hvacroom"), defaultCmd = cmd used before the first run, rootDir = the
+;; ("rooms"), defaultCmd = cmd used before the first run, rootDir = the
 ;; tool folder (logs go to <rootDir>/logs). Re-registering on reload keeps
 ;; the existing state and only refreshes the static fields.
 (defun ct-log-register (tool prefix stem defaultCmd rootDir)
@@ -357,7 +357,7 @@
 )
 
 ;; --------------------------------------------------------------------------
-;; Interactive Debug Control (backs RTDEBUG, FFDEBUG, SFDEBUG, SHDEBUG, XLKDEBUG)
+;; Interactive Debug Control (backs every <PFX>DEBUG command: RMDEBUG, SFDEBUG, ...)
 ;; --------------------------------------------------------------------------
 
 ;; Optional per-tool registry keys (set by the tool wrapper after registering):
