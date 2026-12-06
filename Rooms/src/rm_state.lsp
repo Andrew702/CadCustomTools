@@ -1,0 +1,124 @@
+;;; ==========================================================================
+;;; Rooms/src/rm_state.lsp - Session defaults and the drawing's area settings
+;;; ==========================================================================
+;;; Session globals hold the dialog defaults for new rooms, new sections and
+;;; new views; a room keeps the inputs it was calculated with (ROOM_DATA).
+;;; The area conversion is one setting per drawing, stored with vlax-ldata
+;;; under "CT_ROOMS" (rm-area-load / rm-area-save). Room numbers are read
+;;; from the drawing (rm-next-num in rm_room.lsp), so there are no counters.
+
+;; Room type and text size for new views
+(if (not *rm-rtype*)  (setq *rm-rtype*  "Cafe"))
+(if (not *rm-height*) (setq *rm-height* (if (> (getvar "TEXTSIZE") 0.0) (getvar "TEXTSIZE") 250.0)))
+
+;; Views ROOMS shows on a new room ("1" = place that tag)
+(if (not *rm-show-area-v*) (setq *rm-show-area-v* "1"))
+(if (not *rm-show-hvac-v*) (setq *rm-show-hvac-v* "0"))
+(if (not *rm-show-ff-v*)   (setq *rm-show-ff-v*   "0"))
+
+;; View options given to new views (each view keeps its own afterwards)
+(if (not *rm-extra*)     (setq *rm-extra*     ""))   ; constant text after the values
+(if (not *rm-multiline*) (setq *rm-multiline* "0"))  ; "1" = parts on separate lines
+(if (not *rm-show-area*) (setq *rm-show-area* "1"))  ; AREA view: "1" = "Area: x m2" shown
+
+;; HVAC defaults for a new HVAC section (CHW flow, pipe sizing, HAP walls)
+(if (not *rm-chw-en*)          (setq *rm-chw-en*          "0"))
+(if (not *rm-ton-factor*)      (setq *rm-ton-factor*      15.0))   ; m2 per ton
+(if (not *rm-pipe-en*)         (setq *rm-pipe-en*         "0"))
+(if (not *rm-pipe-unit*)       (setq *rm-pipe-unit*       "mm"))   ; "mm" or "inch"
+(if (not *rm-pipe-min-idx*)    (setq *rm-pipe-min-idx*    0))      ; index into common/ct_pipe.lsp table
+(if (not *rm-wall-en*)         (setq *rm-wall-en*         "0"))    ; "1" = pick exterior walls per room
+(if (not *rm-wall-height*)     (setq *rm-wall-height*     3.0))    ; m
+(if (not *rm-wall-min-edge*)   (setq *rm-wall-min-edge*   0.30))   ; m, shorter edges ignored
+(if (not *rm-wall-height-str*) (setq *rm-wall-height-str* "3.0"))  ; text as typed
+(if (not *rm-wall-min-str*)    (setq *rm-wall-min-str*    "0.30"))
+;; *rm-north-ang* : (dwgFullName angle) session fallback for North (rm_hvac.lsp)
+;; *rm-wall-osm*  : OSMODE saved while picking exterior walls (restored by *error*)
+
+;; FF defaults for a new FF section (NFPA 13)
+(if (not *rm-hazard*)       (setq *rm-hazard*       "Light"))     ; "Light" "Ordinary" "Extra" "Custom"
+(if (not *rm-cov-area*)     (setq *rm-cov-area*     18.6))        ; m2 per sprinkler
+(if (not *rm-cov-str*)      (setq *rm-cov-str*      "18.6"))
+(if (not *rm-ff-pipe-unit*) (setq *rm-ff-pipe-unit* "inch"))      ; "inch" or "mm"
+(if (not *rm-custom-sched*) (setq *rm-custom-sched* "Ordinary"))  ; schedule for the Custom hazard
+(setq *rm-sched-names* '("Light" "Ordinary" "Extra"))
+
+;; Layers (layer choice: "<Current>" or a layer name, see ct-resolve-layer)
+(if (not *rm-layer-area*)  (setq *rm-layer-area*  "<Current>"))
+(if (not *rm-layer-hvac*)  (setq *rm-layer-hvac*  "<Current>"))
+(if (not *rm-layer-ff*)    (setq *rm-layer-ff*    "<Current>"))
+(if (not *rm-bndry-layer*) (setq *rm-bndry-layer* "<Current>"))
+
+;; Picking
+(if (not *rm-fast-bndry*)    (setq *rm-fast-bndry*    "0"))  ; "1" = skip island detection
+(if (not *rm-upd-keep-name*) (setq *rm-upd-keep-name* "1"))  ; UPdate: "1" = name kept, "0" = next number
+
+;; Dialog / edit scratch globals
+;; *rm-dlg-layers* *rm-dlg-rtype-rows* *rm-dlg-rtypes* : ROOMS dialog lists
+;; *rm-dlg-next* : next room name shown in the ROOMS dialog (preview)
+;; *rm-dlg-id*   : open ROOMS dialog id (unloaded by c:ROOMS's *error*)
+;; *rm-edit-dlg-id* *rm-edit-result* *rm-edit-rtypes* *rm-edit-bndry* *rm-edit-ctx* : ROOMSEDIT
+
+;; --------------------------------------------------------------------------
+;; Drawing area settings (vlax-ldata "CT_ROOMS")
+;; Session copies: *rm-preset* *rm-factor* *rm-factor-str* *rm-bias*
+;;                 *rm-round-mode* *rm-prec*
+;; --------------------------------------------------------------------------
+
+(defun rm-ldata-get (key / v)
+  (setq v (vl-catch-all-apply 'vlax-ldata-get (list "CT_ROOMS" key)))
+  (if (vl-catch-all-error-p v) nil v)
+)
+
+(defun rm-ldata-put (key val)
+  (not (vl-catch-all-error-p (vl-catch-all-apply 'vlax-ldata-put (list "CT_ROOMS" key val))))
+)
+
+;; Drawing value of key when it has the expected kind ('STR, 'NUM, 'INT), else dflt
+(defun rm-ldata-or (key kind dflt / v)
+  (setq v (rm-ldata-get key))
+  (cond
+    ((and (eq kind 'STR) (= (type v) 'STR)) v)
+    ((and (eq kind 'NUM) (numberp v)) (float v))
+    ((and (eq kind 'INT) (= (type v) 'INT)) v)
+    (T dflt)
+  )
+)
+
+;; Load this drawing's area settings into the session copies (defaults when
+;; the drawing has none). Called at the start of every Rooms command, since
+;; another drawing may have been active before.
+(defun rm-area-load ()
+  (setq *rm-preset*     (rm-ldata-or "preset"     'STR "mm")
+        *rm-factor*     (rm-ldata-or "factor"     'NUM 1e-6)
+        *rm-factor-str* (rm-ldata-or "factor_str" 'STR "1e-6")
+        *rm-bias*       (rm-ldata-or "bias"       'NUM 0.0)
+        *rm-round-mode* (rm-ldata-or "round_mode" 'STR "nearest")
+        *rm-prec*       (rm-ldata-or "prec"       'INT 2))
+  (if (<= *rm-factor* 0.0) (setq *rm-factor* 1e-6 *rm-factor-str* "1e-6"))
+  (if (or (< *rm-prec* 0) (> *rm-prec* 6)) (setq *rm-prec* 2))
+  (if (not (member *rm-round-mode* '("nearest" "up" "down"))) (setq *rm-round-mode* "nearest"))
+  T
+)
+
+;; Save the session copies into the drawing. Returns T when every key was written.
+(defun rm-area-save ()
+  (and (rm-ldata-put "preset"     *rm-preset*)
+       (rm-ldata-put "factor"     (float *rm-factor*))
+       (rm-ldata-put "factor_str" *rm-factor-str*)
+       (rm-ldata-put "bias"       (float *rm-bias*))
+       (rm-ldata-put "round_mode" *rm-round-mode*)
+       (rm-ldata-put "prec"       *rm-prec*))
+)
+
+;; The settings that change a room's area, to detect a change in the dialog
+(defun rm-area-sig ()
+  (list (float *rm-factor*) (float *rm-bias*) *rm-round-mode* *rm-prec*)
+)
+
+;; m2 area from a raw CAD area with the drawing's settings
+(defun rm-calc-area (rawArea)
+  (ct-calc-area rawArea *rm-factor* *rm-bias* *rm-prec* *rm-round-mode*)
+)
+
+(princ)

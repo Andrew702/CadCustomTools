@@ -1,6 +1,6 @@
 ---
 name: cad-debug-analyzer
-description: Find and audit the CadCustomTools JSONL debug logs (HvacRoom, RoomTag, FireSprinkler, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
+description: Find and audit the CadCustomTools JSONL debug logs (Rooms, HvacRoom, RoomTag, FireSprinkler, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
 ---
 
 # CadCustomTools Debug Log Analyzer
@@ -13,6 +13,7 @@ Each tool writes daily JSONL files (one JSON object per line) inside its own git
 
 | Tool | Log Glob | Debug Toggle Command |
 | --- | --- | --- |
+| `Rooms` | `Rooms/logs/rooms_YYYYMMDD.jsonl` | `RMDEBUG` |
 | `HvacRoom` | `HvacRoom/logs/hvacroom_YYYYMMDD.jsonl` | `RTDEBUG` |
 | `RoomTag` | `RoomTag/logs/roomtag_YYYYMMDD.jsonl` | `RGDEBUG` |
 | `FireSprinkler` | `FireSprinkler/logs/firesprinkler_YYYYMMDD.jsonl` | `FFDEBUG` |
@@ -60,6 +61,22 @@ For every JSONL file being audited:
 
 ## Step 2: Tool-Specific Logical Invariant Checks
 
+### Rooms (`tool == "Rooms"`)
+Full description in the `rooms` skill.
+
+Events: `MODULE_LOAD`, `DIALOG_CLOSE`, `DIALOG_ERROR`, `DIALOG_VALIDATION_FAIL`, `MODE_SWITCH`, `BOUNDARY_DETECT`, `ROOM_CREATED`, `ROOM_REFUSED` (`reason` `bndry_layer_locked` / `room_exists` / `old_tags`), `ROOM_UPDATED`, `ROOM_UNDONE` (`action` `created` / `updated`), `UNDO_EMPTY`, `VIEW_CREATED`, `VIEW_REMOVED`, `SECTION_ADDED`, `BNDRY_LINK` (written by common `ct-bndry-link-new` with tool `"Rooms"`), `ROOM_EDITED`, `ROOM_REFRESHED` (`result` `updated` / `unchanged` / `bad_data` / `no_area` / `failed`), `REFRESH_COMPLETE`, `AREA_SETTINGS_CHANGED`, `CHECK_ISSUE` (`kind` `bad_data` / `duplicate_name` / `no_area` / `stale_area` / `stale_hvac` / `stale_ff` / `manual_gpm` / `manual_count` / `duplicate_view` / `view_text` / `old_tags` / `orphan_view`), `CHECK_COMPLETE`, `ROOM_DELETED`, `EXPORT_EMPTY`, `EXPORT_CANCELLED`, `EXPORT_ERROR`, `EXPORT_COMPLETE`, `NORTH_SET`, `NORTH_COPIED`, `WALLS_CALC`.
+
+Invariants:
+- (a) **`ROOM_CREATED`**: `area_m2 == round(raw_area * factor + bias, prec, round_mode)` (same pipeline as HvacRoom `TAG_PLACED`; tolerance 1e-6).
+- (b) When `chw_en == true` and `gpm_manual == false`: `chw_gpm == round(area_m2 / ton_factor * 2.4, prec, nearest)`.
+- (c) When `ff == true` and `count_manual == false` and `area_m2 > 0`: `sprinklers == max(1, ceil(area_m2 / cov_area))`.
+- (d) A successful `ROOM_CREATED` has `view_count == len(view_types)`; otherwise some tag failed to create or link.
+- (e) Each successful `VIEW_CREATED` is preceded by a `BNDRY_LINK` with `action == "linked"`, `success == true` and `tag_handle` equal to the view's `view_handle`.
+- (f) `REFRESH_COMPLETE`: `updated + unchanged + problems == room_count`.
+- (g) `CHECK_COMPLETE.issue_count` equals the number of `CHECK_ISSUE` events in the run whose `kind` is not `manual_gpm` / `manual_count`.
+- (h) `EXPORT_COMPLETE`: `parsed_rows + skipped_rows == entity_count`.
+- (i) `RUN_END` `created_count` / `updated_count` / `undone_count` (ROOMS runs) match the number of successful `ROOM_CREATED` / `ROOM_UPDATED` / `ROOM_UNDONE` events of the run.
+
 ### HvacRoom (`tool == "HvacRoom"`)
 
 - **`TAG_PLACED`**:
@@ -89,7 +106,7 @@ For every JSONL file being audited:
   - `action == "linked"`: `old_bndry_handle` null and `moved_count == 0`.
   - `action == "replaced"`: `old_bndry_handle` non-null, `!= bndry_handle`, and `moved_count >= 1`.
   - `action == "kept"`: `old_bndry_handle == bndry_handle` and `moved_count == 0`.
-- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"` or `"bndry_layer_locked"`, `bndry_handle`, `existing_handle`, `existing_name`; the last two are null for `"bndry_layer_locked"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
+- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"`, `"bndry_layer_locked"` or `"rooms_room"` (the outline is a Rooms V2 room), `bndry_handle`, `existing_handle`, `existing_name`; the last two are null except for `"room_already_tagged"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
 - **`BOUNDARY_DETECT`** with mode `"point"` has `reused`: `reused == true` only in non-Update picks (`update == false`); false otherwise.
 - **`NORTH_SET`**: `angle_deg` must equal the angle of `p2 - p1` (degrees, CCW from +X, normalised to 0..360).
 - **`TAG_EDITED`** (HVACEDIT: `tag_handle`, `old_name`, `new_name`, `rtype`, `old_area_m2`, `area_m2`, `chw_en`, `ton_factor`, `recompute`, `old_chw_gpm`, `chw_gpm`, `pipe_size`, `walls_kept`, `success`, `label`):
@@ -127,7 +144,7 @@ For every JSONL file being audited:
   - `action == "linked"`: `old_bndry_handle` null and `moved_count == 0`.
   - `action == "replaced"`: `old_bndry_handle` non-null, `!= bndry_handle`, and `moved_count >= 1`.
   - `action == "kept"`: `old_bndry_handle == bndry_handle` and `moved_count == 0`.
-- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"` or `"bndry_layer_locked"`, `bndry_handle`, `existing_handle`, `existing_name`; the last two are null for `"bndry_layer_locked"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
+- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"`, `"bndry_layer_locked"` or `"rooms_room"` (the outline is a Rooms V2 room), `bndry_handle`, `existing_handle`, `existing_name`; the last two are null except for `"room_already_tagged"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
 - **`BOUNDARY_DETECT`** with mode `"point"` has `reused`: `reused == true` only in non-Update picks (`update == false`); false otherwise.
 
 ### FireSprinkler (`tool == "FireSprinkler"`)
@@ -145,7 +162,7 @@ For every JSONL file being audited:
   - Within one run, the same `src_handle` should not be `"created"` twice (would mean a duplicate sprinkler tag).
   - `bndry_handle` is the source tag's boundary, or null (null for `refreshed` tags and for sources with no boundary).
 - **`BNDRY_LINK`** (`action`, `tag_handle`, `bndry_handle`, `old_bndry_handle`, `moved_count`, `success`): written after every new tag and after FFAPPEND creates a tag for a source that has a boundary; `action == "linked"` always, with `old_bndry_handle` null and `moved_count == 0`.
-- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"` or `"bndry_layer_locked"`, `bndry_handle`, `existing_handle`, `existing_name`; the last two are null for `"bndry_layer_locked"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
+- **`TAG_REFUSED`** (WARN; `reason` `"room_already_tagged"`, `"bndry_layer_locked"` or `"rooms_room"` (the outline is a Rooms V2 room), `bndry_handle`, `existing_handle`, `existing_name`; the last two are null except for `"room_already_tagged"`): no `TAG_PLACED` follows for that pick and `placed_count` isn't incremented for it.
 - **`BOUNDARY_DETECT`** with mode `"point"` has `reused` (true when a linked boundary was reused, else false). FireSprinkler has no `update` field.
 - **`PIPE_OVER_SCHEDULE`** (WARN): room exceeds the schedule's last row; `pipe_size` starts with `">"`. Expected for very large rooms, worth pointing out.
 - **`APPEND_COMPLETE`**:
@@ -226,4 +243,4 @@ Full event list in the `floor-model` skill.
 When reporting findings to the user, group by tool and `run_id`:
 - **Summary**: Total files scanned, total runs, total errors/warnings/anomalies.
 - **Anomalies Table**: `Tool | File:Line | Run ID | Event | Severity | Details`
-- **Root-Cause Hints**: Cross-reference the relevant tool skill (`hvac-room`, `room-tag`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`, `chwnet` or `floor-model`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.
+- **Root-Cause Hints**: Cross-reference the relevant tool skill (`rooms`, `hvac-room`, `room-tag`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`, `chwnet` or `floor-model`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.

@@ -6,6 +6,7 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 
 | Tool | Entry File | Commands | Description |
 | --- | --- | --- | --- |
+| [Rooms](Rooms/README.md) | `Rooms/Rooms.lsp` | `ROOMS`, `ROOMSTAG`, `ROOMSEDIT`, `ROOMSREFRESH`, `ROOMSCHECK`, `ROOMSDELETE`, `ROOMSEXPORT`, `RMDEBUG` | V2.0, replacing HvacRoom / FireSprinkler / RoomTag (those stay for now): one room object per closed boundary (`ROOM_DATA`: name, type, area, optional HVAC and FF sections) shown through AREA / HVAC / FF tags rebuilt from the room (`ROOMS` dialog and pick loop with in-place UPdate and undo, `ROOMSTAG`, whole-room edit `ROOMSEDIT`), drawing-wide area settings, numbering read from the drawing, CHW flow and pipe sizing, HAP wall areas, NFPA 13 sprinkler counts, refresh / check / delete commands and one Excel CSV with a row per room |
 | [HvacRoom](HvacRoom/README.md) | `HvacRoom/HvacRoom.lsp` | `HVACROOM`, `HVACAPPEND`, `HVACEDIT`, `HVACROOMEXPORT`, `RTDEBUG`; `TAGMIGRATE` (old-drawing tag -> boundary links, load `HvacRoom/TagMigrate.lsp` separately) | Xref-compatible room area tagger with scaling, bias, rounding, Chilled Water Flow (GPM), pipe diameter sizing (`EDRC-STD-H-PD-001`), exterior wall areas by orientation for Carrier HAP, in-place update of existing tags, manual tag editing (`HVACEDIT`), HVAC tags above FireSprinkler room tags (batch append), layer selection, and Excel CSV export |
 | [RoomTag](RoomTag/README.md) | `RoomTag/RoomTag.lsp` | `ROOMTAG`, `ROOMTAGEDIT`, `ROOMTAGEXPORT`, `RGDEBUG` | HvacRoom without the HVAC calculations: names rooms and places a name + area tag (area line optional, **Show Area in Label**), links each tag to its room boundary polyline, scaling, bias, rounding, in-place update, manual tag editing (`ROOMTAGEDIT`), layer selection and Excel CSV export. Own XDATA `ROOMAREA_DATA`, so HVAC, FireSprinkler and ChwNet tools ignore its tags |
 | [FloorModel](FloorModel/README.md) | `FloorModel/FloorModel.lsp` | `FMLAYERS`, `FMCONFIG`, `FMROLE`, `FMCHECK`, `FMEXPORT`, `FMDEBUG` | Drawing-to-data translator for the planned shaft-placement optimizer: maps xref / drawing layers to roles (`FMLAYERS`), defines each floor outline and data (`FMCONFIG`), adds role shapes for core / no-shaft zones (`FMROLE`), checks the floor for errors and warnings (`FMCHECK`) and writes `<dwg>_<level>.floor_model.json` with the spaces from linked room tags, the elements and the floor data (`FMEXPORT`) |
@@ -20,7 +21,7 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 
 | Path | Contents |
 | --- | --- |
-| `common/` | Shared runtime (`ct-` prefix) loaded by every tool: `ct_boot.lsp` (loader), `ct_log.lsp` (JSONL logger), `ct_math.lsp`, `ct_state.lsp`, `ct_cad.lsp`, `ct_dialog.lsp`, `ct_export.lsp`, `ct_pipe.lsp` (EDRC CHW pipe table), `ct_rtypes.lsp` (room-type list read from `room_types.csv`), `ct_bndry.lsp` (tag <-> boundary links) |
+| `common/` | Shared runtime (`ct-` prefix) loaded by every tool: `ct_boot.lsp` (loader), `ct_log.lsp` (JSONL logger), `ct_math.lsp`, `ct_state.lsp`, `ct_cad.lsp`, `ct_dialog.lsp`, `ct_export.lsp`, `ct_pipe.lsp` (EDRC CHW pipe table), `ct_rtypes.lsp` (room-type list read from `room_types.csv`), `ct_bndry.lsp` (tag <-> boundary links), `ct_room.lsp` (Rooms V2 room data and tag views) |
 | `common/room_types.csv` | Room-type list (`Type,Category`, 34 rows) used by the Room Type popup of the HVACROOM, ROOMTAG and FFSPRINKLER dialogs and the HVACEDIT / ROOMTAGEDIT dialogs. Edit it in Excel; it is read every time a dialog opens |
 | `<Tool>/<Tool>.lsp` | Entry point: finds the repo root, loads `common/`, then the tool's `src/` modules, and defines the commands |
 | `<Tool>/src/` | Tool-only modules (`<prefix>_*.lsp`, `.dcl`) |
@@ -33,13 +34,13 @@ Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing o
 
 Every tool logs through the shared JSONL logger (`common/ct_log.lsp`, enabled by default). Each run is recorded to `<Tool>/logs/<tool>_YYYYMMDD.jsonl` (gitignored, with automatic fallback to `TEMPPREFIX` if the folder is read-only):
 
-- `RTDEBUG` (`HvacRoom`), `RGDEBUG` (`RoomTag`), `FFDEBUG` (`FireSprinkler`), `SFDEBUG` (`SmartFilter`), `SHDEBUG` (`SelectionHistory`), `XLKDEBUG` (`XrefLock`), `CSDEBUG` (`CreateSimilar`), `CNDEBUG` (`ChwNet`), `FMDEBUG` (`FloorModel`): each supports `[On/Off/Path/Clear/Status]`.
+- `RMDEBUG` (`Rooms`), `RTDEBUG` (`HvacRoom`), `RGDEBUG` (`RoomTag`), `FFDEBUG` (`FireSprinkler`), `SFDEBUG` (`SmartFilter`), `SHDEBUG` (`SelectionHistory`), `XLKDEBUG` (`XrefLock`), `CSDEBUG` (`CreateSimilar`), `CNDEBUG` (`ChwNet`), `FMDEBUG` (`FloorModel`): each supports `[On/Off/Path/Clear/Status]`.
 
 ## AI Agent Kit
 
 Project rules are in [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) imports them for Claude Code. Skills live in `.claude/skills/`:
 
-- Tool references: [hvac-room](.claude/skills/hvac-room/SKILL.md), [room-tag](.claude/skills/room-tag/SKILL.md), [fire-sprinkler](.claude/skills/fire-sprinkler/SKILL.md), [smart-filter](.claude/skills/smart-filter/SKILL.md), [selection-history](.claude/skills/selection-history/SKILL.md), [xref-lock](.claude/skills/xref-lock/SKILL.md), [create-similar](.claude/skills/create-similar/SKILL.md), [chwnet](.claude/skills/chwnet/SKILL.md), [floor-model](.claude/skills/floor-model/SKILL.md)
+- Tool references: [rooms](.claude/skills/rooms/SKILL.md), [hvac-room](.claude/skills/hvac-room/SKILL.md), [room-tag](.claude/skills/room-tag/SKILL.md), [fire-sprinkler](.claude/skills/fire-sprinkler/SKILL.md), [smart-filter](.claude/skills/smart-filter/SKILL.md), [selection-history](.claude/skills/selection-history/SKILL.md), [xref-lock](.claude/skills/xref-lock/SKILL.md), [create-similar](.claude/skills/create-similar/SKILL.md), [chwnet](.claude/skills/chwnet/SKILL.md), [floor-model](.claude/skills/floor-model/SKILL.md)
 - [common-runtime](.claude/skills/common-runtime/SKILL.md): the shared `ct-` API, logger registry, and what belongs in `common/`
 - [cad-debug-analyzer](.claude/skills/cad-debug-analyzer/SKILL.md): finding and auditing `<Tool>/logs/*.jsonl` runs for errors or illogical behavior
 - [new-cad-tool](.claude/skills/new-cad-tool/SKILL.md): scaffolding a new tool

@@ -14,7 +14,8 @@
                      "ct_export.lsp"
                      "ct_pipe.lsp"
                      "ct_rtypes.lsp"
-                     "ct_bndry.lsp"))
+                     "ct_bndry.lsp"
+                     "ct_room.lsp"))
 
 ;; Load every shared module from dir (with trailing slash). Returns T if all loaded.
 (defun ct-load-common (dir / ok m p)

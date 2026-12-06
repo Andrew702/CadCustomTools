@@ -1,0 +1,98 @@
+# CadCustomTools — Rooms (ZWCAD)
+
+Rooms V2.0: one room object per closed boundary, shown through up to three tags. It replaces HvacRoom, FireSprinkler and RoomTag (those stay for now, see Status).
+
+- A **room** is a closed outline (polyline, circle, region or hatch) carrying its data in the XDATA app `ROOM_DATA`: name, room type, area, and optionally an HVAC section (CHW flow, pipe size, exterior wall areas) and an FF section (NFPA 13 sprinkler count, pipe size). Erasing the boundary erases the room.
+- A **tag** is a view of the room: an `MTEXT` of type **AREA**, **HVAC** or **FF**. Its text is always rebuilt from the room's data, so a rename or a new area changes every tag. A room has at most one tag of each type, in any mix. Tags are linked to the boundary both ways (`common/ct_bndry.lsp`).
+- A room starts with name, type and area. Its HVAC or FF section is created the first time that discipline is switched on (by showing its tag or ticking Enable in `ROOMSEDIT`) and is kept if the tag is deleted.
+
+## Structure
+
+- `Rooms.lsp` — Entry point, module loader, and the `ROOMS` / `ROOMSTAG` / `ROOMSEDIT` / `ROOMSREFRESH` / `ROOMSCHECK` / `ROOMSDELETE` / `ROOMSEXPORT` / `RMDEBUG` commands
+- `src/rm_log.lsp` — Debug logger wrapper
+- `src/rm_state.lsp` — Session defaults and the drawing's area settings (`CT_ROOMS`)
+- `src/rm_hvac.lsp` — CHW flow, HVAC label, North, exterior wall areas (HAP)
+- `src/rm_ff.lsp` — Sprinkler count, NFPA 13 pipe schedule, FF label
+- `src/rm_room.lsp` — Room data build / calculate, numbering, room picker, refusal rules, moving a room onto a re-measured outline
+- `src/rm_view.lsp` — Tag labels, placing and refreshing tags, `ROOMSTAG`
+- `src/rm_dialog.dcl` / `src/rm_dialog.lsp` — `ROOMS` dialog, live preview, validation
+- `src/rm_edit.dcl` / `src/rm_edit.lsp` — `ROOMSEDIT` dialog
+- `src/rm_check.lsp` — Refresh, check and delete
+- `src/rm_export.lsp` — CSV export
+- `common/ct_room.lsp` — Room data format and readers shared with other tools
+
+## Setup in ZWCAD
+
+1. Add the `CadCustomTools` root folder to ZWCAD's **Support File Search Path** (`OPTIONS` → **Files** → **Support File Search Path**). Keep the whole repository together: every tool loads shared code from `CadCustomTools/common/`.
+2. Run `APPLOAD` and load `Rooms/Rooms.lsp` (optionally add it to your Startup Suite).
+
+## Commands
+
+- `ROOMS` — Opens the dialog, then pick inside each room (or `S` to select a closed outline). The detected boundary is highlighted and a room is made on it: `Cafe#1`, area, and the sections and tags ticked in the dialog. At the pick prompt: `Select` / `Pick` switch between clicking inside a room and selecting a closed outline, `UPdate` re-measures an existing room, `Undo` undoes the last room or update of this pick session, `Dialog` returns to the dialog, Enter finishes.
+  - **Room Type** is a list filled from `common/room_types.csv` (edit it in Excel; read every time the dialog opens). A type not on the list can't be used for new rooms.
+  - **Show Tags on New Rooms**: Area tag / HVAC tag / FF tag. Ticked tags are stacked at the click point (Area and HVAC centred, FF below). Ticking HVAC or FF also gives the new room that section, filled from the dialog's **HVAC Defaults** / **FF Defaults**. With nothing ticked the room is made with no tag.
+  - **Tag Options (new tags)**: constant text, multi-line, and whether the Area tag shows the area. Each tag keeps its own options afterwards.
+  - **Layers**: one layer popup per tag type plus the **Boundary Layer** (local layers, default `<Current>`). **Fast Boundary** skips island detection.
+  - **UPdate** (`UP`): pick the room's new outline, then click the room (a tag or its boundary). The room is re-measured and the new outline takes over the room data and every tag; an outline the tools made is erased (your own outline picked with Select is kept, without room data). **Update keeps room name** (default on) keeps `Cafe#3`; off, it gets the dialog's Room Type and the next number. `New` returns to new rooms; `Undo` restores the old outline, data and tags.
+  - Refusals (nothing is made): the boundary is on a locked layer; the outline is already a room (use `ROOMSTAG` to add tags, `ROOMSEDIT` to change it, or UPdate); the outline carries old HvacRoom / FireSprinkler / RoomTag tags (to be converted by `ROOMSMIGRATE`, see Status).
+  - **Export CSV** button: same as `ROOMSEXPORT`. **Set North...** picks the North arrow (see North below).
+- `ROOMSTAG` — Pick a room (a tag or its boundary). It lists the tags the room shows; type `Area`, `Hvac` or `Ff` to toggle that tag. Adding a tag asks `Insertion point <stack under the room's tags>`: click to place it, Enter puts it under the room's lowest tag (the boundary centre when it has none). If the room has no HVAC / FF section yet it is created first from the dialog defaults (HVAC also picks exterior walls when Wall Areas is on). Removing a tag keeps the room's data. Enter goes to the next room, then ends.
+- `ROOMSEDIT` — Pick a tag or the boundary and edit the whole room in one dialog: name, type, area (read-only; re-measure with `ROOMS` UPdate), an **HVAC** section (Enable, CHW flow with Area Ton Factor, pipe size and unit, minimum diameter, GPM Recompute) and an **FF** section (Enable, hazard class, area per sprinkler, schedule, pipe unit, sprinkler count Recompute), plus the picked tag's options (constant text, multi-line, show area). OK rewrites the room and every tag. A section can't be switched off while its tag is shown (remove the tag with `ROOMSTAG` first). One ZWCAD `U` undoes an edit.
+- `ROOMSREFRESH` — Select rooms (tags or boundaries; Enter = every room in the drawing). Re-reads each boundary's area, recalculates, and rewrites the data and tags when something changed. Use it after stretching a boundary with grips (there are no reactors). One undo group. Hand-typed GPM / sprinkler counts are kept; only the area updates.
+- `ROOMSCHECK` — Lists problems and leaves those objects selected (it changes nothing): unreadable room data, duplicate room names (a COPY of a boundary copies its data), boundary with no area, stored area out of date, HVAC / FF results that don't match the inputs, tag text out of date, two tags of one type on a room, old-format tags still linked, and **orphan tags** whose boundary was erased (they keep their last text and are never deleted automatically). Hand-typed GPM / sprinkler counts are listed for information and not counted as issues. `ROOMSREFRESH` fixes the stale ones.
+- `ROOMSDELETE` — Select rooms, confirm `[Yes/No]`: each room is deleted with its tags. A boundary the tools made is erased; your own outline is kept, without room data. One ZWCAD `U` undoes it.
+- `ROOMSEXPORT` — Exports selected (or, on Enter, all) rooms to a naturally sorted `.csv`, one row per room, with a `TOTAL` row. Also the dialog's **Export CSV** button. Default file `Rooms.csv`.
+- `RMDEBUG` — Debug logger `[On/Off/Path/Clear/Status]`.
+
+## Drawing area settings
+
+Area conversion is one setting per drawing (not per room), saved in the drawing under `CT_ROOMS` when the dialog closes with OK / Pick Rooms: unit preset (`mm2->m2`, `cm2->m2`, `m2->m2`, or a custom scale factor), Area Bias, Rounding (`Nearest`, `Up`, `Down`) and Decimals (0 to 6). Every room stores its raw CAD area and its m² area.
+
+1. **Scaled Area**: `rawArea * scaleFactor`.
+2. **Area Bias**: `scaledArea + bias`.
+3. **Rounding**: to the configured decimals.
+
+If you change these settings and press Pick Rooms or Set North, Rooms asks `Area settings changed. Recalculate all N rooms now? [Yes/No] <Yes>`. Yes refreshes every room in the drawing; No leaves existing rooms with their old areas until `ROOMSREFRESH` (`ROOMSCHECK` lists them as stale).
+
+## Numbering
+
+The next room number is read from the drawing: the highest `Type#N` among the drawing's rooms plus 1 (case-insensitive). There are no session counters, so numbering continues correctly after a reload or in another drawing.
+
+## HVAC and FF values
+
+The dialog values are only the defaults for new rooms and new sections; each room keeps the inputs it was calculated with (ton factor, pipe options, hazard class, coverage, schedule, pipe unit).
+
+- **CHW flow**: `GPM = (Area / Area Ton Factor) * 2.4`, with optional pipe diameter from `EDRC-STD-H-PD-001` (`common/ct_pipe.lsp`).
+- **Sprinklers**: `max(1, ceil(Area / Area per Sprinkler))` with NFPA 13 hazard presets Light 18.6, Ordinary 12.1, Extra 9.3 m² per sprinkler (or Custom), and the NFPA 13 steel pipe schedule size.
+- **Manual GPM / sprinkler count**: type a value in `ROOMSEDIT` with **Recompute** off. The section is marked manual: `ROOMSREFRESH` and a changed area keep the typed value, and `ROOMSCHECK` lists it. Turn Recompute back on to calculate again.
+- **Exterior wall areas (Carrier HAP)**: with **Enable Wall Areas** on, `ROOMS` (and `ROOMSTAG` when it creates an HVAC section) asks you to click the exterior edges of the room; wall areas are stored per compass sector N..NW in the HVAC section and exported. They need the North arrow and a polyline boundary.
+
+## North
+
+**Set North...** in the dialog picks the tail and head of the North arrow. The angle is saved in the drawing under `CT_ROOMS`. When a drawing has none but an old HvacRoom North exists under `CT_HVACROOM`, that value is copied once to `CT_ROOMS`.
+
+## Layers
+
+Each tag type has its own layer popup (Area / HVAC / FF) and the boundary has one (`Boundary Layer`). A boundary the tools made is moved to the boundary layer and kept while it carries room data or a tag. `<Current>` means the current layer when the tag is made. Xref layers are not offered.
+
+## CSV columns
+
+One row per room, 19 columns A to S, naturally sorted (`Cafe#2` before `Cafe#10`). HVAC and FF cells stay empty for a room without that section.
+
+| Columns | Content |
+| --- | --- |
+| A-C | Room Name, Room Type, Area (m2) |
+| D-E | CHW Flow (gpm), CHW Pipe (when CHW flow is on; the pipe only when pipe sizing is on) |
+| F | Wall Height (m) |
+| G-N | N, NE, E, SE, S, SW, W, NW Wall (m2) |
+| O-S | Hazard, Area per Sprinkler (m2), Sprinklers, FF Schedule, FF Pipe |
+
+The last row is `TOTAL` with `=SUM(...)` for area, CHW flow, the eight wall columns and sprinklers.
+
+## Status
+
+Phase 1 of V2.0. `ROOMSMIGRATE` (converting old HvacRoom / FireSprinkler / RoomTag tags into rooms) comes in phase 2. HvacRoom, FireSprinkler and RoomTag remain until phase 4; ChwNet, FloorModel and CreateSimilar switch to rooms in phase 3. Plan: `docs/plans/rooms-v2-plan.md`.
+
+## Debug Logging
+
+Runs are logged to `Rooms/logs/rooms_YYYYMMDD.jsonl` (gitignored; falls back to `TEMPPREFIX` if the folder is read-only). See the `cad-debug-analyzer` skill for the events and their checks.

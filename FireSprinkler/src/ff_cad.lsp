@@ -77,6 +77,9 @@
         xdList (cdr (assoc -3 edata))
   )
   (cond
+    ;; A Rooms V2 tag (ROOMVIEW_DATA): its room gets FF data with ROOMSTAG,
+    ;; never an old-format sprinkler tag
+    ((ct-xdata-items ent "ROOMVIEW_DATA") nil)
     ;; Old in-place appended tag (both apps): clean it with FFUNAPPEND first,
     ;; otherwise FFEXPORT would count the room twice
     ((and (assoc "ROOMTAG_DATA" xdList) (assoc "FFSPRINKLER_DATA" xdList)) nil)

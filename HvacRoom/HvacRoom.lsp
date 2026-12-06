@@ -665,6 +665,9 @@
                  ;; Update: room first, then the tag to rewrite, then walls
                  (progn
                    (setq updRec nil)
+                   (if (ct-bndry-room-p (caddr detRes))
+                     ;; a Rooms V2 room: its tags are changed with Rooms only
+                     (princ "\nThat outline is a Rooms room (V2.0). Use ROOMS UPdate / ROOMSTAG for it.")
                    (if (setq tagEnt (rt-select-update-tag))
                      (if (setq updRec (rt-update-room-tag tagEnt (car detRes)
                                         (if (= *rt-wall-en* "1") (rt-calc-room-walls (caddr detRes)) nil)))
@@ -677,7 +680,7 @@
                        )
                      )
                      (princ "\nNo tag selected. Nothing updated.")
-                   )
+                   ))
                    ;; Cancelled or failed: drop this attempt's boundary preview so a
                    ;; later Undo only ever touches the action it undoes
                    (if (and (null updRec) previewEnt)

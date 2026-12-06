@@ -78,6 +78,11 @@
       (setq res (ct-bndry-detect-at pt T T))
     )
   )
+  ;; old-format tags never join a Rooms V2 room (ROOM_DATA): treated as no
+  ;; boundary, so the tag is listed and left for ROOMSMIGRATE
+  (if (and res (ct-bndry-room-p (cadr res)))
+    (setq res nil)
+  )
   res
 )
 
@@ -117,7 +122,8 @@
       (setq e (ssname ss i)
             i (1+ i))
       ;; (ename area bbox vertexCount)
-      (if (and (ct-bndry-tags e) (setq ab (ct-bndry-area-bbox e)))
+      ;; Rooms V2 room outlines (ROOM_DATA) are never merged
+      (if (and (ct-bndry-tags e) (not (ct-bndry-room-p e)) (setq ab (ct-bndry-area-bbox e)))
         (setq lst (cons (list e (car ab) (cadr ab)
                               (length (vl-remove-if-not '(lambda (x) (= (car x) 10)) (entget e))))
                         lst))

@@ -577,6 +577,9 @@
                  ;; Update: room first, then the tag to rewrite
                  (progn
                    (setq updRec nil)
+                   (if (ct-bndry-room-p (caddr detRes))
+                     ;; a Rooms V2 room: its tags are changed with Rooms only
+                     (princ "\nThat outline is a Rooms room (V2.0). Use ROOMS UPdate / ROOMSTAG for it.")
                    (if (setq tagEnt (rg-select-room-tag "\nSelect room tag to update <Cancel>: "))
                      (if (setq updRec (rg-update-room-tag tagEnt (car detRes)))
                        ;; the re-measured boundary takes over the room
@@ -588,7 +591,7 @@
                        )
                      )
                      (princ "\nNo tag selected. Nothing updated.")
-                   )
+                   ))
                    ;; Cancelled or failed: drop this attempt's boundary preview so a
                    ;; later Undo only ever touches the action it undoes
                    (if (and (null updRec) previewEnt)

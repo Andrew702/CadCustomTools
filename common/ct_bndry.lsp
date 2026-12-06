@@ -217,29 +217,41 @@
        (ct-bndry-same-extents-p (cadr ab1) (cadr ab2)))
 )
 
-;; Linked boundary (closed LWPOLYLINE with at least one linked tag) in the
+;; Linked boundary (closed LWPOLYLINE with at least one linked tag, or a
+;; Rooms V2 room boundary carrying ROOM_DATA, which may have no tags) in the
 ;; current space whose outline matches the freshly measured (area bbox) ab
 ;; (the fresh outline contains the click, so a match does too), or nil.
 ;; pt (WCS) only pre-filters by bounding box, so curved walls don't matter.
-(defun ct-bndry-matching-at (pt ab / ss i e found bb)
-  (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE") '(-4 . "&") '(70 . 1)
-                             (cons 410 (ct-bndry-space)) (list -3 (list "BNDRYTAGS_DATA"))))
-        i  0)
-  (if ss
-    (repeat (sslength ss)
-      (setq e (ssname ss i)
-            i (1+ i))
-      (if (and (null found)
-               (setq bb (ct-bndry-area-bbox e))
-               (<= (car (car (cadr bb))) (car pt) (car (cadr (cadr bb))))
-               (<= (cadr (car (cadr bb))) (cadr pt) (cadr (cadr (cadr bb))))
-               (ct-bndry-tags e)
-               (ct-bndry-same-outline-p ab bb))
-        (setq found e)
+(defun ct-bndry-matching-at (pt ab / app ss i e found bb)
+  (foreach app '("ROOM_DATA" "BNDRYTAGS_DATA")
+    (if (null found)
+      (progn
+        (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE") '(-4 . "&") '(70 . 1)
+                                   (cons 410 (ct-bndry-space)) (list -3 (list app))))
+              i  0)
+        (if ss
+          (repeat (sslength ss)
+            (setq e (ssname ss i)
+                  i (1+ i))
+            (if (and (null found)
+                     (setq bb (ct-bndry-area-bbox e))
+                     (<= (car (car (cadr bb))) (car pt) (car (cadr (cadr bb))))
+                     (<= (cadr (car (cadr bb))) (cadr pt) (cadr (cadr (cadr bb))))
+                     (or (= app "ROOM_DATA") (ct-bndry-tags e))
+                     (ct-bndry-same-outline-p ab bb))
+              (setq found e)
+            )
+          )
+        )
       )
     )
   )
   found
+)
+
+;; T when b carries Rooms V2 room data (a room outline is kept even with no tags)
+(defun ct-bndry-room-p (b)
+  (and b (entget b) (ct-xdata-items b "ROOM_DATA") T)
 )
 
 ;; Room boundary at UCS point pt, always measured with -boundary
@@ -262,11 +274,12 @@
 )
 
 ;; Clear a boundary preview: one this pick created is kept (moved to
-;; bndryLayer and marked as made by the tools) only while a tag links to it,
-;; else erased; a reused or selected one is only unhighlighted.
+;; bndryLayer and marked as made by the tools) only while a tag links to it
+;; or it carries room data (ROOM_DATA), else erased; a reused or selected one
+;; is only unhighlighted.
 (defun ct-bndry-clear-preview (ent bndryLayer owned)
   (if (and ent (entget ent))
-    (if (and owned (ct-bndry-tags ent))
+    (if (and owned (or (ct-bndry-tags ent) (ct-bndry-room-p ent)))
       (progn
         ;; mark first: the move onto a locked boundary layer can succeed
         ;; where a later XDATA write would not
@@ -278,16 +291,18 @@
 )
 
 ;; Move every tag of oldB to newB, then erase oldB if the tools made it (a
-;; user's own outline picked in Select mode is kept, just unlinked). All or
-;; nothing: if any tag can't be moved (locked layer), the moved ones go back
-;; and nil is returned. Returns the moved tags.
+;; user's own outline picked in Select mode is kept, just unlinked). An oldB
+;; still carrying Rooms room data (ROOM_DATA) is never erased: Rooms strips
+;; it first when it moves a room. All or nothing: if any tag can't be moved
+;; (locked layer), the moved ones go back and nil is returned. Returns the
+;; moved tags.
 (defun ct-bndry-replace (oldB newB / tags moved)
   (setq tags (ct-bndry-tags oldB))
   (foreach tg tags
     (if (ct-bndry-link tg newB) (setq moved (cons tg moved)))
   )
   (if (= (length moved) (length tags))
-    (progn (if (ct-bndry-made-p oldB) (entdel oldB)) (reverse moved))
+    (progn (if (and (ct-bndry-made-p oldB) (not (ct-bndry-room-p oldB))) (entdel oldB)) (reverse moved))
     (progn
       (foreach tg moved (ct-bndry-link tg oldB))
       nil
@@ -295,10 +310,11 @@
   )
 )
 
-;; Erase boundary b when this tool made it (owned) and no tag links to it any
-;; more (after an Undo), so no orphan outline is left behind
+;; Erase boundary b when this tool made it (owned), no tag links to it any
+;; more (after an Undo) and it carries no room data, so no orphan outline is
+;; left behind (Rooms strips ROOM_DATA first when it undoes a new room)
 (defun ct-bndry-drop-if-orphan (b owned)
-  (if (and owned b (entget b) (null (ct-bndry-tags b)))
+  (if (and owned b (entget b) (null (ct-bndry-tags b)) (not (ct-bndry-room-p b)))
     (entdel b)
   )
 )
@@ -306,11 +322,17 @@
 ;; After an Update rewrote tag from a re-measured boundary newB, newB takes
 ;; over the room (all tags of the old boundary move, the old one is erased).
 ;; Returns an undo record (tag oldB newB movedTags) for ct-bndry-undo-update.
+;; Rooms V2 rooms (ROOM_DATA) are protected: an old tag never moves onto a
+;; room (nil), and an old tag leaving a room moves alone, so the room's own
+;; tags stay with it.
 (defun ct-bndry-update (tag newB / oldB)
   (setq oldB (ct-tag-bndry tag))
   (cond
     ((null newB) nil)
     ((equal oldB newB) (list tag oldB newB nil))
+    ((ct-bndry-room-p newB) nil)
+    ((ct-bndry-room-p oldB)
+     (if (ct-bndry-link tag newB) (list tag oldB newB (list tag)) nil))
     (oldB (list tag oldB newB (ct-bndry-replace oldB newB)))
     (T (ct-bndry-link tag newB) (list tag nil newB nil))
   )
@@ -330,12 +352,22 @@
 )
 
 ;; Refuse a new tag on boundary b, telling the user and logging TAG_REFUSED:
+;;   - b is a Rooms V2 room (ROOM_DATA): old-format tags never join a room,
+;;     its tags are added with ROOMSTAG: returns T;
 ;;   - b is on a locked layer (the link couldn't be written): returns T;
 ;;   - one tag per tool per room: b already has a tag carrying appName
 ;;     (hint = what to do instead): returns that tag.
 ;; Returns nil when the room may be tagged.
 (defun ct-bndry-refuse-same (tool b appName hint / other)
   (cond
+    ((ct-bndry-room-p b)
+     (princ "\nThis room is a Rooms room (V2.0). Add its tags with ROOMSTAG instead.")
+     (ct-log-event tool "WARN" "TAG_REFUSED"
+       (list (cons "reason"          "rooms_room")
+             (cons "bndry_handle"    (ct-log-handle b))
+             (cons "existing_handle" nil)
+             (cons "existing_name"   nil)))
+     T)
     ((ct-bndry-locked-p b)
      (princ (strcat "\nThe room's boundary is on locked layer " (cdr (assoc 8 (entget b)))
                     ". Unlock it to tag this room."))
