@@ -20,7 +20,7 @@ The tools need no third-party software beyond ZWCAD.
 ## How the agent kit is wired
 - `AGENTS.md` holds the project rules for any agent. `CLAUDE.md` imports it (`@AGENTS.md`) and adds the Claude-only notes.
 - `.claude/skills/<name>/SKILL.md`: one folder per skill. Edit them here only.
-  - Tool references: `hvac-room`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`, `chwnet`, `room-tag`.
+  - Tool references: `hvac-room`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`, `chwnet`, `room-tag`, `floor-model`.
   - `common-runtime`, `cad-debug-analyzer`, `new-cad-tool`, `new-agent`, `zwcad-test`, `ship-tool`, `project-setup`.
 - `ship-tool` has `disable-model-invocation: true`: only `/ship-tool` (typed by Andrew) starts it.
 - `.claude/agents/autolisp-reviewer.md`: the read-only AutoLISP/DCL reviewer, run on every tool diff before a commit (`ship-tool`, CLAUDE.md) and on the reviewed rows of a Delegation table.

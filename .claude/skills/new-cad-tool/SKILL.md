@@ -7,7 +7,7 @@ description: Scaffold a new ZWCAD AutoLISP tool in CadCustomTools (tool folder, 
 
 1. **Gather** (ask only for what is missing, in rounds of at most 4 questions, per AGENTS.md):
    - what the tool does, and its commands;
-   - folder name (`PascalCase`, e.g. `DuctSizer`) and a 2–3 letter prefix that isn't taken (taken: `rt ff sf sh xlk cs cn rg ct`);
+   - folder name (`PascalCase`, e.g. `DuctSizer`) and a 2–3 letter prefix that isn't taken (taken: `rt ff sf sh xlk cs cn rg tgm fm ct`);
    - whether it needs a dialog (static `.dcl` like HvacRoom, or generated like SmartFilter), selection, reactors, XDATA (which app name), or CSV export.
 2. **Plan with delegation.** Open the plan with Assumptions, then the Delegation table (AGENTS.md "Delegation"). Typical worker rows: loader block + `<pfx>_log.lsp` from SmartFilter, `<PFX>DEBUG`, README / skill / root README / `cad-debug-analyzer` rows (step 5), test-case boilerplate (step 7). Typical orchestrator rows: the tool's own logic, dialogs with behaviour, `*error*` handlers, anything in `common/`. If part of the tool is in a language or runtime no agent covers (e.g. Python), add the "Agent kit changes" table too. Get Andrew's OK on all of it before creating files, create any new agents with the `new-agent` skill, then brief each worker row's agent.
 3. **Reuse first.** Read the `common-runtime` skill. Area, rounding, layers, boundary, preview, CSV, counters and DCL helpers already exist as `ct-` functions. Don't write tool copies; the edit hook flags them. If the new tool needs something another tool already has but `common/` doesn't, move it into `common/` (and switch the other tool over) instead of copying it.

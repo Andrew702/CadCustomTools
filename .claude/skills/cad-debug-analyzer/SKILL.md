@@ -1,6 +1,6 @@
 ---
 name: cad-debug-analyzer
-description: Find and audit the CadCustomTools JSONL debug logs (HvacRoom, RoomTag, FireSprinkler, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
+description: Find and audit the CadCustomTools JSONL debug logs (HvacRoom, RoomTag, FireSprinkler, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
 ---
 
 # CadCustomTools Debug Log Analyzer
@@ -21,6 +21,7 @@ Each tool writes daily JSONL files (one JSON object per line) inside its own git
 | `XrefLock` | `XrefLock/logs/xreflock_YYYYMMDD.jsonl` | `XLKDEBUG` |
 | `CreateSimilar` | `CreateSimilar/logs/createsimilar_YYYYMMDD.jsonl` | `CSDEBUG` |
 | `ChwNet` | `ChwNet/logs/chwnet_YYYYMMDD.jsonl` | `CNDEBUG` |
+| `FloorModel` | `FloorModel/logs/floormodel_YYYYMMDD.jsonl` | `FMDEBUG` |
 
 ## Step 0: Find the Run Andrew Means
 
@@ -209,9 +210,20 @@ Full event list in the `chwnet` skill. Branches (inside a CHWNET run): `BRANCHES
 4. `RUN_SIZED`: `size` = smallest `*ct-pipe-table*` entry with `gpm <= maxGpm`, clamped by `pipe_min_idx` from `DIALOG_CLOSE`; `action` `placed`/`updated` has a `tag_handle`; `tiein_no_tag` is expected when `DIALOG_CLOSE.tag_tiein` is false.
 5. Flow lower than the room tag: several `TERM_ADDED` with the same `tag_handle` (stale terminals from erased branches; they now get 0 and count in `terminals_unmatched`). A service with `terminals_unmatched == terminals`: its root is on a disconnected header piece. See "Debugging recipes" in the `chwnet` skill.
 
+### FloorModel (`tool == "FloorModel"`)
+Full event list in the `floor-model` skill.
+- **`FLOOR_BUILT`** (`level_name`, `errors`, `warnings`, ...): `errors` equals the number of `CHECK_ISSUE` events with `level == "ERROR"` and the same `level_name` emitted just before it in the run; `warnings` equals the WARN ones.
+- **FMEXPORT** runs: `EXPORT_WRITTEN` appears only for floors whose `FLOOR_BUILT` has `errors == 0`; `RUN_END` `written` equals the number of `EXPORT_WRITTEN` events with `success == true`, and `blocked` equals the number of `FLOOR_BUILT` events with `errors > 0`. `outcome` `not_saved` has no `FLOOR_BUILT`.
+- **FMCHECK** runs: `RUN_END` `errors` equals the sum of the `FLOOR_BUILT` `errors`.
+- **`CONFIG_SAVED`** with `success == true` has a non-null `label_handle`.
+- **`CONFIG_ACCEPT_ERROR`** (ERROR): an error inside the FMCONFIG OK button. The dialog stays open; read `message` with the raw tile values to find the bad field.
+- **`ROLE_SET`** with `mode == "rerole"` has a non-null `old_role`.
+- **`INI_DEFAULT`** (WARN): a `floormodel.ini` key was missing or invalid and the default was used; point it out with `key`, `value`, `default`.
+- **`LAYERMAP_BAD_ROLE`**, **`LAYERMAP_SAVE_FAILED`**, **`RTYPES_MISSING`**: always flag (bad role names in the layer map, unwritable CSV, `common/room_types.csv` missing).
+
 ## Step 3: Reporting Format
 
 When reporting findings to the user, group by tool and `run_id`:
 - **Summary**: Total files scanned, total runs, total errors/warnings/anomalies.
 - **Anomalies Table**: `Tool | File:Line | Run ID | Event | Severity | Details`
-- **Root-Cause Hints**: Cross-reference the relevant tool skill (`hvac-room`, `room-tag`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar` or `chwnet`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.
+- **Root-Cause Hints**: Cross-reference the relevant tool skill (`hvac-room`, `room-tag`, `fire-sprinkler`, `smart-filter`, `selection-history`, `xref-lock`, `create-similar`, `chwnet` or `floor-model`) and, for envelope/serialization problems, `common-runtime`, to pinpoint the exact `.lsp` module and function responsible.
