@@ -29,7 +29,7 @@ The agent planning the work is the **orchestrator**. It can hand well-specified 
 - "Hook only" rows go only to workers whose file types the edit hook checks. Until the hook covers a new environment's files, all of that worker's output goes through its reviewer.
 - Delegate only tasks whose every decision is already confirmed in Assumptions. A worker cannot ask Andrew; it would guess.
 - Delegate by risk, not size:
-  - **Worker, hook only:** loader block / `<pfx>_log.lsp` copied from SmartFilter with the prefix renamed, the four-place command docs, the `cad-debug-analyzer` glob row and invariant section from a given list, `tools/zwcad_test` case boilerplate, read-only searches.
+  - **Worker, hook only:** loader block / `<pfx>_log.lsp` copied from SmartFilter with the prefix renamed, other mechanical copies where the brief names every file to read. (Low-token mode: docs, `cad-debug-analyzer` sections and `tools/zwcad_test` suites stay with the orchestrator, because a worker has to re-read the whole tool to write them.)
   - **Worker, then `autolisp-reviewer`:** a `src/` function with a written spec (inputs, outputs, edge cases, locals), a static DCL layout from a sketch.
   - **Orchestrator only:** design, geometry/routing and NFPA logic, anything in `common/`, reactors, `*error*` handlers, wiring modules together, the final diff review.
 - "Without revision" means the orchestrator doesn't re-read it. The edit hook still checks every file type it covers, and before commit the environment's reviewer (`autolisp-reviewer` for AutoLISP/DCL) reviews the whole diff.

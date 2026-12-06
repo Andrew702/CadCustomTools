@@ -5,5 +5,8 @@
 - Delegation tiers (AGENTS.md): the orchestrator is the main session model. Workers are the `<env>-worker` subagents, pinned to Sonnet (`lisp-worker` for AutoLISP/DCL). Reviewers are the `<env>-reviewer` subagents, with no `model` line, so they run on the session model (`autolisp-reviewer`). Don't use Haiku for code.
 - Permissions and the edit hook live in `.claude/settings.json`. `git push` is denied there (no internet access).
 - `ship-tool` has `disable-model-invocation: true`: only Andrew starts it, with `/ship-tool`.
+- Low-token mode (always on, Andrew 2026-12-06):
+  - `lisp-worker` only gets narrow briefs that name the exact files to read and write (copies, renames, spec'd functions, static DCL). Docs, `cad-debug-analyzer` sections, test suites and anything that needs reading a tool to understand it are written by the orchestrator.
+  - Don't run several workers in parallel unless each brief is narrow. `autolisp-reviewer` is unchanged.
 - Before committing tool changes, hand the diff to the reviewer for its environment (`autolisp-reviewer` for `.lsp` / `.dcl`).
 - `git add` / `git commit` are not pre-approved, so each commit asks Andrew; workers and reviewers never commit.
