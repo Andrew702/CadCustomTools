@@ -28,13 +28,18 @@ rooms_dlg : dialog {
         }
         : row {
           : edit_box {
+            key = "floor";
+            label = "Floor:";
+            edit_width = 8;
+          }
+          : edit_box {
             key = "start_num";
             label = "Start Number:";
             edit_width = 8;
           }
-          : text {
-            value = "blank = automatic (highest + 1)";
-          }
+        }
+        : text {
+          value = "Floor blank = unassigned; Start Number blank = automatic (highest + 1)";
         }
       }
 
@@ -67,6 +72,10 @@ rooms_dlg : dialog {
           : toggle {
             key = "multiline";
             label = "Multi-line";
+          }
+          : toggle {
+            key = "show_floor";
+            label = "Floor prefix";
           }
           : toggle {
             key = "show_area";

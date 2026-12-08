@@ -6,11 +6,12 @@
 ;;; The area conversion is one setting per drawing, stored with vlax-ldata
 ;;; under "CT_ROOMS" (rm-area-load / rm-area-save). Room numbers are read
 ;;; from the drawing (rm-next-num in rm_room.lsp), so there are no counters;
-;;; a room type can have a manual start number, also saved in the drawing
-;;; (rm-start-num-get / rm-start-num-set).
+;;; a floor + room type can have a manual start number, also saved in the
+;;; drawing (rm-start-num-get / rm-start-num-set).
 
 ;; Room type and text size for new views
 (if (not *rm-rtype*)  (setq *rm-rtype*  "Cafe"))
+(if (not *rm-floor*)  (setq *rm-floor*  ""))     ; floor of new rooms ("" = unassigned)
 (if (not *rm-height*) (setq *rm-height* (if (> (getvar "TEXTSIZE") 0.0) (getvar "TEXTSIZE") 250.0)))
 
 ;; Views ROOMS shows on a new room ("1" = place that tag)
@@ -22,6 +23,7 @@
 (if (not *rm-extra*)     (setq *rm-extra*     ""))   ; constant text after the values
 (if (not *rm-multiline*) (setq *rm-multiline* "0"))  ; "1" = parts on separate lines
 (if (not *rm-show-area*) (setq *rm-show-area* "1"))  ; AREA view: "1" = "Area: x m2" shown
+(if (not *rm-show-floor*) (setq *rm-show-floor* "0")) ; "1" = floor prefix on the name ("GF-Office#5")
 
 ;; HVAC defaults for a new HVAC section (CHW flow, pipe sizing, HAP walls)
 (if (not *rm-chw-en*)          (setq *rm-chw-en*          "0"))
@@ -58,9 +60,11 @@
 ;; Dialog / edit scratch globals
 ;; *rm-dlg-layers* *rm-dlg-rtype-rows* *rm-dlg-rtypes* : ROOMS dialog lists
 ;; *rm-dlg-next* : next room name shown in the ROOMS dialog (preview)
-;; *rm-dlg-starts* *rm-dlg-start-rt* : Start Number edits per type (ROOMS dialog)
+;; *rm-dlg-starts* *rm-dlg-start-key* : Start Number edits per (floor type) (ROOMS dialog)
 ;; *rm-dlg-id*   : open ROOMS dialog id (unloaded by c:ROOMS's *error*)
 ;; *rm-edit-dlg-id* *rm-edit-result* *rm-edit-rtypes* *rm-edit-bndry* *rm-edit-ctx* : ROOMSEDIT
+;; *rm-mass-dlg-id* *rm-mass-result* *rm-mass-rtypes* *rm-mass-rtype-rows* : ROOMSMASS
+;; (*rm-mass-groups* : ROOMSMASS Change ticks and their tiles, rm_mass.lsp)
 
 ;; --------------------------------------------------------------------------
 ;; Drawing area settings (vlax-ldata "CT_ROOMS")
@@ -116,10 +120,19 @@
 
 ;; --------------------------------------------------------------------------
 ;; Manual start numbers (vlax-ldata "CT_ROOMS" "start_nums"): an alist
-;; ("<ROOM TYPE uppercase>" . N). A type with no entry is numbered
-;; automatically (highest + 1); with one, the next room takes N even if that
-;; name exists, and N moves up per room (rm-start-num-step, rm_room.lsp).
+;; (key . N), key = rm-start-key: "<TYPE>" for the unassigned floor (the
+;; format before floors) or "<FLOOR>|<TYPE>", uppercase. A floor + type with
+;; no entry is numbered automatically (highest + 1); with one, the next room
+;; takes N even if that name exists, and N moves up per room
+;; (rm-start-num-step, rm_room.lsp).
 ;; --------------------------------------------------------------------------
+
+;; Start-number key of floor + rtype
+(defun rm-start-key (floor rtype)
+  (if (or (null floor) (= floor ""))
+    (strcase rtype)
+    (strcat (strcase floor) "|" (strcase rtype)))
+)
 
 ;; The drawing's start-number alist (nil when none or malformed)
 (defun rm-start-nums (/ v)
@@ -132,17 +145,17 @@
     nil)
 )
 
-;; Start number of rtype, or nil (automatic)
-(defun rm-start-num-get (rtype / e)
-  (if (setq e (assoc (strcase rtype) (rm-start-nums))) (cdr e))
+;; Start number of floor + rtype, or nil (automatic)
+(defun rm-start-num-get (floor rtype / e)
+  (if (setq e (assoc (rm-start-key floor rtype) (rm-start-nums))) (cdr e))
 )
 
-;; Set (n > 0) or clear (n nil) the start number of rtype in the drawing.
-;; Returns T when saved.
-(defun rm-start-num-set (rtype n / up lst)
-  (setq up  (strcase rtype)
-        lst (vl-remove-if '(lambda (e) (= (car e) up)) (rm-start-nums)))
-  (if n (setq lst (cons (cons up n) lst)))
+;; Set (n > 0) or clear (n nil) the start number of floor + rtype in the
+;; drawing. Returns T when saved.
+(defun rm-start-num-set (floor rtype n / key lst)
+  (setq key (rm-start-key floor rtype)
+        lst (vl-remove-if '(lambda (e) (= (car e) key)) (rm-start-nums)))
+  (if n (setq lst (cons (cons key n) lst)))
   (if lst
     (rm-ldata-put "start_nums" lst)
     (not (vl-catch-all-error-p (vl-catch-all-apply 'vlax-ldata-delete (list "CT_ROOMS" "start_nums")))))
@@ -150,14 +163,20 @@
 
 ;; rm-start-num-set, then report and log it (source "dialog" or "prompt").
 ;; Returns T when saved.
-(defun rm-start-num-save (rtype n source / ok)
-  (setq ok (rm-start-num-set rtype n))
+(defun rm-start-num-save (floor rtype n source / ok)
+  (setq ok (rm-start-num-set floor rtype n))
   (rm-log-event (if ok "INFO" "WARN") "START_NUM_SET"
-    (list (cons "rtype" rtype) (cons "start_num" (if n n 0))
+    (list (cons "floor" (if floor floor "")) (cons "rtype" rtype) (cons "start_num" (if n n 0))
           (cons "source" source) (cons "success" (rm-log-bool ok))))
   (if (not ok)
-    (princ (strcat "\nWarning: the start number for " rtype " could not be saved in the drawing.")))
+    (princ (strcat "\nWarning: the start number for " (rm-floor-label floor rtype)
+                   " could not be saved in the drawing.")))
   ok
+)
+
+;; "GF-Office" / "Office" for messages
+(defun rm-floor-label (floor rtype)
+  (if (or (null floor) (= floor "")) rtype (strcat floor "-" rtype))
 )
 
 ;; The settings that change a room's area, to detect a change in the dialog

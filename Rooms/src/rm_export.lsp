@@ -1,8 +1,9 @@
 ;;; ==========================================================================
 ;;; Rooms/src/rm_export.lsp - One CSV with every room (area, HVAC and FF columns)
 ;;; ==========================================================================
-;; Fixed 19 columns A..S; HVAC / FF cells stay empty for rooms without that
-;; section. Shared helpers live in common/ct_export.lsp (ct-csv-escape,
+;; Fixed 20 columns A..T (Floor first); HVAC / FF cells stay empty for rooms
+;; without that section. Rows sort by floor (numbers numerically), then type
+;; and number. Shared helpers live in common/ct_export.lsp (ct-csv-escape,
 ;; ct-compare-room-rows, ct-col-letter); room data in common/ct_room.lsp.
 
 ;; Join a list of cell strings with commas
@@ -12,9 +13,9 @@
   out
 )
 
-;; Header line: 19 fixed columns (wall headers built from *rm-sector-names*)
+;; Header line: 20 fixed columns (wall headers built from *rm-sector-names*)
 (defun rm-export-header (/ cells)
-  (setq cells (list "Room Name" "Room Type" "Area (m2)" "CHW Flow (gpm)" "CHW Pipe" "Wall Height (m)"))
+  (setq cells (list "Floor" "Room Name" "Room Type" "Area (m2)" "CHW Flow (gpm)" "CHW Pipe" "Wall Height (m)"))
   (foreach nm *rm-sector-names*
     (setq cells (append cells (list (strcat nm " Wall (m2)"))))
   )
@@ -23,7 +24,7 @@
 )
 
 ;; Row for one room's data:
-;;   (name line area gpm sprinklers hasHvac hasFf)
+;;   (name line area gpm sprinklers hasHvac hasFf floor)
 ;; name = first item (sort key); line = the full CSV line; gpm = CHW Flow written (0.0 if empty).
 (defun rm-export-row (data / name rtype area hvac ff gpm spr cells walls)
   (setq name  (ct-room-get data "name")
@@ -33,7 +34,8 @@
         ff    (ct-room-get data "ff")
         gpm   0.0
         spr   0
-        cells (list (ct-csv-escape name) (ct-csv-escape rtype) (rtos area 2 *rm-prec*))
+        cells (list (ct-csv-escape (ct-room-floor data)) (ct-csv-escape name) (ct-csv-escape rtype)
+                    (rtos area 2 *rm-prec*))
   )
   ;; CHW Flow, CHW Pipe
   (if (and hvac (ct-room-get hvac "chw_en"))
@@ -78,7 +80,28 @@
     )
     (setq cells (append cells (list "" "" "" "" "")))
   )
-  (list name (rm-export-join cells) (float area) gpm spr (if hvac T nil) (if ff T nil))
+  (list name (rm-export-join cells) (float area) gpm spr (if hvac T nil) (if ff T nil)
+        (ct-room-floor data))
+)
+
+;; Floor sort rank: 0 unassigned, 1 whole number, 2 text
+(defun rm-export-floor-rank (f)
+  (cond ((= f "") 0) ((and (ct-valid-uint-p f) (<= (strlen f) 9)) 1) (T 2))
+)
+
+;; Row order: unassigned floor first, then whole-number floors (as numbers),
+;; then text floors (case-insensitive); within a floor, type and number
+;; (ct-compare-room-rows)
+(defun rm-export-compare (a b / fa fb ra rb)
+  (setq fa (strcase (nth 7 a))
+        fb (strcase (nth 7 b))
+        ra (rm-export-floor-rank fa)
+        rb (rm-export-floor-rank fb))
+  (cond
+    ((/= ra rb) (< ra rb))
+    ((= fa fb) (ct-compare-room-rows a b))
+    ((and (= ra 1) (/= (atoi fa) (atoi fb))) (< (atoi fa) (atoi fb)))
+    (T (< fa fb)))
 )
 
 ;; Export rooms (selected, or all) to an Excel-compatible CSV
@@ -139,7 +162,7 @@
           (setq skipped (1+ skipped))
         )
       )
-      (setq rows (vl-sort rows 'ct-compare-room-rows))
+      (setq rows (vl-sort rows 'rm-export-compare))
       (setq csvPath (getfiled "Export Rooms to Excel (CSV)"
                               (strcat (getvar "DWGPREFIX") "Rooms.csv")
                               "csv"
@@ -159,10 +182,10 @@
               (foreach r rows
                 (write-line (cadr r) fp)
               )
-              ;; TOTAL row: area (C), CHW flow (D), wall columns (G..N), sprinklers (Q)
+              ;; TOTAL row: area (D), CHW flow (E), wall columns (H..O), sprinklers (R)
               (setq rowIdx (+ (length rows) 1)
-                    total  (strcat "TOTAL,,=SUM(C2:C" (itoa rowIdx) "),=SUM(D2:D" (itoa rowIdx) "),,")
-                    col    6
+                    total  (strcat "TOTAL,,,=SUM(D2:D" (itoa rowIdx) "),=SUM(E2:E" (itoa rowIdx) "),,")
+                    col    7
               )
               (repeat 8
                 (setq total (strcat total ",=SUM(" (ct-col-letter col) "2:"
@@ -170,7 +193,7 @@
                       col   (1+ col)
                 )
               )
-              (setq total (strcat total ",,,=SUM(Q2:Q" (itoa rowIdx) "),,"))
+              (setq total (strcat total ",,,=SUM(R2:R" (itoa rowIdx) "),,"))
               (write-line total fp)
               (close fp)
               (rm-log-event "INFO" "EXPORT_COMPLETE"

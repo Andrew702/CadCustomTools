@@ -8,7 +8,9 @@
 ;;; FloorModel all read it the same way. Plan: docs/plans/rooms-v2-plan.md.
 ;;;
 ;;; ROOM_DATA (sections in this order; a section that is present = enabled):
-;;;   header: (1070 . 2) (1000 . name) (1000 . type) (1040 . rawArea) (1040 . areaM2)
+;;;   header: (1070 . 3) (1000 . name) (1000 . type) (1000 . floor)
+;;;           (1040 . rawArea) (1040 . areaM2)        floor "" = unassigned
+;;;           version 2 (no floor item) is still read, with floor ""
 ;;;   HVAC:   (1000 . "HVAC") (1070 . chwEn) (1040 . tonFactor) (1040 . gpm)
 ;;;           (1070 . gpmManual) (1070 . pipeEn) (1000 . pipeUnit)
 ;;;           (1070 . pipeMinIdx) (1000 . pipeSize)
@@ -19,10 +21,12 @@
 ;;; or "FF" can never be taken for a section marker.
 ;;;
 ;;; ROOMVIEW_DATA: (1000 . "AREA"|"HVAC"|"FF") (1070 . multiline) (1000 . extra)
-;;;                (1070 . showArea)   showArea is used by AREA views only
+;;;                (1070 . showArea) (1070 . showFloor)
+;;;   showArea is used by AREA views only; showFloor = floor prefix on the
+;;;   name ("GF-Office#5"); a view without the 5th item reads as 0
 ;;;
 ;;; Parsed room data is an alist:
-;;;   ("name" . s) ("type" . s) ("raw_area" . r) ("area" . r)
+;;;   ("name" . s) ("type" . s) ("floor" . s) ("raw_area" . r) ("area" . r)
 ;;;   ("hvac" . alist-or-nil) ("ff" . alist-or-nil)
 ;;;   hvac: ("chw_en" . T/nil) ("ton_factor" . r) ("gpm" . r) ("gpm_manual" . T/nil)
 ;;;         ("pipe_en" . T/nil) ("pipe_unit" . s) ("pipe_min_idx" . i)
@@ -40,6 +44,18 @@
 
 ;; Value of key in alist data, or nil
 (defun ct-room-get (data key) (cdr (assoc key data)))
+
+;; Floor of room data ("" when unassigned or missing)
+(defun ct-room-floor (data / f)
+  (setq f (ct-room-get data "floor"))
+  (if (= (type f) 'STR) f "")
+)
+
+;; Name with the floor prefix ("GF-Office#5"), or the name when unassigned
+(defun ct-room-full-name (data / f)
+  (setq f (ct-room-floor data))
+  (if (= f "") (ct-room-get data "name") (strcat f "-" (ct-room-get data "name")))
+)
 
 ;; Copy of alist data with key set to val (added at the end when missing)
 (defun ct-room-put (data key val / pair)
@@ -68,16 +84,19 @@
 
 ;; Parse ROOM_DATA items into room data, or nil when the header or a present
 ;; section is malformed (unknown version, wrong types, too short)
-(defun ct-room-parse (items / rest hv ff walls ok)
-  (setq ok T)
-  (if (and (>= (length items) 5)
-           (equal (car items) '(1070 . 2))
+(defun ct-room-parse (items / rest hv ff walls ok n floor)
+  (setq ok T
+        n  (if (equal (car items) '(1070 . 3)) 6 5))  ; header length; v3 adds the floor
+  (if (and (>= (length items) n)
+           (or (equal (car items) '(1070 . 2))
+               (and (= n 6) (ct-room-item-p (nth 3 items) 1000 'STR)))
            (ct-room-item-p (nth 1 items) 1000 'STR)
            (ct-room-item-p (nth 2 items) 1000 'STR)
-           (ct-room-item-p (nth 3 items) 1040 'NUM)
-           (ct-room-item-p (nth 4 items) 1040 'NUM))
+           (ct-room-item-p (nth (- n 2) items) 1040 'NUM)
+           (ct-room-item-p (nth (- n 1) items) 1040 'NUM))
     (progn
-      (setq rest (ct-room-drop items 5))
+      (setq floor (if (= n 6) (cdr (nth 3 items)) "")
+            rest  (ct-room-drop items n))
       ;; HVAC section: marker + 8 items, then an optional WALLS block
       (if (equal (car rest) '(1000 . "HVAC"))
         (if (and (>= (length rest) 9)
@@ -137,8 +156,9 @@
       (if ok
         (list (cons "name"     (cdr (nth 1 items)))
               (cons "type"     (cdr (nth 2 items)))
-              (cons "raw_area" (float (cdr (nth 3 items))))
-              (cons "area"     (float (cdr (nth 4 items))))
+              (cons "floor"    floor)
+              (cons "raw_area" (float (cdr (nth (- n 2) items))))
+              (cons "area"     (float (cdr (nth (- n 1) items))))
               (cons "hvac"     hv)
               (cons "ff"       ff))
         nil
@@ -163,9 +183,10 @@
         walls (ct-room-get hv "walls"))
   (append
     (list *ct-room-app*
-          '(1070 . 2)
+          '(1070 . 3)
           (cons 1000 (ct-room-get data "name"))
           (cons 1000 (ct-room-get data "type"))
+          (cons 1000 (ct-room-floor data))
           (cons 1040 (float (ct-room-get data "raw_area")))
           (cons 1040 (float (ct-room-get data "area"))))
     (if hv
@@ -260,18 +281,20 @@
           (cons "extra"     (if (and (nth 2 items) (ct-room-item-p (nth 2 items) 1000 'STR))
                               (cdr (nth 2 items))
                               ""))
-          (cons "show_area" (not (equal (nth 3 items) '(1070 . 0)))))
+          (cons "show_area" (not (equal (nth 3 items) '(1070 . 0))))
+          (cons "show_floor" (equal (nth 4 items) '(1070 . 1))))
     nil
   )
 )
 
 ;; Build the ROOMVIEW_DATA app list
-(defun ct-view-xdata (vtype multiline extra showArea)
+(defun ct-view-xdata (vtype multiline extra showArea showFloor)
   (list *ct-view-app*
         (cons 1000 vtype)
         (cons 1070 (if multiline 1 0))
         (cons 1000 (if extra extra ""))
-        (cons 1070 (if showArea 1 0)))
+        (cons 1070 (if showArea 1 0))
+        (cons 1070 (if showFloor 1 0)))
 )
 
 ;; Parsed view data of a tag, or nil

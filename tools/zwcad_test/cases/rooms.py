@@ -54,6 +54,9 @@ COMMON_SETUP = [
     '(setq *rm-chw-en* "1" *rm-ton-factor* 15.0 *rm-pipe-en* "1" *rm-pipe-unit* "mm" *rm-pipe-min-idx* 0)',
     '(setq *rm-hazard* "Light" *rm-cov-area* 18.6 *rm-custom-sched* "Ordinary" *rm-ff-pipe-unit* "inch")',
     '(setq *rm-multiline* "0" *rm-extra* "" *rm-show-area* "1" *rm-height* 250.0)',
+    '(setq *rm-floor* "" *rm-show-floor* "0")',
+    # clear every start number this drawing holds
+    '(vl-catch-all-apply (quote vlax-ldata-delete) (list "CT_ROOMS" "start_nums"))',
     '(setq *rm-layer-area* "<Current>" *rm-layer-hvac* "<Current>" *rm-layer-ff* "<Current>" *rm-bndry-layer* "<Current>")',
     '(setq *rm-factor* 1e-6 *rm-bias* 0.0 *rm-round-mode* "nearest" *rm-prec* 2)',
     # --- ROOMSMIGRATE fixtures: old HvacRoom tags (ROOMTAG_DATA)
@@ -122,7 +125,7 @@ CASES = [
         "doc": "a room named HVAC with no sections round-trips with hvac nil and ff nil",
         "setup": [],
         "input": (step("build", '(setq zwt-rm-d (list (cons "name" "HVAC") (cons "type" "Office") '
-                                '(cons "raw_area" 20e6) (cons "area" 20.0) (cons "hvac" nil) (cons "ff" nil)))')
+                                '(cons "floor" "") (cons "raw_area" 20e6) (cons "area" 20.0) (cons "hvac" nil) (cons "ff" nil)))')
                   + chk("roundtrip_equal", "(equal %s zwt-rm-d 1e-9)" % ROUND)
                   + chk("name_hvac", '(= (ct-room-get %s "name") "HVAC")' % ROUND)
                   + chk("hvac_nil", '(null (ct-room-get %s "hvac"))' % ROUND)
@@ -193,7 +196,7 @@ CASES = [
                   + chk("records_made", "(and zwt-rm-rec1 zwt-rm-rec2)")
                   + chk("first_named", '(= (ct-room-name (caddr zwt-rm-r1)) "Office#1")')
                   + chk("second_named", '(= (ct-room-name (caddr zwt-rm-r2)) "Office#2")')
-                  + chk("next_num_3", '(= (rm-next-num "Office") 3)')
+                  + chk("next_num_3", '(= (rm-next-num "" "Office") 3)')
                   + CLEAN),
         "expect": {},
     },
@@ -206,26 +209,26 @@ CASES = [
                                 "zwt-rm-rec1 (rm-new-room zwt-rm-r1 nil))")
                   + step("room2", "(setq zwt-rm-r2 (zwt-rm-mkdet 10000.0 0.0 5000.0 4000.0) "
                                   "zwt-rm-rec2 (rm-new-room zwt-rm-r2 nil))")
-                  + chk("auto_next_3", '(= (rm-next-num "Office") 3)')
-                  + chk("start_saved", '(rm-start-num-set "Office" 1)')
-                  + chk("start_read_any_case", '(= (rm-start-num-get "OFFICE") 1)')
-                  + chk("next_is_start", '(= (rm-next-num "Office") 1)')
+                  + chk("auto_next_3", '(= (rm-next-num "" "Office") 3)')
+                  + chk("start_saved", '(rm-start-num-set "" "Office" 1)')
+                  + chk("start_read_any_case", '(= (rm-start-num-get "" "OFFICE") 1)')
+                  + chk("next_is_start", '(= (rm-next-num "" "Office") 1)')
                   + step("room3", "(setq zwt-rm-r3 (zwt-rm-mkdet 20000.0 0.0 5000.0 4000.0) "
                                   "zwt-rm-rec3 (rm-new-room zwt-rm-r3 nil))")
                   + chk("room3_named_1", '(= (ct-room-name (caddr zwt-rm-r3)) "Office#1")')
-                  + chk("start_moved_2", '(= (rm-start-num-get "Office") 2)')
+                  + chk("start_moved_2", '(= (rm-start-num-get "" "Office") 2)')
                   + chk("undo_room3", "(rm-undo-new zwt-rm-rec3)")
-                  + chk("start_back_1", '(= (rm-start-num-get "Office") 1)')
+                  + chk("start_back_1", '(= (rm-start-num-get "" "Office") 1)')
                   + step("room4", "(setq zwt-rm-r4 (zwt-rm-mkdet 30000.0 0.0 5000.0 4000.0) "
                                   "zwt-rm-rec4 (rm-new-room zwt-rm-r4 nil))")
                   + step("room5", "(setq zwt-rm-r5 (zwt-rm-mkdet 40000.0 0.0 5000.0 4000.0) "
                                   "zwt-rm-rec5 (rm-new-room zwt-rm-r5 nil))")
                   + chk("room4_named_1", '(= (ct-room-name (caddr zwt-rm-r4)) "Office#1")')
                   + chk("room5_named_2", '(= (ct-room-name (caddr zwt-rm-r5)) "Office#2")')
-                  + chk("start_moved_3", '(= (rm-start-num-get "Office") 3)')
-                  + chk("other_type_auto", '(and (null (rm-start-num-get "Cafe")) (= (rm-next-num "Cafe") 1))')
-                  + chk("start_cleared", '(rm-start-num-set "Office" nil)')
-                  + chk("cleared_auto_next_3", '(and (null (rm-start-num-get "Office")) (= (rm-next-num "Office") 3))')
+                  + chk("start_moved_3", '(= (rm-start-num-get "" "Office") 3)')
+                  + chk("other_type_auto", '(and (null (rm-start-num-get "" "Cafe")) (= (rm-next-num "" "Cafe") 1))')
+                  + chk("start_cleared", '(rm-start-num-set "" "Office" nil)')
+                  + chk("cleared_auto_next_3", '(and (null (rm-start-num-get "" "Office")) (= (rm-next-num "" "Office") 3))')
                   + CLEAN),
         "expect": {},
     },
@@ -443,6 +446,157 @@ CASES += [
                   + chk("no_room", "(not (ct-room-p zwt-rm-e))")
                   + chk("tag_unchanged", STILL_OLD)
                   + step("unlock", '(zwt-layer "ZWT_LK" 1 nil)')
+                  + CLEAN),
+        "expect": {},
+    },
+]
+
+
+# --------------------------------------------------------------------------
+# Floors and ROOMSMASS (plan docs/plans/rooms-floor-mass-plan.md)
+# --------------------------------------------------------------------------
+
+def room_at(var, x, floor=""):
+    """New room (rm-new-room) on floor at x; zwt-<var>-e = its boundary, zwt-<var>-rec = undo record."""
+    return (step(var + "_floor", '(setq *rm-floor* "%s")' % floor)
+            + step(var, "(setq zwt-%s-r (zwt-rm-mkdet %s 0.0 5000.0 4000.0) zwt-%s-e (caddr zwt-%s-r) "
+                        "zwt-%s-rec (rm-new-room zwt-%s-r nil))" % (var, x, var, var, var, var)))
+
+
+def area_text(var):
+    """Stored text of the AREA view of room zwt-<var>-e (match it with vl-string-search:
+    in wcmatch "#" is any digit)."""
+    return '(ct-tag-raw-text (ct-room-view zwt-%s-e "AREA"))' % var
+
+
+CASES += [
+    {
+        "id": "floor_roundtrip",
+        "doc": "floor GF round-trips (ROOM_DATA v3); a v2 header parses with floor \"\"; view showFloor round-trips",
+        "setup": [],
+        "input": (step("build", '(setq zwt-rm-d (ct-room-put %s "floor" "GF"))' % NEW_DATA)
+                  + chk("roundtrip_equal", "(equal %s zwt-rm-d 1e-9)" % ROUND)
+                  + chk("version_3", "(equal (cadr (ct-room-xdata zwt-rm-d)) (quote (1070 . 3)))")
+                  + chk("v2_floor_empty", '(= (ct-room-floor (ct-room-parse (quote ((1070 . 2) (1000 . "A#1") '
+                                          '(1000 . "A") (1040 . 5.0) (1040 . 5.0))))) "")')
+                  + chk("v2_area", '(equal (ct-room-get (ct-room-parse (quote ((1070 . 2) (1000 . "A#1") '
+                                   '(1000 . "A") (1040 . 5.0) (1040 . 6.0)))) "area") 6.0 1e-9)')
+                  + chk("view_show_floor", '(ct-room-get (ct-view-parse (cdr (ct-view-xdata "AREA" nil "" T T))) "show_floor")')
+                  + chk("old_view_no_floor", '(null (ct-room-get (ct-view-parse (quote ((1000 . "AREA") (1070 . 0) '
+                                             '(1000 . "") (1070 . 1)))) "show_floor"))')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "floor_prefix",
+        "doc": "floor GF + Floor prefix on: AREA tag reads GF-Office#1; prefix off or unassigned floor: Office#1",
+        "setup": [],
+        "input": (step("prefix_on", '(setq *rm-show-floor* "1")')
+                  + room_at("a", "0.0", "GF")
+                  + chk("a_named", '(= (ct-room-name zwt-a-e) "Office#1")')
+                  + chk("a_floor", '(= (ct-room-floor (ct-room-data zwt-a-e)) "GF")')
+                  + chk("a_prefixed", '(eq (vl-string-search "GF-Office#1" %s) 0)' % area_text("a"))
+                  + room_at("b", "10000.0", "")
+                  + chk("b_no_prefix", '(eq (vl-string-search "Office#1" %s) 0)' % area_text("b"))
+                  + step("prefix_off", '(setq *rm-show-floor* "0")')
+                  + room_at("c", "20000.0", "GF")
+                  + chk("c_no_prefix", '(eq (vl-string-search "Office#2" %s) 0)' % area_text("c"))
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "floor_numbering",
+        "doc": "numbering per floor: GF Office#1, #2; floor 01 starts at 1; start number on 01 only; "
+               "two Office#1 on different floors are not duplicates, on one floor they are",
+        "setup": [],
+        "input": (room_at("a", "0.0", "GF") + room_at("b", "10000.0", "GF")
+                  + chk("gf_numbers", '(and (= (ct-room-name zwt-a-e) "Office#1") (= (ct-room-name zwt-b-e) "Office#2"))')
+                  + chk("gf_next_3", '(= (rm-next-num "GF" "Office") 3)')
+                  + chk("gf_any_case", '(= (rm-next-num "gf" "Office") 3)')
+                  + chk("f01_next_1", '(= (rm-next-num "01" "Office") 1)')
+                  + room_at("c", "20000.0", "01")
+                  + chk("c_named_1", '(= (ct-room-name zwt-c-e) "Office#1")')
+                  + chk("clean_check", "(= (rm-check-all) 0)")
+                  + chk("start_01", '(rm-start-num-set "01" "Office" 5)')
+                  + chk("start_01_only", '(and (= (rm-next-num "01" "Office") 5) (= (rm-next-num "GF" "Office") 3) '
+                                         '(= (rm-next-num "" "Office") 1))')
+                  + room_at("d", "30000.0", "01")
+                  + chk("d_named_5", '(and (= (ct-room-name zwt-d-e) "Office#5") (= (rm-start-num-get "01" "Office") 6))')
+                  + chk("start_cleared", '(rm-start-num-set "01" "Office" nil)')
+                  + step("dup_same_floor", '(rm-room-save zwt-d-e (ct-room-put (ct-room-data zwt-d-e) "name" "Office#1"))')
+                  + chk("dup_found", "(= (rm-check-all) 1)")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "mass_floor_unassigned",
+        "doc": "ROOMSMASS floor B1 with 'only rooms with no floor': the two unassigned rooms get B1, the GF room keeps GF",
+        "setup": [],
+        "input": (room_at("a", "0.0", "") + room_at("b", "10000.0", "") + room_at("c", "20000.0", "GF")
+                  + step("spec", '(setq zwt-spec (list (cons "floor" "B1") (cons "floor_only_unassigned" T)))')
+                  + step("run", "(setq zwt-cnt (rm-mass-run (list zwt-a-e zwt-b-e zwt-c-e) zwt-spec))")
+                  + chk("counts", "(equal zwt-cnt (quote (2 1 0 0)))")
+                  + chk("a_b1", '(= (ct-room-floor (ct-room-data zwt-a-e)) "B1")')
+                  + chk("b_b1", '(= (ct-room-floor (ct-room-data zwt-b-e)) "B1")')
+                  + chk("c_gf", '(= (ct-room-floor (ct-room-data zwt-c-e)) "GF")')
+                  + step("spec_all", '(setq zwt-spec (list (cons "floor" "02") (cons "floor_only_unassigned" nil)))')
+                  + step("run_all", "(rm-mass-run (list zwt-c-e) zwt-spec)")
+                  + chk("c_02", '(= (ct-room-floor (ct-room-data zwt-c-e)) "02")')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "mass_swap_tags",
+        "doc": "room with only an HVAC tag: tags (Area on, HVAC off) -> HVAC tag erased, AREA tag added, HVAC data kept",
+        "setup": [],
+        "input": (step("hvac_only", '(setq *rm-show-area-v* "0" *rm-show-hvac-v* "1")')
+                  + room_at("a", "0.0", "")
+                  + step("hv_tag", '(setq zwt-hv (ct-room-view zwt-a-e "HVAC"))')
+                  + chk("has_hvac_tag", "(and zwt-hv (null (ct-room-view zwt-a-e \"AREA\")))")
+                  + step("apply", '(setq zwt-res (rm-mass-apply zwt-a-e (list (cons "tags" (list T nil nil)))))')
+                  + chk("changed", '(and (= (car zwt-res) "changed") (= (nth 2 zwt-res) 1) (= (nth 3 zwt-res) 1))')
+                  + chk("hvac_tag_erased", "(null (entget zwt-hv))")
+                  + chk("area_tag_added", '(and (ct-room-view zwt-a-e "AREA") (null (ct-room-view zwt-a-e "HVAC")))')
+                  + chk("hvac_data_kept", '(ct-room-get (ct-room-data zwt-a-e) "hvac")')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "mass_hvac_values",
+        "doc": "ROOMSMASS GPM 12.5 -> manual 12.5 on the tag; Recompute -> 3.2 again; ton factor 10 -> 4.8",
+        "setup": [],
+        "input": (step("hvac_tag", '(setq *rm-show-hvac-v* "1")')
+                  + room_at("a", "0.0", "")
+                  + step("gpm", '(rm-mass-apply zwt-a-e (list (cons "gpm" 12.5)))')
+                  + step("hv", '(setq zwt-hv (ct-room-get (ct-room-data zwt-a-e) "hvac"))')
+                  + chk("gpm_manual", '(and (ct-room-get zwt-hv "gpm_manual") (equal (ct-room-get zwt-hv "gpm") 12.5 1e-9))')
+                  + chk("tag_12_5", '(wcmatch (ct-tag-raw-text (ct-room-view zwt-a-e "HVAC")) "*12.5*")')
+                  + step("recompute", '(rm-mass-apply zwt-a-e (list (cons "gpm" (quote RECOMPUTE))))')
+                  + step("hv2", '(setq zwt-hv (ct-room-get (ct-room-data zwt-a-e) "hvac"))')
+                  + chk("gpm_auto", '(and (not (ct-room-get zwt-hv "gpm_manual")) (equal (ct-room-get zwt-hv "gpm") 3.2 1e-9))')
+                  + step("ton", '(rm-mass-apply zwt-a-e (list (cons "ton_factor" 10.0)))')
+                  + chk("gpm_4_8", '(equal (ct-room-get (ct-room-get (ct-room-data zwt-a-e) "hvac") "gpm") 4.8 1e-9)')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "mass_section_rules",
+        "doc": "HVAC data off while the HVAC tag stays: skipped, nothing changed; with the HVAC tag unticked: section removed. "
+               "Type Clinic keeps the number; unchanged spec reports unchanged",
+        "setup": [],
+        "input": (step("hvac_tag", '(setq *rm-show-hvac-v* "1")')
+                  + room_at("a", "0.0", "")
+                  + step("before", "(setq zwt-d (ct-room-data zwt-a-e))")
+                  + step("off", '(setq zwt-res (rm-mass-apply zwt-a-e (list (cons "hvac_en" nil))))')
+                  + chk("skipped", '(and (= (car zwt-res) "skipped") (= (cadr zwt-res) "hvac_tag_shown"))')
+                  + chk("unchanged_data", "(equal (ct-room-data zwt-a-e) zwt-d 1e-9)")
+                  + step("off_untag", '(setq zwt-res (rm-mass-apply zwt-a-e (list (cons "hvac_en" nil) (cons "tags" (list T nil nil)))))')
+                  + chk("section_off", '(and (= (car zwt-res) "changed") (null (ct-room-get (ct-room-data zwt-a-e) "hvac")))')
+                  + step("type", '(rm-mass-apply zwt-a-e (list (cons "type" "Clinic")))')
+                  + chk("clinic_1", '(and (= (ct-room-name zwt-a-e) "Clinic#1") (= (ct-room-get (ct-room-data zwt-a-e) "type") "Clinic"))')
+                  + chk("tag_renamed", '(eq (vl-string-search "Clinic#1" %s) 0)' % area_text("a"))
+                  + step("same", '(setq zwt-res (rm-mass-apply zwt-a-e (list (cons "type" "Clinic"))))')
+                  + chk("unchanged", '(= (car zwt-res) "unchanged")')
                   + CLEAN),
         "expect": {},
     },

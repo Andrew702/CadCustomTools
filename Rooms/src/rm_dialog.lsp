@@ -56,53 +56,81 @@
     (T nil))
 )
 
-;; Start Number edits are kept per type while the dialog is open:
-;; *rm-dlg-starts* = ((rtype . N-or-0) ...), *rm-dlg-start-rt* = the type the
-;; box shows. Saved in the drawing on OK (rm-dlg-start-save).
-(defun rm-dlg-start-load (rt / e n)
-  (setq *rm-dlg-start-rt* rt
-        e (assoc rt *rm-dlg-starts*)
-        n (if e (cdr e) (rm-start-num-get rt)))
+;; Floor typed in the dialog (trimmed), or nil when invalid
+(defun rm-dlg-floor () (rm-floor-valid (get_tile "floor")))
+
+;; Start Number edits are kept per (floor type) while the dialog is open:
+;; *rm-dlg-starts* = (((floor type) . N-or-0) ...), *rm-dlg-start-key* = the
+;; (floor type) the box shows. Saved in the drawing on OK (rm-dlg-start-save).
+;; Keys compare case-insensitively (rm-start-key).
+(defun rm-dlg-start-find (key)
+  (vl-some '(lambda (e) (if (= (rm-start-key (car (car e)) (cadr (car e)))
+                               (rm-start-key (car key) (cadr key)))
+                          e))
+           *rm-dlg-starts*)
+)
+
+(defun rm-dlg-start-load (key / e n)
+  (setq *rm-dlg-start-key* key
+        e (rm-dlg-start-find key)
+        n (if e (cdr e) (rm-start-num-get (car key) (cadr key))))
   (set_tile "start_num" (if (and n (> n 0)) (itoa n) ""))
 )
 
-;; Keep the box's value for *rm-dlg-start-rt*. Returns nil when it is invalid.
-(defun rm-dlg-start-commit (/ v)
+;; Keep the box's value for *rm-dlg-start-key*. Returns nil when it is invalid.
+(defun rm-dlg-start-commit (/ v old)
   (if (setq v (rm-dlg-start-val (get_tile "start_num")))
-    (setq *rm-dlg-starts* (cons (cons *rm-dlg-start-rt* v)
-                                (vl-remove-if '(lambda (e) (= (car e) *rm-dlg-start-rt*)) *rm-dlg-starts*))))
+    (progn
+      (setq old (rm-dlg-start-find *rm-dlg-start-key*))
+      (setq *rm-dlg-starts* (cons (cons *rm-dlg-start-key* v)
+                                  (if old (vl-remove old *rm-dlg-starts*) *rm-dlg-starts*)))))
   v
 )
 
 ;; Save every changed start number in the drawing
-(defun rm-dlg-start-save (/ new old)
+(defun rm-dlg-start-save (/ new old k)
   (foreach e *rm-dlg-starts*
-    (setq new (if (> (cdr e) 0) (cdr e))
-          old (rm-start-num-get (car e)))
+    (setq k   (car e)
+          new (if (> (cdr e) 0) (cdr e))
+          old (rm-start-num-get (car k) (cadr k)))
     (if (not (equal new old))
-      (rm-start-num-save (car e) new "dialog"))
+      (rm-start-num-save (car k) (cadr k) new "dialog"))
   )
 )
 
-;; Show the next room name for the selected type (*rm-dlg-next* caches it
-;; for the preview, so the drawing is scanned once per change)
-(defun rm-dlg-set-next (/ rt v)
-  (setq rt (rm-dlg-rt)
-        v  (rm-dlg-start-val (get_tile "start_num"))
-        *rm-dlg-next* (strcat rt "#" (itoa (rm-next-num-from rt
-                                             (cond ((null v) (rm-start-num-get rt))
-                                                   ((> v 0) v))))))
-  (set_tile "next_txt" (strcat "Next: " *rm-dlg-next*))
+;; (floor type) the dialog shows now; an invalid floor keeps the last key's floor
+(defun rm-dlg-key (/ f)
+  (setq f (rm-dlg-floor))
+  (list (if f f (if *rm-dlg-start-key* (car *rm-dlg-start-key*) "")) (rm-dlg-rt))
 )
 
-(defun rm-dlg-on-rtype (/ old)
-  (setq old *rm-dlg-start-rt*)
-  (if (rm-dlg-start-commit)
-    (set_tile "error" "")
-    (set_tile "error" (strcat "Start Number for " old " was not a whole number > 0: not kept.")))
-  (rm-dlg-start-load (rm-dlg-rt))
-  (rm-dlg-set-next)
-  (rm-dlg-update-preview)
+;; Show the next room name for the selected floor + type (*rm-dlg-next*
+;; caches it for the preview, so the drawing is scanned once per change)
+(defun rm-dlg-set-next (/ key v)
+  (setq key (rm-dlg-key)
+        v   (rm-dlg-start-val (get_tile "start_num"))
+        *rm-dlg-next* (strcat (cadr key) "#"
+                              (itoa (rm-next-num-from (car key) (cadr key)
+                                      (cond ((null v) (rm-start-num-get (car key) (cadr key)))
+                                            ((> v 0) v))))))
+  (set_tile "next_txt" (strcat "Next: " (rm-floor-label (car key) *rm-dlg-next*)))
+)
+
+;; Room Type or Floor changed: keep the Start Number typed for the old
+;; (floor type), show the one of the new
+(defun rm-dlg-on-key (/ old)
+  (setq old *rm-dlg-start-key*)
+  (if (null (rm-dlg-floor))
+    ;; invalid floor: keep the box as typed until the floor is fixed
+    (set_tile "error" "Floor: at most 10 letters, digits, spaces, dashes or dots.")
+    (progn
+      (if (rm-dlg-start-commit)
+        (set_tile "error" "")
+        (set_tile "error" (strcat "Start Number for " (rm-floor-label (car old) (cadr old))
+                                  " was not a whole number > 0: not kept.")))
+      (rm-dlg-start-load (rm-dlg-key))
+      (rm-dlg-set-next)
+      (rm-dlg-update-preview)))
 )
 
 (defun rm-dlg-on-preset (preset)
@@ -189,12 +217,14 @@
   (if (= rt "") (setq rt "Room"))
   (setq area (ct-calc-area 24.53 1.0 bias *rm-prec* (ct-dlg-get-round-mode))
         data (list (cons "name" (if *rm-dlg-next* *rm-dlg-next* (strcat rt "#1")))
-                   (cons "type" rt) (cons "raw_area" 24.53) (cons "area" area)
+                   (cons "type" rt)
+                   (cons "floor" (if (rm-dlg-floor) (rm-dlg-floor) "")) (cons "raw_area" 24.53) (cons "area" area)
                    (cons "hvac" (rm-hvac-new area nil))
                    (cons "ff"   (rm-ff-new area)))
         vd   (list (cons "multiline" (= (get_tile "multiline") "1"))
                    (cons "extra"     (get_tile "extra"))
-                   (cons "show_area" (= (get_tile "show_area") "1"))))
+                   (cons "show_area" (= (get_tile "show_area") "1"))
+                   (cons "show_floor" (= (get_tile "show_floor") "1"))))
   (set_tile "preview_area" (strcat "Area: " (rm-view-label data (cons (cons "type" "AREA") vd) T)))
   (set_tile "preview_hvac" (strcat "HVAC: " (rm-view-label data (cons (cons "type" "HVAC") vd) T)))
   (set_tile "preview_ff"   (strcat "FF:   " (rm-view-label data (cons (cons "type" "FF") vd) T)))
@@ -231,6 +261,8 @@
   (cond
     ((not (ct-rtype-allowed-p rt *rm-dlg-rtype-rows*))
      (rm-dlg-fail "rtype" rt "Pick a Room Type from the list (common/room_types.csv)."))
+    ((null (rm-dlg-floor))
+     (rm-dlg-fail "floor" (get_tile "floor") "Floor: at most 10 letters, digits, spaces, dashes or dots (blank = unassigned)."))
     ((null (rm-dlg-start-val snStr))
      (rm-dlg-fail "start_num" snStr "Start Number must be a whole number greater than 0 (blank = automatic)."))
     ((or (not (ct-valid-number-p htStr)) (<= (atof htStr) 0.0))
@@ -260,6 +292,8 @@
            *rm-extra*        (get_tile "extra")
            *rm-multiline*    (get_tile "multiline")
            *rm-show-area*    (get_tile "show_area")
+           *rm-show-floor*   (get_tile "show_floor")
+           *rm-floor*        (rm-dlg-floor)
            *rm-preset*       (ct-dlg-get-preset)
            *rm-factor*       (atof fStr)
            *rm-factor-str*   fStr
@@ -288,6 +322,7 @@
        (setq *rm-wall-height* (atof whStr) *rm-wall-height-str* whStr))
      (if (and (ct-valid-number-p wmStr) (> (atof wmStr) 0.0))
        (setq *rm-wall-min-edge* (atof wmStr) *rm-wall-min-str* wmStr))
+     (setq *rm-dlg-start-key* (rm-dlg-key))  ; the box applies to the floor + type shown
      (rm-dlg-start-commit)
      (rm-dlg-start-save)
      (if (not (rm-area-save))
@@ -329,8 +364,10 @@
           (if (null *rm-dlg-rtype-rows*)
             (set_tile "error" "common/room_types.csv not found: only the current Room Type is offered."))
 
-          (setq *rm-dlg-starts* nil)
-          (rm-dlg-start-load (rm-dlg-rt))
+          (set_tile "floor"        *rm-floor*)
+          (set_tile "show_floor"   *rm-show-floor*)
+          (setq *rm-dlg-starts* nil *rm-dlg-start-key* nil)
+          (rm-dlg-start-load (rm-dlg-key))
           (rm-dlg-set-next)
           (set_tile "height"       (rtos *rm-height* 2 2))
           (set_tile "show_area_v"  *rm-show-area-v*)
@@ -372,9 +409,10 @@
           (rm-dlg-sync)
           (rm-dlg-update-preview)
 
-          (action_tile "rtype" "(rm-dlg-on-rtype)")
+          (action_tile "rtype" "(rm-dlg-on-key)")
+          (action_tile "floor" "(rm-dlg-on-key)")
           (action_tile "start_num" "(rm-dlg-set-next) (rm-dlg-update-preview)")
-          (foreach k '("extra" "multiline" "show_area" "bias" "rnd_near" "rnd_up" "rnd_down"
+          (foreach k '("extra" "multiline" "show_area" "show_floor" "bias" "rnd_near" "rnd_up" "rnd_down"
                        "prec" "tonfactor" "min_pipe" "custom_sched" "ff_pu_inch" "ff_pu_mm")
             (action_tile k "(rm-dlg-update-preview)"))
           (foreach k '("chw_en" "pipe_en")

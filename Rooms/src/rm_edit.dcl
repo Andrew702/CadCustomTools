@@ -20,6 +20,11 @@ roomsedit_dlg : dialog {
           label = "Room type:";
           edit_width = 30;
         }
+        : edit_box {
+          key = "floor";
+          label = "Floor:";
+          edit_width = 10;
+        }
         : text {
           key = "area_txt";
           width = 40;
@@ -49,6 +54,10 @@ roomsedit_dlg : dialog {
           : toggle {
             key = "show_area";
             label = "Show Area (Area tag)";
+          }
+          : toggle {
+            key = "show_floor";
+            label = "Floor prefix";
           }
         }
       }

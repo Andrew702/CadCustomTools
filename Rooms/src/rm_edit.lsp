@@ -28,25 +28,27 @@
     (mode_tile k (if ff 0 1)))
   (mode_tile "custom_sched"  (if (and ff (= (rm-dlg-hazard) "Custom")) 0 1))
   (mode_tile "spr_count"     (if (and ff (/= (get_tile "cnt_recompute") "1")) 0 1))
-  (foreach k '("extra" "multiline") (mode_tile k (if vt 0 1)))
+  (foreach k '("extra" "multiline" "show_floor") (mode_tile k (if vt 0 1)))
   (mode_tile "show_area"     (if (= vt "AREA") 0 1))
 )
 
 ;; Read the dialog into (data vd) - new room data (recalculated) and the
 ;; picked tag's view data (nil when the boundary was picked) - or
 ;; (nil message field) when a value is invalid
-(defun rm-edit-read (/ old area name tfStr gStr cStr kStr chw manual hv ff vt vd err oldHv)
+(defun rm-edit-read (/ old area name floor tfStr gStr cStr kStr chw manual hv ff vt vd err oldHv)
   (setq old   (nth 1 *rm-edit-ctx*)
         area  (ct-room-get old "area")
         oldHv (ct-room-get old "hvac")
         vt    (nth 2 *rm-edit-ctx*)
         name  (vl-string-trim " \t" (get_tile "name"))
+        floor (rm-floor-valid (get_tile "floor"))
         tfStr (vl-string-trim " \t" (get_tile "tonfactor"))
         gStr  (vl-string-trim " \t" (get_tile "gpm"))
         cStr  (vl-string-trim " \t" (get_tile "cov_area"))
         kStr  (vl-string-trim " \t" (get_tile "spr_count")))
   (cond
     ((= name "") (setq err (list "Room name can't be empty." "name")))
+    ((null floor) (setq err (list "Floor: at most 10 letters, digits, spaces, dashes or dots (blank = unassigned)." "floor")))
     ;; XDATA strings hold at most 255 characters
     ((> (strlen name) 200) (setq err (list "Room name can be at most 200 characters." "name")))
     ((> (strlen (get_tile "extra")) 200) (setq err (list "Constant Text can be at most 200 characters." "extra")))
@@ -105,13 +107,15 @@
     (setq vd (list (cons "type"      vt)
                    (cons "multiline" (= (get_tile "multiline") "1"))
                    (cons "extra"     (get_tile "extra"))
-                   (cons "show_area" (= (get_tile "show_area") "1"))))
+                   (cons "show_area" (= (get_tile "show_area") "1"))
+                   (cons "show_floor" (= (get_tile "show_floor") "1"))))
   )
   (if err
     (cons nil err)
     (list (ct-room-put
             (ct-room-put
-              (ct-room-put (ct-room-put old "name" name) "type" (ct-dlg-rtype-get "rtype" *rm-edit-rtypes*))
+              (ct-room-put (ct-room-put (ct-room-put old "name" name) "floor" floor)
+                           "type" (ct-dlg-rtype-get "rtype" *rm-edit-rtypes*))
               "hvac" hv)
             "ff" ff)
           vd)
@@ -175,6 +179,7 @@
         ff (ct-room-get data "ff")
         vd (if view (ct-view-data view)))
   (set_tile "name"     (ct-room-get data "name"))
+  (set_tile "floor"    (ct-room-floor data))
   (setq *rm-edit-rtypes* (ct-dlg-rtype-fill "rtype" (ct-room-get data "type") (ct-rtypes-load)))
   (set_tile "area_txt" (strcat "Area: " (rtos (ct-room-get data "area") 2 *rm-prec*)
                                " m2 (re-measure with ROOMS UPdate)"))
@@ -209,7 +214,8 @@
       (set_tile "view_txt"  (strcat "Picked tag: " (ct-room-get vd "type")))
       (set_tile "extra"     (ct-room-get vd "extra"))
       (set_tile "multiline" (if (ct-room-get vd "multiline") "1" "0"))
-      (set_tile "show_area" (if (ct-room-get vd "show_area") "1" "0")))
+      (set_tile "show_area" (if (ct-room-get vd "show_area") "1" "0"))
+      (set_tile "show_floor" (if (ct-room-get vd "show_floor") "1" "0")))
     (set_tile "view_txt" "Picked: the boundary (no tag options)")
   )
 )
@@ -239,7 +245,7 @@
         (progn
           (rm-edit-fill data view)
           (rm-edit-sync)
-          (foreach k '("name" "rtype" "hvac_en" "chw_en" "tonfactor" "gpm_recompute" "gpm" "pipe_en"
+          (foreach k '("name" "rtype" "floor" "show_floor" "hvac_en" "chw_en" "tonfactor" "gpm_recompute" "gpm" "pipe_en"
                        "min_pipe" "ff_en" "cov_area" "custom_sched" "ff_pu_inch" "ff_pu_mm"
                        "cnt_recompute" "spr_count" "extra" "multiline" "show_area")
             (action_tile k "(rm-edit-sync)"))

@@ -4,7 +4,7 @@
 ;;; A view is an MTEXT carrying ROOMVIEW_DATA (common/ct_room.lsp), linked to
 ;;; its room boundary. Its text is always rebuilt from the room's data; the
 ;;; view itself stores only its type and options (multi-line, constant text,
-;;; Show Area). Position, height and layer are the MTEXT's own.
+;;; Show Area, floor prefix). Position, height and layer are the MTEXT's own.
 
 ;; AREA label: name [sep "Area: x m2"] [sep extra]  (same format as RoomTag)
 (defun rm-area-label (roomName areaM2 prec extra sep showArea / out)
@@ -19,11 +19,12 @@
 )
 
 ;; Label of view data vd for room data. preview non-nil: dialog preview
-;; (ASCII "phi", parts joined by " | " when multi-line).
+;; (ASCII "phi", parts joined by " | " when multi-line). With the view's
+;; floor prefix on, the name is "<floor>-<name>" (unassigned floor: name).
 (defun rm-view-label (data vd preview / ml sep name area extra hv ff vt)
   (setq ml    (ct-room-get vd "multiline")
         sep   (cond ((and preview ml) " | ") (ml "\\P") (T " "))
-        name  (ct-room-get data "name")
+        name  (if (ct-room-get vd "show_floor") (ct-room-full-name data) (ct-room-get data "name"))
         area  (ct-room-get data "area")
         extra (ct-room-get vd "extra")
         hv    (ct-room-get data "hvac")
@@ -50,7 +51,8 @@
   (list (cons "type"      vtype)
         (cons "multiline" (= *rm-multiline* "1"))
         (cons "extra"     *rm-extra*)
-        (cons "show_area" (= *rm-show-area* "1")))
+        (cons "show_area" (= *rm-show-area* "1"))
+        (cons "show_floor" (= *rm-show-floor* "1")))
 )
 
 ;; Layer choice for new views of vtype
@@ -68,7 +70,8 @@
         ent (ct-create-tag-mtext pt *rm-height* (rm-view-label data vd nil) attach
                                  (rm-view-layer vtype)
                                  (ct-view-xdata vtype (ct-room-get vd "multiline")
-                                                (ct-room-get vd "extra") (ct-room-get vd "show_area")))
+                                                (ct-room-get vd "extra") (ct-room-get vd "show_area")
+                                                (ct-room-get vd "show_floor")))
   )
   (if (and ent (not (ct-bndry-link-new "Rooms" ent b)))
     (progn (entdel ent) (setq ent nil))
@@ -104,7 +107,8 @@
   (and tag (entget tag)
        (ct-update-tag tag
          (ct-view-xdata (ct-room-get vd "type") (ct-room-get vd "multiline")
-                        (ct-room-get vd "extra") (ct-room-get vd "show_area"))
+                        (ct-room-get vd "extra") (ct-room-get vd "show_area")
+                        (ct-room-get vd "show_floor"))
          (rm-view-label data vd nil)
          (cdr (assoc 8 (entget tag)))))
 )

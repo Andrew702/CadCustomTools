@@ -1,7 +1,7 @@
 ;;; ==========================================================================
 ;;; Rooms/Rooms.lsp - Entry Point & Module Loader for Rooms V2.0 (ZWCAD)
 ;;; One room object per boundary (ROOM_DATA) with AREA / HVAC / FF tag views
-;;; Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, ROOMSMIGRATE, RMDEBUG
+;;; Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSMASS, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, ROOMSMIGRATE, RMDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -93,6 +93,7 @@
                       "src/rm_view.lsp"
                       "src/rm_dialog.lsp"
                       "src/rm_edit.lsp"
+                      "src/rm_mass.lsp"
                       "src/rm_check.lsp"
                       "src/rm_export.lsp"
                       "src/rm_mtext.lsp"
@@ -156,7 +157,7 @@
     nil
     (progn
       (setq rtype (if (= *rm-rtype* "") "Room" *rm-rtype*)
-            name  (strcat rtype "#" (itoa (rm-next-num rtype)))
+            name  (strcat rtype "#" (itoa (rm-next-num *rm-floor* rtype)))
             withH (= *rm-show-hvac-v* "1")
             withF (= *rm-show-ff-v* "1")
             walls (if (and withH (= *rm-wall-en* "1")) (rm-calc-room-walls b))
@@ -164,7 +165,7 @@
             ok    (ct-room-write b data))
       (if ok
         (progn
-          (rm-start-num-step rtype name 1)
+          (rm-start-num-step data 1)
           (setq vtypes (append (if (= *rm-show-area-v* "1") '("AREA")) (if withH '("HVAC")) (if withF '("FF")))
                 views  (rm-views-place b data (cadr detRes) vtypes)))
       )
@@ -201,7 +202,7 @@
   (setq ok (ct-room-strip b))
   (if ok
     (progn
-      (if data (rm-start-num-step (ct-room-get data "type") (ct-room-get data "name") -1))
+      (if data (rm-start-num-step data -1))
       (ct-bndry-drop-if-orphan b (nth 2 rec))
       (if (entget b) (redraw b 4)))
   )
@@ -232,7 +233,7 @@
          (if (/= *rm-upd-keep-name* "1")
            (setq newData (ct-room-put
                            (ct-room-put newData "name"
-                             (strcat *rm-rtype* "#" (itoa (rm-next-num *rm-rtype*))))
+                             (strcat *rm-rtype* "#" (itoa (rm-next-num (ct-room-floor newData) *rm-rtype*))))
                            "type" *rm-rtype*)))
          (if (and (setq hv (ct-room-get newData "hvac"))
                   (= *rm-wall-en* "1")
@@ -259,7 +260,7 @@
                    (cons "success"          (rm-log-bool rec)))
              (rm-room-log-fields newData)))
          (if (and rec (/= (ct-room-get data "name") (ct-room-get newData "name")))
-           (rm-start-num-step (ct-room-get newData "type") (ct-room-get newData "name") 1))
+           (rm-start-num-step newData 1))
          (if rec
            (princ (strcat "\nUpdated: " (rm-room-status newData)
                           (if (/= (ct-room-get data "name") (ct-room-get newData "name"))
@@ -291,7 +292,7 @@
     )
   )
   (if (and ok cur (/= (ct-room-get cur "name") (ct-room-get (nth 3 rec) "name")))
-    (rm-start-num-step (ct-room-get cur "type") (ct-room-get cur "name") -1))
+    (rm-start-num-step cur -1))
   (rm-log-event (if ok "INFO" "WARN") "ROOM_UNDONE"
     (list (cons "action" "updated") (cons "bndry_handle" (rm-log-handle oldB))
           (cons "success" (rm-log-bool ok))))
@@ -359,7 +360,7 @@
         (setq sigBefore (rm-area-sig)
               rc        (rm-show-dialog))
         (rm-log-event "INFO" "DIALOG_CLOSE"
-          (list (cons "rc" rc) (cons "rtype" *rm-rtype*)
+          (list (cons "rc" rc) (cons "rtype" *rm-rtype*) (cons "floor" *rm-floor*)
                 (cons "show_area_v" (rm-log-bool (= *rm-show-area-v* "1")))
                 (cons "show_hvac_v" (rm-log-bool (= *rm-show-hvac-v* "1")))
                 (cons "show_ff_v"   (rm-log-bool (= *rm-show-ff-v* "1")))
@@ -393,12 +394,12 @@
                ((= pickMode "select")
                 (setvar "ERRNO" 0)
                 (initget "Pick UPdate NUmber Undo Dialog")
-                (setq inp (entsel (strcat "\nSelect closed outline for " *rm-rtype* "#"
-                                          (itoa (rm-next-num *rm-rtype*)) " [Pick/UPdate/NUmber/Undo/Dialog] <Done>: "))))
+                (setq inp (entsel (strcat "\nSelect closed outline for " (rm-next-name *rm-rtype*)
+                                          " [Pick/UPdate/NUmber/Undo/Dialog] <Done>: "))))
                (T
                 (initget "Select UPdate NUmber Undo Dialog")
-                (setq inp (getpoint (strcat "\nPick inside room for " *rm-rtype* "#"
-                                            (itoa (rm-next-num *rm-rtype*)) " [Select/UPdate/NUmber/Undo/Dialog] <Done>: "))))
+                (setq inp (getpoint (strcat "\nPick inside room for " (rm-next-name *rm-rtype*)
+                                            " [Select/UPdate/NUmber/Undo/Dialog] <Done>: "))))
              )
              (cond
                ((= inp "Select") (setq pickMode "select")
@@ -625,6 +626,42 @@
 )
 
 ;; --------------------------------------------------------------------------
+;; COMMAND: ROOMSMASS (change many rooms at once; src/rm_mass.lsp)
+;; --------------------------------------------------------------------------
+(defun c:ROOMSMASS (/ *error* ss rooms scope spec counts)
+  (defun *error* (msg)
+    (if *rm-mass-dlg-id* (progn (unload_dialog *rm-mass-dlg-id*) (setq *rm-mass-dlg-id* nil)))
+    (if ct-undo-end (ct-undo-end))
+    (if rm-log-error (if (rm-cancel-msg-p msg) (rm-log-end "cancelled" nil) (rm-log-error msg)))
+    (if (not (rm-cancel-msg-p msg)) (princ (strcat "\nError: " msg)))
+    (princ)
+  )
+  (if (rm-start)
+    (progn
+      (rm-log-begin "ROOMSMASS" nil)
+      (princ "\nSelect rooms to change (tags or boundaries; Enter = ALL rooms in the drawing): ")
+      ;; only Enter means every room: a selection with no room in it changes nothing
+      (setq ss    (ssget)
+            rooms (if ss (rm-ss-rooms ss) (ct-room-all T))
+            scope (if ss "selected" "all"))
+      (cond
+        ((null rooms)
+         (princ (if ss "\nNo rooms in the selection. Nothing changed." "\nNo rooms found in the drawing."))
+         (rm-log-end "done" (list (cons "scope" scope) (cons "room_count" 0))))
+        ((null (setq spec (rm-mass-dialog (length rooms) (= scope "all"))))
+         (rm-log-end "cancelled" (list (cons "scope" scope) (cons "room_count" (length rooms)))))
+        (T
+         (setq counts (rm-mass-run rooms spec))
+         (rm-log-end "done" (list (cons "scope" scope) (cons "room_count" (length rooms))
+                                  (cons "changed" (nth 0 counts)) (cons "unchanged" (nth 1 counts))
+                                  (cons "skipped" (nth 2 counts)) (cons "failed" (nth 3 counts)))))
+      )
+    )
+  )
+  (princ)
+)
+
+;; --------------------------------------------------------------------------
 ;; COMMAND: ROOMSDELETE (delete rooms with their tags)
 ;; --------------------------------------------------------------------------
 (defun c:ROOMSDELETE (/ *error* ss rooms nTags kw deleted)
@@ -737,6 +774,6 @@
 )
 
 (if *rm-loaded*
-  (princ "\nRooms loaded. Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, ROOMSMIGRATE, RMDEBUG\n")
+  (princ "\nRooms loaded. Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSMASS, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, ROOMSMIGRATE, RMDEBUG\n")
 )
 (princ)

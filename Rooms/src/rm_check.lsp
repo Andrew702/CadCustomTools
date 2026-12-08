@@ -82,10 +82,10 @@
       ((null data)
        (setq ents (cons (rm-check-issue "bad_data" b nil "ROOM_DATA unreadable") ents)))
       (T
-       ;; duplicate names (a COPY of a room boundary copies its data too)
-       (setq key (strcase name))
+       ;; duplicate names on one floor (a COPY of a room boundary copies its data too)
+       (setq key (strcat (strcase (ct-room-floor data)) "|" (strcase name)))
        (if (member key names)
-         (setq ents (cons (rm-check-issue "duplicate_name" b name nil) ents))
+         (setq ents (cons (rm-check-issue "duplicate_name" b (ct-room-full-name data) nil) ents))
          (setq names (cons key names)))
        ;; area and results against a fresh calculation
        (setq raw (rm-bndry-raw-area b))

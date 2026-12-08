@@ -11,24 +11,47 @@
 ;; Numbering (read from the drawing, no session counters)
 ;; --------------------------------------------------------------------------
 
-;; Next number for rtype: with a start number set (rm_state.lsp) that
-;; number, even when a room already has it; otherwise the highest N among
-;; the drawing's rooms named "<rtype>#N" (case-insensitive) + 1, or 1
-(defun rm-next-num (rtype)
-  (rm-next-num-from rtype (rm-start-num-get rtype))
+;; Floor text check: trimmed, at most 10 characters, letters / digits /
+;; space / dash / dot ("" = unassigned is valid). Returns the trimmed text or nil.
+(defun rm-floor-valid (str / s ok)
+  (if (= (type str) 'STR)
+    (progn
+      (setq s  (vl-string-trim " \t" str)
+            ok (<= (strlen s) 10))
+      (foreach ch (vl-string->list s)
+        (if (not (or (<= 48 ch 57) (<= 65 ch 90) (<= 97 ch 122) (member ch '(32 45 46))))
+          (setq ok nil))
+      )
+      (if ok s nil)))
 )
 
-;; Next number for rtype counted from start (nil = automatic)
-(defun rm-next-num-from (rtype start / up mx k)
+;; T when room data is on floor (case-insensitive; "" = unassigned)
+(defun rm-on-floor-p (data floor)
+  (= (strcase (ct-room-floor data)) (strcase (if floor floor "")))
+)
+
+;; Next number for floor + rtype: with a start number set (rm_state.lsp)
+;; that number, even when a room already has it; otherwise the highest N
+;; among the rooms of that floor named "<rtype>#N" (case-insensitive) + 1, or 1
+(defun rm-next-num (floor rtype)
+  (rm-next-num-from floor rtype (rm-start-num-get floor rtype))
+)
+
+;; Next number for floor + rtype counted from start (nil = automatic)
+(defun rm-next-num-from (floor rtype start / up mx k d)
   (if start
     start
     (progn
       (setq up (strcase rtype)
             mx 0)
       (foreach b (ct-room-all T)
-        (setq k (ct-room-sort-key (ct-room-name b)))
-        (if (and (nth 1 k) (= (nth 0 k) up))
-          (setq mx (max mx (nth 2 k)))
+        (if (and (setq d (ct-room-data b)) (rm-on-floor-p d floor))
+          (progn
+            (setq k (ct-room-sort-key (ct-room-get d "name")))
+            (if (and (nth 1 k) (= (nth 0 k) up))
+              (setq mx (max mx (nth 2 k)))
+            )
+          )
         )
       )
       (1+ mx)))
@@ -42,29 +65,39 @@
       (if (and (nth 1 k) (= (nth 0 k) (strcase rtype))) (nth 2 k))))
 )
 
-;; Move rtype's start number on after a room took it (step 1), or back after
-;; that room was undone (step -1). Does nothing when rtype has no start
-;; number or name is not the number next to it.
-(defun rm-start-num-step (rtype name step / st n)
-  (if (and (setq st (rm-start-num-get rtype))
-           (setq n (rm-name-num rtype name))
+;; Move the start number of room data's floor + type on after the room took
+;; it (step 1), or back after that room was undone (step -1). Does nothing
+;; when there is no start number or the name is not the number next to it.
+(defun rm-start-num-step (data step / floor rtype st n)
+  (setq floor (ct-room-floor data)
+        rtype (ct-room-get data "type"))
+  (if (and (= (type rtype) 'STR)
+           (setq st (rm-start-num-get floor rtype))
+           (setq n (rm-name-num rtype (ct-room-get data "name")))
            (= n (if (> step 0) st (1- st)))
            (> (+ st step) 0))
-    (rm-start-num-set rtype (+ st step)))
+    (rm-start-num-set floor rtype (+ st step)))
 )
 
 ;; NUmber at the ROOMS pick prompt: set or clear the start number of the
-;; current room type (saved in the drawing). Enter keeps it.
-(defun rm-prompt-start-num (/ rt cur n)
+;; current floor + room type (saved in the drawing). Enter keeps it.
+(defun rm-prompt-start-num (/ rt lbl cur n)
   (setq rt  (if (= *rm-rtype* "") "Room" *rm-rtype*)
-        cur (rm-start-num-get rt))
+        lbl (rm-floor-label *rm-floor* rt)
+        cur (rm-start-num-get *rm-floor* rt))
   (initget 6 "Auto")
-  (setq n (getint (strcat "\nStart number for " rt "# (Auto = highest + 1) [Auto] <"
+  (setq n (getint (strcat "\nStart number for " lbl "# (Auto = highest + 1) [Auto] <"
                           (if cur (itoa cur) "Auto") ">: ")))
   (if n
-    (if (rm-start-num-save rt (if (= n "Auto") nil n) "prompt")
-      (princ (strcat "\nNext room: " rt "#" (itoa (rm-next-num rt))))))
+    (if (rm-start-num-save *rm-floor* rt (if (= n "Auto") nil n) "prompt")
+      (princ (strcat "\nNext room: " (rm-next-name rt)))))
   (princ)
+)
+
+;; Name the next room of rtype on the current floor gets, as shown in
+;; prompts ("GF-Office#5", "Office#5" when unassigned)
+(defun rm-next-name (rtype)
+  (strcat (rm-floor-label *rm-floor* rtype) "#" (itoa (rm-next-num *rm-floor* rtype)))
 )
 
 ;; --------------------------------------------------------------------------
@@ -148,6 +181,7 @@
   (setq area (rm-calc-area rawArea))
   (list (cons "name"     name)
         (cons "type"     rtype)
+        (cons "floor"    (if *rm-floor* *rm-floor* ""))
         (cons "raw_area" (float rawArea))
         (cons "area"     area)
         (cons "hvac"     (if withHvac (rm-hvac-new area walls)))
@@ -195,6 +229,7 @@
         ff (ct-room-get data "ff"))
   (list (cons "room_name"    (ct-room-get data "name"))
         (cons "rtype"        (ct-room-get data "type"))
+        (cons "floor"        (ct-room-floor data))
         (cons "raw_area"     (float (ct-room-get data "raw_area")))
         (cons "area_m2"      (float (ct-room-get data "area")))
         (cons "factor"       (float *rm-factor*))
