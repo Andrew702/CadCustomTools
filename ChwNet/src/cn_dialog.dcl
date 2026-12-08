@@ -10,7 +10,7 @@ chwnet_dlg : dialog {
     : popup_list { key = "s_layer";   label = "Supply pipes:";  width = 40; }
     : popup_list { key = "r_layer";   label = "Return pipes:";  width = 40; }
     : popup_list { key = "tag_layer";  label = "Pipe size tags:"; width = 40; }
-    : popup_list { key = "vtag_layer"; label = "Valve labels:";   width = 40; }
+    : popup_list { key = "vtag_layer"; label = "BTU meter boxes:"; width = 40; }
     : popup_list { key = "mark_layer"; label = "Markers:";        width = 40; }
   }
 
@@ -53,18 +53,12 @@ chwnet_dlg : dialog {
   : boxed_column {
     label = "Branches";
     : row {
-      : edit_box { key = "ret_offset"; label = "Return offset (mm):"; edit_width = 8; }
-      : edit_box { key = "fit_scale";  label = "Fitting scale:";      edit_width = 8; }
+      : popup_list { key = "box_size"; label = "BTU meter box:"; width = 26; }
+      : text       { key = "ret_info"; label = ""; width = 38; }
     }
     : row {
-      : edit_box { key = "fit_start"; label = "First fitting from header (mm):"; edit_width = 8; }
-      : edit_box { key = "fit_gap";   label = "Gap between fittings (mm):";      edit_width = 8; }
-    }
-    : edit_box { key = "vtag_height"; label = "Valve label height (0 = box width / 8):"; edit_width = 8; }
-    : toggle   { key = "box"; label = "BTU meter box (valves placed inside it)"; }
-    : row {
-      : edit_box { key = "box_len"; label = "Box length (mm):"; edit_width = 8; }
-      : edit_box { key = "box_wid"; label = "Box width (mm):";  edit_width = 8; }
+      : edit_box { key = "fit_start"; label = "Box from header, no guide (mm):"; edit_width = 8; }
+      : edit_box { key = "u_width";   label = "U width (mm):"; edit_width = 8; }
     }
   }
 

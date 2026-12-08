@@ -9,7 +9,10 @@
 ;;;             "no flow"; pipe not reached from the root, or in a loop, is
 ;;;             "unsized"
 ;;;   fittings: Service, Block, Label, Count     (blocks.csv rows whose insert
-;;;             lies within *cn-gap-tol* of a pipe of the sized network)
+;;;             lies within *cn-gap-tol* of a pipe of the sized network, plus
+;;;             the valves of the BTU meter boxes near it: GV for supply, BM
+;;;             and BV for return, and one "BTU meter box <size>" row per size
+;;;             under supply; cn-boq-boxes)
 ;;; The open file is kept in *cn-export-fp* so the command's *error* can close it.
 
 ;; Drawing units -> metres from INSUNITS; nil when unitless / unsupported
@@ -47,8 +50,36 @@
   (reverse out)
 )
 
+;; Sizes of the BTU meter boxes (BTU-BOX-<size>-A/B inserts, any layer) whose
+;; centre lies within half their pipe spacing + *cn-gap-tol* of a pipe of the
+;; sized network res: list of size names, one per box
+(defun cn-boq-boxes (res / segs sizes ss i e nm sz row tol p near out)
+  (setq segs  (cdr (assoc "net_segs" res))
+        sizes (cn-load-box-sizes)
+        ss    (ssget "_X" '((0 . "INSERT") (2 . "BTU-BOX-*") (410 . "Model")))
+        i     0)
+  (if (and ss segs)
+    (repeat (sslength ss)
+      (setq e    (ssname ss i)
+            i    (1+ i)
+            nm   (cdr (assoc 2 (entget e)))
+            sz   (if (> (strlen nm) 10) (substr nm 9 (- (strlen nm) 10)) "")
+            row  (vl-some '(lambda (r) (if (= (strcase (car r)) (strcase sz)) r)) sizes)
+            tol  (+ (if row (* 0.5 (nth 3 row)) 0.0) *cn-gap-tol* 1.0)
+            p    (cn-pt2 (cdr (assoc 10 (entget e))))
+            near nil)
+      (foreach sg segs
+        (if (and (not near) (<= (distance p (cadr (cn-foot p (car sg) (cadr sg)))) tol))
+          (setq near T))
+      )
+      (if near (setq out (cons sz out)))
+    )
+  )
+  (reverse out)
+)
+
 ;; Fittings of svc on layer near the sized network: list of (block label count)
-(defun cn-boq-fittings (svc layer res fits / segs ss i e o nm p rows row near)
+(defun cn-boq-fittings (svc layer res fits / segs ss i e o nm p rows row near boxes)
   (setq segs (cdr (assoc "net_segs" res)))
   ;; one row per distinct block of this service, in blocks.csv order
   (foreach ft fits
@@ -79,7 +110,25 @@
       )
     )
   )
+  ;; BTU meter boxes: their valves, and one row per box size under supply
+  (setq boxes (cn-boq-boxes res))
+  (if boxes
+    (progn
+      (foreach v (if (= svc "S") '(("Gate Valve" "GV")) '(("BTU Meter" "BM") ("Balancing Valve" "BV")))
+        (setq rows (append rows (list (list (strcase (car v)) (car v) (cadr v) (length boxes))))))
+      (if (= svc "S")
+        (foreach sz (vl-sort (cn-boq-unique boxes) '<)
+          (setq rows (append rows (list (list "" (strcat "BTU meter box " sz) ""
+                                              (length (vl-remove-if-not '(lambda (b) (= b sz)) boxes))))))))
+    )
+  )
   (mapcar 'cdr rows)
+)
+
+;; Unique strings of lst
+(defun cn-boq-unique (lst / out)
+  (foreach x lst (if (not (member x out)) (setq out (cons x out))))
+  out
 )
 
 ;; Warnings of one sized service that make its BOQ doubtful, or ""
@@ -171,7 +220,8 @@
        (foreach r fitRows
          (write-line (strcat (car sv) "," (ct-csv-escape (car r)) "," (ct-csv-escape (cadr r))
                              "," (itoa (caddr r))) *cn-export-fp*)
-         (setq fitTotal (+ fitTotal (caddr r)))
+         ;; a box row repeats its GV / BM / BV: not counted again
+         (if (not (wcmatch (car r) "BTU meter box *")) (setq fitTotal (+ fitTotal (caddr r))))
        )
        (setq stats (cons (cons (strcat (strcase (cadr sv) T) "_fittings") fitTotal) stats))
      )

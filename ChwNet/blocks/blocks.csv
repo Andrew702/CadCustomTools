@@ -1,6 +1,3 @@
 svc,block,file,axis,length_mm,label
 S,CHW-FLOW-ARROW,CHW-FLOW-ARROW.dwg,x-end-rev,200,
-S,Gate Valve,Gate Valve.dwg,x-center,,GV
 R,CHW-FLOW-ARROW,CHW-FLOW-ARROW.dwg,x-end,200,
-R,BTU Meter,BTU Meter.dwg,x-center,,BM
-R,Balancing Valve,Balancing Valve.dwg,x-center,,BV

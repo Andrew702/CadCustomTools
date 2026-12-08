@@ -18,18 +18,17 @@
 (if (not (boundp '*cn-tag-tiein*))  (setq *cn-tag-tiein*  "0"))     ; tag tie-in runs (unit -> first tee)?
 (if (not (boundp '*cn-mark-layer*)) (setq *cn-mark-layer* "CHWMarkers")) ; persistent markers, created no-plot
 (if (not (boundp '*cn-mark-on*))    (setq *cn-mark-on*    "1"))     ; "0" = no markers (zwtest)
-;; Branches...: return point offset along the header, fittings, valve box
-(if (not (boundp '*cn-ret-offset*)) (setq *cn-ret-offset* 480.0))  ; mm
-(if (not (boundp '*cn-fit-scale*))  (setq *cn-fit-scale*  1.657))  ; NOVA drawing's tie-in scale
-;; Valves (blocks.csv rows without length_mm): length along the pipe at scale 1
-(setq *cn-fit-len* 200.0)   ; mm (Andrew, 2026-12-02: all valves the same size)
-(if (not (boundp '*cn-fit-start*))  (setq *cn-fit-start*  300.0))  ; mm, header -> first inline fitting
-(if (not (boundp '*cn-fit-gap*))    (setq *cn-fit-gap*    150.0))  ; mm, clear gap between fittings
-(if (not (boundp '*cn-vtag-layer*))  (setq *cn-vtag-layer*  "CHWValveTags")) ; valve labels (GV/BM/BV)
-(if (not (boundp '*cn-vtag-height*)) (setq *cn-vtag-height* 0.0))   ; 0 = BTU meter box width / 8
-(if (not (boundp '*cn-box*))        (setq *cn-box*        "1"))     ; BTU meter box: the valves are placed inside it
-(if (not (boundp '*cn-box-len*))    (setq *cn-box-len*    600.0))   ; mm along the branch (> 0)
-(if (not (boundp '*cn-box-wid*))    (setq *cn-box-wid*    400.0))   ; mm across the supply/return pair (> 0)
+;; Branches...: BTU meter box (blocks/box_sizes.csv, one block per size) and
+;; the tie-in geometry (cn_branch.lsp)
+(if (not (boundp '*cn-box-size*))   (setq *cn-box-size*   "600x400")) ; row of box_sizes.csv
+(if (not (boundp '*cn-ret-offset*)) (setq *cn-ret-offset* 200.0))  ; mm, = the box size's pipe spacing (shown, logged)
+(if (not (boundp '*cn-fit-start*))  (setq *cn-fit-start*  300.0))  ; mm, header -> box near edge (no guide)
+(if (not (boundp '*cn-u-width*))    (setq *cn-u-width*    600.0))  ; mm, U tie-ins: box legs <-> unit legs
+(if (not (boundp '*cn-vtag-layer*)) (setq *cn-vtag-layer* "CHWValveTags")) ; layer of the box inserts
+;; Flow arrows (blocks.csv rows without length_mm): length along the pipe, and
+;; the gap between several arrow rows of one service
+(setq *cn-fit-len* 200.0
+      *cn-fit-gap* 150.0)
 
 ;; Endpoints closer than this are the same node (drawing units, mm)
 (setq *cn-snap-tol* 1.0)

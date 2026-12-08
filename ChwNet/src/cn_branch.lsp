@@ -3,44 +3,46 @@
 ;;; ==========================================================================
 ;;; For a picked terminal point P (the unit's supply connection):
 ;;;   supply branch: P -> perpendicular foot on the picked supply header;
-;;;   return branch: P + *cn-ret-offset* along the supply header direction
+;;;   return branch: P + pipe spacing along the supply header direction
 ;;;                  (side flips with Flip) -> foot on the picked return header.
-;;; When the perpendicular foot falls off the header the branch gets an L-bend:
-;;; it runs parallel to the header first, then drops onto the header's end.
-;;; Fittings come from blocks/blocks.csv (svc,block,file,axis[,length_mm[,label]]),
-;;; in file order. length_mm = size along the pipe; blank = *cn-fit-len* (200 mm)
-;;; * *cn-fit-scale*, the same length for every such fitting (valves).
-;;; label = text placed beside the fitting on *cn-vtag-layer* (e.g. GV, BM, BV).
-;;;   axis y-base   : base point on the header, symbol along local +Y, pointing
-;;;                   away from the header (for symbols drawn vertically)
-;;;   axis y-tip    : the same kind of symbol reversed: its +Y end (tip) on the
-;;;                   header, pointing into it (return flow arrow)
-;;;   axis x-end    : drawn along +X, tip on the unit end of the branch, pointing
-;;;                   at the unit (supply flow arrow CHW-FLOW-ARROW)
-;;;   axis x-end-rev : tail on the unit end, pointing back to the header (return arrow)
-;;;   axis x-head   : drawn along +X, near edge on the header (-rev: rotated 180 deg)
-;;;   axis x-center : centred on the pipe, drawn along X (Gate Valve, BTU Meter,
-;;;                   Balancing Valve); near edge at *cn-fit-start* from the header
-;;;                   or after the previous fitting, whichever is further
-;;;   (x-center-rev is allowed too.) *cn-fit-gap* is the clear gap after each fitting.
-;;; Blocks missing from the drawing are inserted from blocks/<file>.
-;;; Labels sit on the outer side of the supply/return pair (supply labels away
-;;; from the return pipe and vice versa), all at one distance from the pipe
-;;; axis (cn-label-offset), whatever each symbol's width. With
-;;; BTU meter box (*cn-box* = "1", Andrew 2026-12-08): the box is the master.
-;;; A closed rectangle on the label layer, *cn-box-len* long (along the supply
-;;; branch's header leg) and *cn-box-wid* wide (across, centred between the
-;;; supply and return pipes). Its near edge is *cn-fit-start* from whichever
-;;; header is nearer the unit (cn-box-frame). The x-center valves of both
-;;; pipes go inside it, ignoring each header's own distance: all the same
-;;; length, (box length - (n + 1) x *cn-fit-gap*) / n for the pipe with the
-;;; most valves (n), each pipe's group centred on the box's middle
-;;; (cn-box-valve-len). *cn-fit-scale* / length_mm then size only the other
-;;; fittings (flow arrows). Valve label height 0 = box width / 8 (cn-vtag-h).
-;;; Valves or labels reaching outside the box: drawn anyway, with a warning.
-;;; Box off: valves are placed from each header (*cn-fit-start*) as before.
-;;; The Accept/Flip/Skip preview shows the valve and label outlines and the
-;;; box (cn-place-fittings with doInsert nil, cn-preview-fittings).
+;;; When the supply's perpendicular foot falls off the header end, the supply
+;;; gets an L-bend (parallel to the header, then onto its end) and the return
+;;; follows as a paired L (Andrew 2026-12-08): it steps one spacing toward the
+;;; header, runs under the supply and drops one spacing before the header end,
+;;; so the two drops are side by side and the box sits on them. A return that
+;;; would cut across the supply (it starts on the header-end side) is refused:
+;;; Flip that one. A return alone past its header end still L-bends on its
+;;; own; the pipes are then not side by side and no box is drawn (warning),
+;;; and it is refused (Flip) when that leg would run through the supply's
+;;; start. The return's first leg on a paired L is one spacing long, so an
+;;; arrow longer than the spacing warns.
+;;; BTU meter box (docs/plans/chwnet-btu-box-guide-plan.md): one plain block
+;;; per size, blocks/BTU-BOX-<size>-A.dwg (supply on +Y) / -B.dwg (supply on
+;;; -Y), written by tools/zwcad_test/make_btu_boxes.py from blocks/box_sizes.csv
+;;; (size,length,width,spacing,gap). The chosen size (*cn-box-size*) sets the
+;;; pipe spacing (return offset). Block +X runs from the near header toward
+;;; the box; base point = box centre, midway between the pipes. The branch
+;;; polylines run straight through the box (the block holds the rectangle, GV
+;;; / BM / BV and their labels, no pipe).
+;;; Box position (cn-box-plan), with an optional guide polyline:
+;;;   no guide          : near edge *cn-fit-start* from the header nearer the
+;;;                       unit (cn-box-frame), route "no_guide";
+;;;   guide between the near header and the unit : box centred where the
+;;;                       branch crosses the guide, straight branches, "straight";
+;;;   guide behind both headers (far side from the unit) : the header legs run
+;;;                       out to the box on the guide and make nested U turns
+;;;                       back to the unit legs, *cn-u-width* apart, "u";
+;;;   otherwise (guide too close to a header, beyond the unit, U on an
+;;;                       L-bend) : the no-guide position and a note.
+;;; A box that runs past the straight part of its legs (into the unit-end
+;;; arrows or a bend) is drawn with a warning.
+;;; Flow arrows come from blocks/blocks.csv (svc,block,file,axis[,length_mm[,label]])
+;;; rows with axis x-end (tip on the unit end, pointing at the unit) or
+;;; x-end-rev (tail on the unit end, pointing back to the header); length_mm
+;;; = size along the pipe, blank = *cn-fit-len*. Several x-end rows of one
+;;; service follow toward the header, *cn-fit-gap* apart. The label column is
+;;; no longer used. Blocks missing from the drawing are inserted from
+;;; blocks/<file>.
 
 ;; Split a line on sep (no quoting: blocks.csv has none)
 (defun cn-split (s sep / out pos)
@@ -51,7 +53,7 @@
   (reverse (cons (vl-string-trim " \t\r\n" s) out))
 )
 
-;; Fittings from blocks/blocks.csv: list of (svc block path axis lengthMm|nil label|nil),
+;; Flow arrows from blocks/blocks.csv: list of (svc block path axis lengthMm|nil label|nil),
 ;; header row skipped
 (defun cn-load-fittings (/ path f ln row out first)
   (setq path  (strcat *cn-root-dir* "blocks/blocks.csv")
@@ -65,9 +67,10 @@
           ((and (= (length row) 1) (= (car row) "")) nil)          ; blank line
           ((or (< (length row) 4) (> (length row) 6) (not (member (strcase (car row)) '("S" "R"))))
            (princ (strcat "\nblocks.csv: row skipped (needs svc S/R and 4-6 columns): " ln)))
-          ((not (member (strcase (cadddr row) T)
-                        '("x-center" "x-center-rev" "x-head" "x-head-rev" "x-end" "x-end-rev" "y-base" "y-tip")))
-           (princ (strcat "\nblocks.csv: unknown axis " (cadddr row) "; row skipped.")))
+          ((not (member (strcase (cadddr row) T) '("x-end" "x-end-rev")))
+           (princ (strcat "\nblocks.csv: axis " (cadddr row)
+                          " is not used any more (only x-end / x-end-rev flow arrows; the valves are in the"
+                          " BTU meter box block); row skipped.")))
           ((and (nth 4 row) (/= (nth 4 row) "")
                 (or (not (ct-valid-number-p (nth 4 row))) (<= (atof (nth 4 row)) 0.0)))
            (princ (strcat "\nblocks.csv: length_mm " (nth 4 row) " for " (cadr row)
@@ -80,7 +83,7 @@
            (setq out (cons (list (strcase (car row)) (cadr row)
                                  (strcat *cn-root-dir* "blocks/" (caddr row))
                                  (strcase (cadddr row) T)
-                                 ;; length_mm: size along the pipe, blank = *cn-fit-len* * *cn-fit-scale*
+                                 ;; length_mm: size along the pipe, blank = *cn-fit-len*
                                  (if (and (nth 4 row) (> (atof (nth 4 row)) 0.0))
                                    (atof (nth 4 row))
                                    nil)
@@ -193,34 +196,6 @@
   name
 )
 
-;; T when the two branch paths share a stretch: both L-bends whose parallel
-;; legs lie on one line and overlap (parallel headers ending together).
-(defun cn-paths-overlap-p (sPath rPath / a b c d u lenAB t1 t2)
-  (if (and (= (length sPath) 3) (= (length rPath) 3))
-    (progn
-      (setq a (car sPath) b (cadr sPath) c (car rPath) d (cadr rPath)
-            lenAB (distance a b))
-      (if (> lenAB 1e-6)
-        (progn
-          (setq u (list (/ (- (car b) (car a)) lenAB) (/ (- (cadr b) (cadr a)) lenAB)))
-          ;; c and d on line a-b, and their projections overlap [0, lenAB]
-          (if (and (< (abs (- (* (car u) (- (cadr c) (cadr a))) (* (cadr u) (- (car c) (car a))))) 1.0)
-                   (< (abs (- (* (car u) (- (cadr d) (cadr a))) (* (cadr u) (- (car d) (car a))))) 1.0))
-            (progn
-              (setq t1 (+ (* (car u) (- (car c) (car a))) (* (cadr u) (- (cadr c) (cadr a))))
-                    t2 (+ (* (car u) (- (car d) (car a))) (* (cadr u) (- (cadr d) (cadr a)))))
-              (and (> (max t1 t2) 1.0) (< (min t1 t2) (- lenAB 1.0)))
-            )
-            nil
-          )
-        )
-        nil
-      )
-    )
-    nil
-  )
-)
-
 ;; Nearest point of the header to p: (foot rawFoot unitDir), where foot is on
 ;; the header and rawFoot is the perpendicular foot on that segment's line.
 (defun cn-header-foot (p segs / best a b dx dy l2 tt raw ft d)
@@ -249,25 +224,6 @@
   )
 )
 
-;; Plan both branches for terminal p. side = 1 / -1 picks the return side.
-;; Returns (sPath rPath) or nil when p lies on a header.
-(defun cn-branch-plan (p hS hR side / fS dir pR fR)
-  (setq fS (cn-header-foot p hS))
-  (if (and fS (> (distance p (car fS)) 1.0))
-    (progn
-      (setq dir (caddr fS)
-            pR  (list (+ (car p) (* side *cn-ret-offset* (car dir)))
-                      (+ (cadr p) (* side *cn-ret-offset* (cadr dir))))
-            fR  (cn-header-foot pR hR))
-      (if (and fR (> (distance pR (car fR)) 1.0))
-        (list (cn-branch-path p fS) (cn-branch-path pR fR))
-        nil
-      )
-    )
-    nil
-  )
-)
-
 (defun cn-draw-path (pts color)
   (while (cdr pts)
     (grdraw (trans (list (car (car pts)) (cadr (car pts)) 0.0) 0 1)
@@ -287,15 +243,9 @@
   )
 )
 
-;; Layer for valve labels and the valve box ("" / <Current> = current layer)
+;; Layer of the BTU meter box inserts ("" / <Current> = current layer)
 (defun cn-vtag-lay ()
   (if (or (= *cn-vtag-layer* "") (= *cn-vtag-layer* "<Current>")) (getvar "CLAYER") *cn-vtag-layer*)
-)
-
-;; Block point p (block units) -> WCS for an insert at ins, scale s, rotation rot
-(defun cn-xform (p ins s rot)
-  (list (+ (car ins) (* s (- (* (car p) (cos rot)) (* (cadr p) (sin rot)))))
-        (+ (cadr ins) (* s (+ (* (car p) (sin rot)) (* (cadr p) (cos rot))))))
 )
 
 ;; Corners of a rectangle centred on c, half sizes hu along ang and hv across it
@@ -308,331 +258,357 @@
           '(-1.0 1.0 1.0 -1.0) '(-1.0 -1.0 1.0 1.0))
 )
 
-;; Geometry of fitting row ft: (ext scale blkLen), or a warning string when the
-;; block can't be loaded or has no length along its axis. vlen non-nil (the
-;; BTU meter box is on): an x-center valve is vlen long along the pipe.
-(defun cn-fit-geom (ft vlen / ext blkLen)
-  (cond
-    ((not (cn-ensure-block (cadr ft) (caddr ft)))
-     (strcat "block " (cadr ft) " not found; "))
-    (T
-     (setq ext    (cn-block-ext (cadr ft))
-           blkLen (if (wcmatch (cadddr ft) "y-*") (cadddr ext) (- (caddr ext) (car ext))))
-     (if (<= blkLen 1e-9)
-       (strcat "block " (cadr ft) " has no measurable length; ")
-       ;; length_mm set: that exact length along the pipe; blank: every such
-       ;; fitting is *cn-fit-len* long at scale 1, times *cn-fit-scale*, so the
-       ;; valves come out the same size whatever their drawn length
-       (list ext
-             (cond
-               ((and vlen (wcmatch (cadddr ft) "x-center*")) (/ vlen blkLen))
-               ((nth 4 ft) (/ (nth 4 ft) blkLen))
-               (T (/ (* *cn-fit-len* *cn-fit-scale*) blkLen)))
-             blkLen)))
-  )
+;; --------------------------------------------------------------------------
+;; Vectors (WCS 2D)
+;; --------------------------------------------------------------------------
+(defun cn-dot (a b) (+ (* (car a) (car b)) (* (cadr a) (cadr b))))
+(defun cn-v- (a b) (list (- (car a) (car b)) (- (cadr a) (cadr b))))
+(defun cn-v+ (a b) (list (+ (car a) (car b)) (+ (cadr a) (cadr b))))
+(defun cn-v* (a k) (list (* k (car a)) (* k (cadr a))))
+(defun cn-unit (a / l) (setq l (distance '(0.0 0.0) a)) (if (> l 1e-12) (cn-v* a (/ 1.0 l)) a))
+
+;; Point a across (along tv) and u along (along n, u measured from the header
+;; line; p itself sits at u = uP) from terminal p
+(defun cn-pt-au (p n tv a u uP)
+  (list (+ (car p) (* a (car tv)) (* (- u uP) (car n)))
+        (+ (cadr p) (* a (cadr tv)) (* (- u uP) (cadr n))))
 )
 
-;; Half the placed symbol's thickness across the pipe
-(defun cn-fit-halfw (ft g / ext)
-  (setq ext (car g))
-  (* (cadr g) (if (wcmatch (cadddr ft) "y-*")
-                (max (abs (car ext)) (abs (caddr ext)))
-                (max (abs (cadr ext)) (abs (cadddr ext)))))
-)
-
-;; Valve label height: *cn-vtag-height*, or box width / 8 when it is 0
-(defun cn-vtag-h ()
-  (if (> *cn-vtag-height* 0.0) (float *cn-vtag-height*) (/ (float *cn-box-wid*) 8.0))
-)
-
-;; Number of x-center valves of svc in fits
-(defun cn-valve-count (fits svc)
-  (length (vl-remove-if-not '(lambda (ft) (and (= (car ft) svc) (wcmatch (cadddr ft) "x-center*"))) fits))
-)
-
-;; Valve length inside the BTU meter box: (length - (n + 1) x gap) / n for the
-;; pipe with the most valves (n). nil when the box is off or there are no
-;; valves; <= 0 when the box is too short for them (the caller refuses).
-(defun cn-box-valve-len (fits / n)
-  (setq n (max (cn-valve-count fits "S") (cn-valve-count fits "R")))
-  (if (and (= *cn-box* "1") (> n 0))
-    (/ (- *cn-box-len* (* (1+ n) *cn-fit-gap*)) n)
-    nil
-  )
-)
-
-;; One label distance from the pipe axis for every labelled fitting:
-;; the widest labelled symbol's half thickness + one label height.
-(defun cn-label-offset (fits vlen / g best)
-  (setq best 0.0)
-  (foreach ft fits
-    (if (and (nth 5 ft) (listp (setq g (cn-fit-geom ft vlen))))
-      (setq best (max best (cn-fit-halfw ft g)))
+;; Distance s along unit vector d from point b to where the line b + s d
+;; crosses a segment of segs, the crossing nearest b (smallest |s|), or nil
+(defun cn-line-cross (b d segs / best p q ex ey den s tt)
+  (foreach sg segs
+    (setq p   (car sg)
+          q   (cadr sg)
+          ex  (- (car q) (car p))
+          ey  (- (cadr q) (cadr p))
+          den (- (* (car d) ey) (* (cadr d) ex)))
+    (if (> (abs den) 1e-9)
+      (progn
+        (setq s  (/ (- (* (- (car p) (car b)) ey) (* (- (cadr p) (cadr b)) ex)) den)
+              tt (/ (- (* (- (car p) (car b)) (cadr d)) (* (- (cadr p) (cadr b)) (car d))) den))
+        (if (and (>= tt -1e-9) (<= tt (+ 1.0 1e-9)) (or (null best) (< (abs s) (abs best))))
+          (setq best s))
+      )
     )
   )
-  (+ best (cn-vtag-h))
+  best
 )
 
-;; Where a label beside a fitting goes: reading along the pipe (angle legAng,
-;; kept readable), centred off the pipe axis by off on the side facing outAng
-;; (away from the other pipe of the pair). Returns (point angle corners);
-;; corners = the text's outline (for the box and the preview).
-(defun cn-label-geom (text ctr legAng off outAng / ang side pt tb hu)
-  (setq ang legAng)
-  (if (and (> ang (+ (* 0.5 pi) 1e-6)) (<= ang (+ (* 1.5 pi) 1e-6))) (setq ang (- ang pi)))
-  (if (< ang 0.0) (setq ang (+ ang (* 2.0 pi))))
-  (setq side (+ ang (* 0.5 pi)))
-  (if (< (cos (- side outAng)) 0.0) (setq side (- ang (* 0.5 pi))))
-  (setq pt (polar ctr side off)
-        tb (textbox (list (cons 1 text) (cons 40 (cn-vtag-h))
-                          (cons 7 (getvar "TEXTSTYLE"))))
-        hu (if tb
-             (* 0.5 (- (car (cadr tb)) (car (car tb))))
-             (* 0.4 (cn-vtag-h) (strlen text))))
-  (list pt ang (cn-rect-pts pt ang hu (* 0.5 (cn-vtag-h))))
+;; --------------------------------------------------------------------------
+;; BTU meter box sizes and block
+;; --------------------------------------------------------------------------
+
+;; Box sizes from blocks/box_sizes.csv: list of (size length width spacing gap)
+(defun cn-load-box-sizes (/ path f ln row out first)
+  (setq path  (strcat *cn-root-dir* "blocks/box_sizes.csv")
+        first T)
+  (if (setq f (open path "r"))
+    (progn
+      (while (setq ln (read-line f))
+        (setq row (cn-split ln ","))
+        (cond
+          (first nil)
+          ((and (= (length row) 1) (= (car row) "")) nil)
+          ((or (/= (length row) 5) (not (vl-every 'ct-valid-number-p (cdr row))))
+           (princ (strcat "\nbox_sizes.csv: row skipped (needs size,length,width,spacing,gap): " ln)))
+          ((not (and (> (atof (nth 1 row)) (* 3.0 (atof (nth 4 row)))) (> (atof (nth 3 row)) 0.0)
+                     (< (atof (nth 3 row)) (atof (nth 2 row)))))
+           (princ (strcat "\nbox_sizes.csv: row skipped (length must exceed 3 gaps, 0 < spacing < width): " ln)))
+          (T (setq out (cons (cons (car row) (mapcar 'atof (cdr row))) out)))
+        )
+        (setq first nil)
+      )
+      (close f)
+    )
+  )
+  (reverse out)
 )
 
-;; Label beside a fitting: MTEXT on *cn-vtag-layer*, height cn-vtag-h,
-;; placed by cn-label-geom. Returns (ename corners) or nil.
-(defun cn-make-label (text ctr legAng off outAng / lg)
-  (setq lg (cn-label-geom text ctr legAng off outAng))
-  (if (entmake
-        (list '(0 . "MTEXT") '(100 . "AcDbEntity") (cons 8 (cn-vtag-lay)) '(100 . "AcDbMText")
-              (list 10 (car (car lg)) (cadr (car lg)) 0.0)
-              (cons 40 (cn-vtag-h))
-              '(71 . 5)
-              (cons 1 text)
-              (cons 50 (cadr lg))))
-    (list (entlast) (caddr lg))
-    nil
+;; Size row (size length width spacing gap) of *cn-box-size*, else the first
+;; row of box_sizes.csv, else nil
+(defun cn-box-row (/ rows)
+  (setq rows (cn-load-box-sizes))
+  (cond ((assoc *cn-box-size* rows)) (T (car rows)))
+)
+
+;; Block name of size row brow, variant "A" / "B"
+(defun cn-box-name (brow variant) (strcat "BTU-BOX-" (car brow) "-" variant))
+
+;; Variant of a box with X along ang whose supply pipe is offset ofs (a WCS
+;; vector) from its centre: "A" when the supply is on the block's +Y side
+(defun cn-box-variant (ang ofs)
+  (if (> (cn-dot ofs (list (- (sin ang)) (cos ang))) 0.0) "A" "B")
+)
+
+;; Insert the box (centre ang variant) of size row brow on the box layer and
+;; add it to *cn-pending*. Returns the ename, or a warning string.
+(defun cn-box-insert (brow box / name o)
+  (setq name (cn-box-name brow (caddr box)))
+  (cond
+    ((not (cn-ensure-block name (strcat *cn-root-dir* "blocks/" name ".dwg")))
+     (strcat "block " name " not found (make it with tools/zwcad_test/make_btu_boxes.py); "))
+    ((vl-catch-all-error-p
+       (setq o (vl-catch-all-apply 'vla-InsertBlock
+                 (list (cn-ms) (vlax-3d-point (list (car (car box)) (cadr (car box)) 0.0))
+                       name 1.0 1.0 1.0 (cadr box)))))
+     (strcat "insert " name " failed; "))
+    (T
+     (vl-catch-all-apply 'vla-put-Layer (list o (cn-vtag-lay)))
+     (setq *cn-pending* (cons (vlax-vla-object->ename o) *cn-pending*))
+     (car *cn-pending*))
   )
 )
 
-;; BTU meter box of a planned branch pair (sPath rPath): its frame is the
-;; supply branch's header leg (ang, from the header toward the unit). The near
-;; edge is *cn-fit-start* from whichever header is nearer the unit; the box is
-;; *cn-box-len* along ang and *cn-box-wid* across, centred between the pipes.
-;; Returns (corners centre ang nearS nearR): nearS / nearR = distance from the
-;; supply / return header, along its pipe, to the box's near edge.
-(defun cn-box-frame (plan / hpS hpR ang ca sa uR vR u0 c)
-  (setq hpS (last (car plan))
-        hpR (last (cadr plan))
-        ang (angle hpS (nth (- (length (car plan)) 2) (car plan)))
+;; Box (centre ang variant) with no guide: X along the supply branch's header
+;; leg, near edge *cn-fit-start* from whichever header is nearer the unit,
+;; centred between the pipes. paths = (sPath rPath), L = box length.
+(defun cn-box-frame (paths L / hpS hpR ang ca sa uR vR u0 c)
+  (setq hpS (last (car paths))
+        hpR (last (cadr paths))
+        ang (angle hpS (nth (- (length (car paths)) 2) (car paths)))
         ca  (cos ang)
         sa  (sin ang)
         uR  (+ (* (- (car hpR) (car hpS)) ca) (* (- (cadr hpR) (cadr hpS)) sa))
         vR  (- (* (- (cadr hpR) (cadr hpS)) ca) (* (- (car hpR) (car hpS)) sa))
         u0  (+ (max 0.0 uR) *cn-fit-start*)
-        c   (list (- (+ (car hpS) (* (+ u0 (* 0.5 *cn-box-len*)) ca)) (* 0.5 vR sa))
-                  (+ (cadr hpS) (* (+ u0 (* 0.5 *cn-box-len*)) sa) (* 0.5 vR ca))))
-  (list (cn-rect-pts c ang (* 0.5 *cn-box-len*) (* 0.5 *cn-box-wid*)) c ang u0 (- u0 uR))
+        c   (list (- (+ (car hpS) (* (+ u0 (* 0.5 L)) ca)) (* 0.5 vR sa))
+                  (+ (cadr hpS) (* (+ u0 (* 0.5 L)) sa) (* 0.5 vR ca))))
+  ;; supply at v = 0, the centre at vR / 2: supply offset -vR / 2 along +Y
+  (list c ang (if (< vR 0.0) "A" "B"))
 )
 
-;; T when every point of pts lies inside the box frame (cn-box-frame result)
-(defun cn-box-fits-p (pts frame / c ang ca sa hu hv ok u v)
-  (setq c   (cadr frame)
-        ang (caddr frame)
-        ca  (cos ang)
-        sa  (sin ang)
-        hu  (+ (* 0.5 *cn-box-len*) 1e-6)
-        hv  (+ (* 0.5 *cn-box-wid*) 1e-6)
-        ok  T)
-  (foreach p pts
-    (setq u (+ (* (- (car p) (car c)) ca) (* (- (cadr p) (cadr c)) sa))
-          v (- (* (- (cadr p) (cadr c)) ca) (* (- (car p) (car c)) sa)))
-    (if (or (> (abs u) hu) (> (abs v) hv)) (setq ok nil))
+;; Box position for planned paths (sPath rPath), unit end first (see the
+;; file header). brow = size row, guide = guide segments or nil, side = 1 /
+;; -1, dir = supply header direction at the foot. The box sits on the header
+;; legs (the last leg of each path), which must run side by side one spacing
+;; apart. Returns (sPath rPath box route note warn): box = (centre ang
+;; variant) or nil (no box); route "no_guide" / "straight" / "u" / "no_box";
+;; note = why the guide wasn't used, or ""; warn = "" or why the box doesn't
+;; fit on its legs.
+(defun cn-box-plan (paths brow guide hS hR side dir / L sp d sPath rPath p hpS hpR n tv uP uR uNear
+                      uFar uTop across mid0 s0 s1 aS aR uIn uOut fS fR box route note far)
+  (setq L     (nth 1 brow)
+        sp    (nth 3 brow)
+        d     *cn-u-width*
+        sPath (car paths)
+        rPath (cadr paths)
+        p     (car sPath)
+        hpS   (last sPath)
+        hpR   (last rPath)
+        tv    (list (* side (car dir)) (* side (cadr dir)))
+        n     (list (- (cadr dir)) (car dir)))
+  (if (< (cn-dot (cn-v- p hpS) n) 0.0) (setq n (cn-v* n -1.0)))
+  (setq uP     (cn-dot (cn-v- p hpS) n)
+        uR     (cn-dot (cn-v- hpR hpS) n)
+        uNear  (max 0.0 uR)
+        uFar   (min 0.0 uR)
+        ;; top of the straight header legs (their other end)
+        uTop   (min (cn-dot (cn-v- (nth (- (length sPath) 2) sPath) hpS) n)
+                    (cn-dot (cn-v- (nth (- (length rPath) 2) rPath) hpS) n))
+        across (cn-dot (cn-v- hpR hpS) dir)
+        mid0   (cn-v+ hpS (cn-v* dir (* 0.5 across)))
+        s0     (if guide (cn-line-cross mid0 n guide)))
+  (cond
+    ;; the header legs must run side by side, one spacing apart
+    ((> (abs (- (abs across) sp)) 5.0)
+     (setq route "no_box"
+           note  ""))
+    ((null guide) (setq box (cn-box-frame paths L) route "no_guide" note ""))
+    ((null s0) (setq box (cn-box-frame paths L) route "no_guide" note "the branch doesn't cross the guide"))
+    ;; guide between the near header and the top of the legs: box on the guide
+    ((and (>= (- s0 (* 0.5 L)) uNear) (<= (+ s0 (* 0.5 L)) uTop))
+     (setq box   (list (cn-v+ mid0 (cn-v* n s0)) (angle '(0.0 0.0) n)
+                       (cn-box-variant (angle '(0.0 0.0) n) (cn-v- hpS mid0)))
+           route "straight"
+           note  ""))
+    ;; guide behind both headers: nested U's (straight branches only). Box
+    ;; legs at aR (return, inner U) and aS (supply, outer U), d past the unit legs.
+    ((and (<= (+ s0 (* 0.5 L)) uFar) (or (> (length sPath) 2) (> (length rPath) 2)))
+     (setq box (cn-box-frame paths L) route "no_guide" note "the U is only made on straight branches, not L-bends"))
+    ((<= (+ s0 (* 0.5 L)) uFar)
+     (setq aR (+ sp d)
+           aS (+ sp sp d)
+           s1 (cn-line-cross (cn-pt-au p n tv (+ (* 1.5 sp) d) 0.0 uP) n guide))
+     (cond
+       ((null s1)
+        (setq box (cn-box-frame paths L) route "no_guide" note "the guide doesn't reach the U's box legs"))
+       ((> (+ s1 (* 0.5 L)) uFar)
+        (setq box (cn-box-frame paths L) route "no_guide" note "the guide is too close to the headers at the U's box legs"))
+       (T
+        (setq uIn  (- s1 (* 0.5 L) (* 0.5 d))
+              uOut (- uIn (* 0.5 d))
+              fS   (cn-header-foot (cn-pt-au p n tv aS uOut uP) hS)
+              fR   (cn-header-foot (cn-pt-au p n tv aR uIn uP) hR))
+        (if (and fS fR (< (distance (car fS) (cadr fS)) 1e-6) (< (distance (car fR) (cadr fR)) 1e-6))
+          (setq sPath (list p (cn-pt-au p n tv 0.0 uOut uP) (cn-pt-au p n tv aS uOut uP) (car fS))
+                rPath (list (car rPath) (cn-pt-au p n tv sp uIn uP) (cn-pt-au p n tv aR uIn uP) (car fR))
+                box   (list (cn-pt-au p n tv (+ (* 1.5 sp) d) s1 uP)
+                            (angle '(0.0 0.0) (cn-v* n -1.0))
+                            ;; supply leg at aS, the centre at 1.5 sp + d
+                            (cn-box-variant (angle '(0.0 0.0) (cn-v* n -1.0)) (cn-v* tv (* 0.5 sp))))
+                route "u"
+                note  "")
+          (setq box (cn-box-frame paths L) route "no_guide" note "the U legs would run past a header end"))
+       )
+     ))
+    (T (setq box (cn-box-frame paths L) route "no_guide"
+             note "the guide is too close to a header, or beyond the unit, for this box"))
   )
-  ok
+  ;; does the box fit on the straight legs (clear of the unit-end arrows on a
+  ;; straight branch)? The U's box legs always reach past the box.
+  (setq far (if (and box (/= route "u")) (+ (cn-dot (cn-v- (car box) hpS) n) (* 0.5 L))))
+  (list sPath rPath box route note
+        (cond
+          ((= route "no_box")
+           "the supply and return legs aren't side by side here, so no BTU box (place it by hand); ")
+          ((and far (> far (- uTop (if (and (= (length sPath) 2) (= (length rPath) 2)) *cn-fit-len* 0.0))))
+           (strcat "the BTU box (" (car brow) ") runs past the straight part of the branch; "))
+          (T "")))
 )
 
-;; Closed 4-vertex polyline on the label layer through corners. Returns the
-;; ename or nil.
-(defun cn-make-box (corners)
-  (if (entmake
-        (append
-          (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") (cons 8 (cn-vtag-lay))
-                '(100 . "AcDbPolyline") '(90 . 4) '(70 . 1))
-          (mapcar '(lambda (q) (list 10 (car q) (cadr q))) corners)))
-    (entlast)
+;; Plan with the return refused (it would cut across the supply): paths for
+;; the preview only, route "refused", note = why
+(defun cn-plan-refused (sPath pR hR why / fR)
+  (setq fR (cn-header-foot pR hR))
+  (list sPath (if fR (cn-branch-path pR fR) (list pR pR)) nil "refused" why "")
+)
+
+;; Plan both branches and the box for terminal p. side = 1 / -1 picks the
+;; return side, brow = box size row, guide = guide segments or nil.
+;; Returns (sPath rPath box route note warn) (cn-box-plan; route "refused"
+;; when the branch can't be drawn this way), or nil when p lies on a header.
+(defun cn-branch-plan (p hS hR side brow guide / fS dir sp pR fR sPath e n uP r1 r2)
+  (setq fS (cn-header-foot p hS)
+        sp (nth 3 brow))
+  (if (and fS (> (distance p (car fS)) 1.0))
+    (progn
+      (setq dir   (caddr fS)
+            pR    (list (+ (car p) (* side sp (car dir)))
+                        (+ (cadr p) (* side sp (cadr dir))))
+            sPath (cn-branch-path p fS))
+      (if (> (length sPath) 2)
+        ;; supply L-bend: the return follows as a paired L (Andrew 2026-12-08)
+        (progn
+          (setq e  (cn-unit (cn-v- (car fS) (cadr fS)))   ; toward the header end
+                n  (cn-unit (cn-v- p (cadr fS)))          ; header line -> unit
+                uP (distance p (cadr fS)))
+          (cond
+            ((> (cn-dot (cn-v- pR p) e) 0.0)
+             (cn-plan-refused sPath pR hR "the return would cut across the supply here: Flip this one"))
+            ((<= uP (+ sp 1.0))
+             (cn-plan-refused sPath pR hR "the unit is too close to the header line for a paired L-bend"))
+            (T
+             (setq r1 (cn-v+ pR (cn-v* n (- sp)))
+                   r2 (cn-v+ (cn-v+ (car fS) (cn-v* e (- sp))) (cn-v* n (- uP sp)))
+                   fR (cn-header-foot r2 hR))
+             (cond
+               ((not (and fR (< (distance (car fR) (cadr fR)) 1e-6)))
+                (cn-plan-refused sPath pR hR "the return header doesn't reach the paired return drop"))
+               ;; the return drop must go toward the headers, not back across the supply
+               ((> (cn-dot (cn-v- (car fR) r2) n) 0.0)
+                (cn-plan-refused sPath pR hR "the return header is on the unit's side; draw this one by hand"))
+               (T (cn-box-plan (list sPath (list pR r1 r2 (car fR))) brow guide hS hR side dir))))
+          )
+        )
+        (progn
+          (setq fR (cn-header-foot pR hR))
+          (cond
+            ((not (and fR (> (distance pR (car fR)) 1.0))) nil)
+            ;; the return alone L-bends toward its header end: refused when its
+            ;; parallel leg would run through the supply's start point
+            ((and (> (distance (car fR) (cadr fR)) 1e-6)
+                  (> (cn-dot (cn-v- p pR) (cn-unit (cn-v- (car fR) (cadr fR)))) 0.0))
+             (cn-plan-refused sPath pR hR "the return would run through the supply here: Flip this one"))
+            (T (cn-box-plan (list sPath (cn-branch-path pR fR)) brow guide hS hR side dir))
+          )
+        )
+      )
+    )
     nil
   )
 )
 
-;; Closed outline through pts drawn with grdraw (preview only)
-(defun cn-draw-poly (pts color)
-  (cn-draw-path (append pts (list (car pts))) color)
-)
-
-;; Preview of the BTU meter box of a planned branch pair, when the box is on:
-;; the outline of every valve and label it holds (white) and the box
-;; (yellow), where cn-place-fittings and cn-box-frame will put them. vlen =
-;; cn-box-valve-len. Nothing is added to the drawing (the blocks are loaded
-;; before the loop).
-(defun cn-preview-fittings (plan fits labelOff vlen / frame fS fR)
-  ;; vlen nil (box off, or no valves in blocks.csv): no box, as when drawing
-  (if (and (= *cn-box* "1") vlen)
-    (progn
-      (setq frame (cn-box-frame plan)
-            fS    (cn-place-fittings "S" (car plan) nil fits labelOff
-                    (angle (last (cadr plan)) (last (car plan))) nil
-                    (list (nth 3 frame) vlen))
-            fR    (cn-place-fittings "R" (cadr plan) nil fits labelOff
-                    (angle (last (car plan)) (last (cadr plan))) nil
-                    (list (nth 4 frame) vlen)))
-      (foreach q (append (cadddr fS) (cadddr fR)) (cn-draw-poly q 7))
-      (cn-draw-poly (car frame) 2)
-    )
+;; Preview of a plan: supply green, return red, box outline yellow (if any)
+(defun cn-preview-plan (plan brow)
+  (cn-draw-path (car plan) 3)
+  (cn-draw-path (cadr plan) 1)
+  (if (caddr plan)
+    (cn-draw-poly (cn-rect-pts (car (caddr plan)) (cadr (caddr plan))
+                               (* 0.5 (nth 1 brow)) (* 0.5 (nth 2 brow)))
+                  2)
   )
 )
 
-;; Insert svc's fittings. Header-side fittings go along the first leg from the
-;; header; x-end / x-end-rev fittings go on the leg at the unit end.
-;; Size: the row's length_mm when given (length along the pipe, so scale =
-;; length / block length), else *cn-fit-len* * *cn-fit-scale*. Labels sit labelOff off the
-;; pipe axis (cn-label-offset), on the side facing outAng (the outer side of
-;; the supply/return pair, so the valves sit between the labels).
-;; doInsert nil (the preview): nothing is inserted or labelled, only where
-;; they would go is worked out. boxSpec (nearEdge vlen) when the BTU meter box
-;; is on: the x-center valves are vlen long and sit in the box, whose near
-;; edge is nearEdge from this pipe's header, the group centred on its middle;
-;; nil: they go from *cn-fit-start* as before.
-;; Returns (enames warning boxPts outlines): warning is "" or why a fitting
-;; didn't fit / load; boxPts = outline points of the header-side fittings and
-;; their labels; outlines = their corner lists, one per fitting / label (preview).
-(defun cn-place-fittings (svc path layer fits labelOff outAng doInsert boxSpec / hp np ang legLen
-                            cursor out warn s ext axis rev blkLen start width ins rot o tp tn angEnd
-                            endUsed endStart lbl g boxPts ctr lAng base corners outlines vlen nV kV
-                            grpStart)
-  (setq hp      (last path)
-        np      (nth (- (length path) 2) path)
-        ang     (angle hp np)
-        legLen  (distance hp np)
-        tp      (car path)                ; unit end
+;; --------------------------------------------------------------------------
+;; Flow arrows
+;; --------------------------------------------------------------------------
+
+;; Geometry of arrow row ft: (ext scale blkLen), or a warning string when the
+;; block can't be loaded or has no length along X
+(defun cn-fit-geom (ft / ext blkLen)
+  (cond
+    ((not (cn-ensure-block (cadr ft) (caddr ft)))
+     (strcat "block " (cadr ft) " not found; "))
+    (T
+     (setq ext    (cn-block-ext (cadr ft))
+           blkLen (- (caddr ext) (car ext)))
+     (if (<= blkLen 1e-9)
+       (strcat "block " (cadr ft) " has no measurable length; ")
+       (list ext (/ (if (nth 4 ft) (nth 4 ft) *cn-fit-len*) blkLen) blkLen)))
+  )
+)
+
+;; Insert svc's flow arrows on the leg at the unit end of path (unit end
+;; first): x-end = tip on the unit end pointing at the unit, x-end-rev = tail
+;; on the unit end pointing back to the header; further rows follow toward the
+;; header, *cn-fit-gap* apart. Each insert is added to *cn-pending*.
+;; Returns (enames warning).
+(defun cn-place-fittings (svc path layer fits / tp tn angEnd endUsed endStart out warn g ext s rev
+                            rot ins o)
+  (setq tp      (car path)
         tn      (cadr path)
-        angEnd  (angle tn tp)             ; direction pointing at the unit
-        cursor  0.0
+        angEnd  (angle tn tp)
         endUsed 0.0
-        warn    ""
-        vlen    (cadr boxSpec)
-        nV      (cn-valve-count fits svc)
-        kV      0)
-  ;; BTU meter box: this pipe's valve group (nV valves, gaps between) centred
-  ;; on the box's middle
-  (if (and boxSpec vlen)
-    (setq grpStart (+ (car boxSpec)
-                      (* 0.5 (- *cn-box-len* (+ (* nV vlen) (* (max 0 (1- nV)) *cn-fit-gap*))))))
-  )
+        warn    "")
   (foreach ft fits
-    ;; valve slot in the box: every valve row counts, loaded or not, so a
-    ;; missing block leaves its slot empty instead of shifting the others
-    (if (and (= (car ft) svc) (wcmatch (cadddr ft) "x-center*")) (setq kV (1+ kV)))
     (if (= (car ft) svc)
-      (if (not (listp (setq g (cn-fit-geom ft vlen))))
+      (if (not (listp (setq g (cn-fit-geom ft))))
         (setq warn (strcat warn g))
         (progn
-          (setq ext    (car g)
-                s      (cadr g)
-                blkLen (caddr g)
-                axis   (cadddr ft)
-                rev    (wcmatch axis "*-rev")
-                width  (* s blkLen))
-          (cond
-            ;; y-base / y-tip: vertical symbol, base (or +Y tip) on the header
-            ((wcmatch axis "y-*")
-             (setq ins    (if (= axis "y-tip") (polar hp ang width) hp)
-                   rot    (if (= axis "y-tip") (+ ang (* 0.5 pi)) (- ang (* 0.5 pi)))
-                   cursor (max cursor (+ width *cn-fit-gap*))))
-            ;; x-end: tip (maxX) at the unit end, pointing at the unit;
-            ;; x-end-rev: tail (minX) at the unit end, pointing back to the header.
-            ;; Further x-end rows follow toward the header, *cn-fit-gap* apart.
-            ((wcmatch axis "x-end*")
-             (setq endStart (if (> endUsed 0.0) (+ endUsed *cn-fit-gap*) 0.0)
-                   rot      (if rev (+ angEnd pi) angEnd)
-                   ins      (if rev
-                              (polar tp angEnd (- (* s (car ext)) endStart))
-                              (polar tp angEnd (- (+ endStart (* s (caddr ext))))))
-                   endUsed  (+ endStart width)))
-            ;; x-head: near edge at the cursor (0 = header); x-center: near edge
-            ;; at max(cursor, *cn-fit-start*), or its slot in the BTU meter box.
-            ;; -rev: rotated 180 deg.
-            (T
-             (setq start  (cond
-                            ((wcmatch axis "x-head*") cursor)
-                            ((and boxSpec vlen)
-                             (+ grpStart (* (1- kV) (+ vlen *cn-fit-gap*))))
-                            (T (max cursor *cn-fit-start*)))
-                   ins    (polar hp ang (+ start (* s (if rev (caddr ext) (- (car ext))))))
-                   rot    (if rev (+ ang pi) ang)
-                   cursor (+ start width *cn-fit-gap*)))
-          )
-          (setq o (if doInsert
-                    (vl-catch-all-apply 'vla-InsertBlock
-                      (list (cn-ms) (vlax-3d-point (list (car ins) (cadr ins) 0.0))
-                            (cadr ft) s s s rot))))
-          (if (and doInsert (vl-catch-all-error-p o))
+          (setq ext      (car g)
+                s        (cadr g)
+                rev      (wcmatch (cadddr ft) "*-rev")
+                endStart (if (> endUsed 0.0) (+ endUsed *cn-fit-gap*) 0.0)
+                rot      (if rev (+ angEnd pi) angEnd)
+                ins      (if rev
+                           (polar tp angEnd (- (* s (car ext)) endStart))
+                           (polar tp angEnd (- (+ endStart (* s (caddr ext))))))
+                endUsed  (+ endStart (* s (caddr g)))
+                o        (vl-catch-all-apply 'vla-InsertBlock
+                           (list (cn-ms) (vlax-3d-point (list (car ins) (cadr ins) 0.0))
+                                 (cadr ft) s s s rot)))
+          (if (vl-catch-all-error-p o)
             (setq warn (strcat warn "insert " (cadr ft) " failed; "))
             (progn
-              (if doInsert
-                (progn
-                  (vl-catch-all-apply 'vla-put-Layer (list o layer))
-                  (setq out          (cons (vlax-vla-object->ename o) out)
-                        *cn-pending* (cons (car out) *cn-pending*)))   ; rolled back on error
-              )
-              (setq corners (mapcar '(lambda (p) (cn-xform p ins s rot))
-                                    (list (list (car ext) (cadr ext)) (list (caddr ext) (cadr ext))
-                                          (list (caddr ext) (cadddr ext)) (list (car ext) (cadddr ext)))))
-              (if (not (wcmatch axis "x-end*"))
-                (setq boxPts   (append corners boxPts)
-                      outlines (cons corners outlines))
-              )
-              (if (nth 5 ft)
-                (progn
-                  ;; symbol centre from the block extents (attributes don't shift
-                  ;; it), projected onto the pipe axis so labelOff is measured
-                  ;; from the pipe even for a symbol drawn off-centre
-                  (setq ctr  (cn-xform (list (* 0.5 (+ (car ext) (caddr ext)))
-                                             (* 0.5 (+ (cadr ext) (cadddr ext))))
-                                       ins s rot)
-                        lAng (if (wcmatch axis "x-end*") angEnd ang)
-                        base (if (wcmatch axis "x-end*") tp hp)
-                        ctr  (polar base lAng
-                                    (+ (* (- (car ctr) (car base)) (cos lAng))
-                                       (* (- (cadr ctr) (cadr base)) (sin lAng))))
-                        lbl  (if doInsert
-                               (cn-make-label (nth 5 ft) ctr lAng labelOff outAng)
-                               (list nil (caddr (cn-label-geom (nth 5 ft) ctr lAng labelOff outAng)))))
-                  (if lbl
-                    (progn
-                      (if (car lbl)
-                        (setq out          (cons (car lbl) out)
-                              *cn-pending* (cons (car lbl) *cn-pending*)))
-                      (if (not (wcmatch axis "x-end*"))
-                        (setq boxPts   (append (cadr lbl) boxPts)
-                              outlines (cons (cadr lbl) outlines)))
-                    )
-                  )
-                )
-              )
-            )
+              (vl-catch-all-apply 'vla-put-Layer (list o layer))
+              (setq out          (cons (vlax-vla-object->ename o) out)
+                    *cn-pending* (cons (car out) *cn-pending*)))   ; rolled back on error
           )
         )
       )
     )
   )
-  ;; header-side fittings must fit on the first leg; on a straight branch they
-  ;; share it with the unit-end fittings. On an L-bend the unit-end fittings
-  ;; must fit on the unit-end leg.
-  (if (> (+ (- cursor *cn-fit-gap*)
-            (if (and (= (length path) 2) (> endUsed 0.0)) (+ endUsed *cn-fit-gap*) 0.0))
-         legLen)
-    (setq warn (strcat warn svc " fittings don't fit on the branch ("
-                       (rtos legLen 2 0) " long); "))
-  )
-  (if (and (> (length path) 2) (> endUsed (distance tp tn)))
-    (setq warn (strcat warn svc " unit-end fittings run past the bend ("
+  (if (> endUsed (+ (distance tp tn) 1e-6))
+    (setq warn (strcat warn svc " flow arrows run past the first bend ("
                        (rtos (distance tp tn) 2 0) " long); "))
   )
-  (list (reverse out) warn boxPts outlines)
+  (list (reverse out) warn)
+)
+
+;; Closed outline through pts drawn with grdraw (preview only)
+(defun cn-draw-poly (pts color)
+  (cn-draw-path (append pts (list (car pts))) color)
 )
 
 (princ)

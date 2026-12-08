@@ -1,6 +1,32 @@
 # ChwNet Branches: BTU meter box as one dynamic block, guide alignment, U tie-ins, clean-up
 
-Status: **approved 2026-12-08. Waiting for Andrew: commit the current work, then draw `ChwNet/blocks/BTU Meter Box.dwg` (spec below). Nothing built yet.**
+Status: **approved 2026-12-08; built and committed the same day (plain blocks instead of a dynamic block, below). chwnet suite 29/29 in ZWCAD; two autolisp-reviewer passes.**
+
+## Change (Andrew, 2026-12-08): one plain block file per size, no dynamic block
+This replaces C7, C8, C12 and the dynamic block spec. Everything else stands.
+- **Sizes** are listed in `ChwNet/blocks/box_sizes.csv`: `size,length,width,spacing,gap`. It starts with `600x400`, `500x400` and `800x500`.
+  - Pipe spacing = half the width (200, 200, 250). The dialog's Return offset follows the chosen size.
+  - Gap = length / 6 (100, 83.33, 133.33).
+- **Two files per size**, written by a generator: `ChwNet/blocks/BTU-BOX-<size>-A.dwg` (supply on +Y) and `-B.dwg` (supply on −Y). Flip uses B, so labels never come out mirrored. ChwNet loads them with `cn-ensure-block` (block name = file name).
+- **Block layout:**
+  - +X runs along the branch, from the header toward the unit. The base point is the box centre, midway between the pipe axes.
+  - Rectangle ±L/2 × ±W/2. Supply axis at ±spacing/2, return axis on the other side.
+  - Valve length = (L − 3 × gap) / 2, using today's rule. BM then BV on the return axis, one gap at each end and one between them. GV centred on the supply axis.
+  - Nested GV / BM / BV symbols come from the existing `ChwNet/blocks/*.dwg`.
+  - Labels GV / BM / BV sit on the outer side of each pipe (widest valve half-thickness + label height off the axis). They are W/8 high, shrunk so they end at the box edge (Andrew, after the first generator run). Results: 600x400 → 18.3, 500x400 → 26.4, 800x500 → 18.9.
+  - Everything is on layer 0, so the box takes the insert's layer. No pipe lines inside.
+- **Generator:** `tools/zwcad_test/make_btu_boxes.py`.
+  - It reads `box_sizes.csv` and drives ZWCAD over COM in a new blank drawing, the same way as `zwtest.py`.
+  - It loads ChwNet for `cn-ensure-block` / `cn-block-ext`, builds each block with entmake, and writes it with `-WBLOCK`.
+  - It closes the drawing without saving. Ask before each run.
+- **Dialog:**
+  - A **Box size** popup filled from `box_sizes.csv`. Return offset is shown from the chosen size and is no longer typed.
+  - The Gap / Fitting scale / label height / box length / width fields go (C11).
+- **Paired L-bend (Andrew 2026-12-08, after review):** when the supply L-bends past its header end, the return follows as a paired L. It steps one spacing toward the header, runs under the supply, and drops one spacing before the header end, so the drops sit side by side and the box goes on them.
+  - Refused (Flip / Skip) when the return would start on the header-end side, or when the return header doesn't reach the drop.
+  - A return alone past its header end keeps its own L-bend, with no box and a warning.
+  - A box that runs past the straight part of its legs is drawn with a warning (this restores the old "doesn't fit" check).
+- **BOQ (CHWNETEXPORT), Andrew 2026-12-08:** each BTU box near the sized network adds 1 GV to the supply fittings and 1 BM + 1 BV to the return fittings, as before. A `BTU meter box <size>` row per size is added too. Boxes are found by block name `BTU-BOX-*` on the box layer, within (box half-width + gap tolerance) of a pipe of that service.
 
 ## Context
 After several rounds of changes, the Branches tool (CHWNET → Branches...) still models each valve on its own: GV, BM and BV inserts from `blocks/blocks.csv`, labels made one by one, and a rectangle around them. On top of that sit two placement rules (box on / box off).
@@ -43,7 +69,7 @@ Nothing below is built yet. Phase 3 (ChwNet reading Rooms data) and the two BTU 
 2. **Routing (`cn_branch.lsp`).**
    - `cn-branch-plan` grows a guide branch: `cn-guide-cross` (where a header-perpendicular line through the terminal meets the guide polyline, reusing `cn-header-foot`-style segment maths and `cn-ent-segs` from `cn_graph.lsp`) and `cn-route-u` (C10).
    - It returns `(sPath rPath boxCentre boxAng side route)`, where route is `"straight"` / `"u"` / `"no_guide"`.
-   - `cn-paths-overlap-p` and the L-bend rule stay for header ends.
+   - The L-bend rule stays for header ends (replaced by the paired L, see below; `cn-paths-overlap-p` was removed as it can no longer fire).
 3. **Box (`cn_branch.lsp`).**
    - `cn-box-insert`: insert `BTU Meter Box` at the box centre, rotated along the header-side leg, on the box layer.
    - Then set `Size`, `Pipe spacing`, `Flip` through `vla-GetDynamicBlockProperties` and add the insert to `*cn-pending*`.
