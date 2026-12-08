@@ -6,7 +6,7 @@
 - `ship-tool` has `disable-model-invocation: true`: only Andrew starts it, with `/ship-tool`.
 - `git add` / `git commit` are not pre-approved, so each commit asks Andrew; workers and reviewers never commit.
 
-## Minimal workflow (on, Andrew 2026-12-08)
+## Minimal workflow (off, Andrew 2026-12-08)
 While on, delegation is optional, not required: it relaxes AGENTS.md "Delegation (orchestrator / worker)" and the rules below.
 - The main session does the work by default, like a plain Claude Code session. Use `lisp-worker`, `autolisp-reviewer` or built-in helpers only when you judge it worth it (e.g. a large mechanical copy, or a review of a risky diff).
 - A Delegation table is needed only in plans that actually delegate. The reviewer pass before commits is your call, not mandatory.
