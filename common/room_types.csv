@@ -7,6 +7,8 @@ Conference Room,meeting
 Training Room,meeting
 Prayer Room,meeting
 Clinic,medical_service
+MixedUse,general_service
+MixedUseDry,general_service
 Reception,lobby
 Lobby,lobby
 Lift Lobby,lobby
@@ -18,6 +20,7 @@ Pantry,kitchen
 Kitchen,kitchen
 Cafe,food_service
 Cafe&Restaurant,food_service
+F&B,food_service
 Restaurant,food_service
 Shop,retail
 Bedroom,residential
@@ -35,3 +38,4 @@ Lift,core
 Shaft,core
 Parking,parking
 Room,other
+Jewelery,service
