@@ -2,7 +2,9 @@
 
 CHWNET opens a DCL dialog, which SendCommand can't drive. Each case therefore:
   1. builds a small single-line network on layer ZWT_S (mm units) and, where
-     needed, HvacRoom-style room tags (MTEXT with ROOMTAG_DATA);
+     needed, Rooms rooms (a boundary with ROOM_DATA plus an HVAC view MTEXT,
+     built with the common/ct_room.lsp format) or an old HvacRoom tag
+     (ROOMTAG_DATA, which ChwNet no longer reads);
   2. stores terminals and settings the way the dialog would (cn-set-terminals,
      *cn-* globals);
   3. runs the same core as CHWNET's "Size + Tag" (cn-size-network) inside a
@@ -40,7 +42,7 @@ def edrc_mm(gpm):
 COMMON_SETUP = [
     '(zwt-layer "ZWT_S" 4 nil)',
     '(zwt-layer "ZWT_TAG" 2 nil)',
-    '(regapp "ROOMTAG_DATA")',
+    '(foreach a (quote ("ROOM_DATA" "ROOMVIEW_DATA" "TAGBNDRY_DATA" "BNDRYTAGS_DATA" "ROOMTAG_DATA")) (regapp a))',
     "(setq *cn-gap-tol* 100.0 *cn-match-rad* 1000.0 *cn-height* 100.0 *cn-prec* 1"
     ' *cn-pipe-unit* "mm" *cn-pipe-min-idx* 0 *cn-tag-layer* "ZWT_TAG" *cn-tag-tiein* "1"'
     ' *cn-mark-on* "0" *cn-mark-layer* "ZWT_MARK")',
@@ -65,11 +67,36 @@ def terminals(*terms):
     return "(cn-set-terminals '(%s))" % body
 
 
-def roomtag(var, x, y, gpm):
-    """HvacRoom-style tag (ROOMTAG_DATA v2: chwEn 1, gpm); its handle goes into var."""
+def room(var, x, y, gpm):
+    """Rooms room Room#1: a 2000 x 2000 boundary centred on (x, y) with ROOM_DATA
+    (HVAC section, CHW on, gpm marked manual so no calculation is needed) and an
+    HVAC view MTEXT at (x, y) linked to it. The view's handle goes into var, the
+    boundary's into var + "b"."""
+    return ("(progn (entmake (list '(0 . \"LWPOLYLINE\") '(100 . \"AcDbEntity\") '(8 . \"0\") "
+            "'(100 . \"AcDbPolyline\") '(90 . 4) '(70 . 1) "
+            "'(10 %(x0)s %(y0)s) '(10 %(x1)s %(y0)s) '(10 %(x1)s %(y1)s) '(10 %(x0)s %(y1)s))) "
+            "(setq zwt-rb (entlast)) "
+            "(ct-room-write zwt-rb (list (cons \"name\" \"Room#1\") (cons \"type\" \"Room\") "
+            "(cons \"raw_area\" 4e6) (cons \"area\" 4.0) "
+            "(cons \"hvac\" (list (cons \"chw_en\" T) (cons \"ton_factor\" 15.0) (cons \"gpm\" %(g)s) "
+            "(cons \"gpm_manual\" T) (cons \"pipe_en\" nil) (cons \"pipe_unit\" \"mm\") "
+            "(cons \"pipe_min_idx\" 0) (cons \"pipe_size\" \"\") (cons \"walls\" nil))) "
+            "(cons \"ff\" nil))) "
+            "(entmake (list '(0 . \"MTEXT\") '(100 . \"AcDbEntity\") '(8 . \"0\") '(100 . \"AcDbMText\") "
+            "'(10 %(x)s %(y)s 0.0) '(40 . 100.0) '(1 . \"Room#1\") "
+            "(list -3 (ct-view-xdata \"HVAC\" nil \"\" T nil)))) "
+            "(ct-bndry-link (entlast) zwt-rb) "
+            "(setq %(v)s (cdr (assoc 5 (entget (entlast)))) %(v)sb (cdr (assoc 5 (entget zwt-rb)))))"
+            % {"x0": float(x - 1000), "y0": float(y - 1000), "x1": float(x + 1000), "y1": float(y + 1000),
+               "x": float(x), "y": float(y), "g": float(gpm), "v": var})
+
+
+def oldtag(var, x, y, gpm):
+    """Old HvacRoom tag (ROOMTAG_DATA v2: chwEn 1, gpm), which ChwNet no longer
+    reads; its handle goes into var."""
     return ("(progn (entmake '((0 . \"MTEXT\") (100 . \"AcDbEntity\") (8 . \"0\") "
             "(100 . \"AcDbMText\") (10 %s %s 0.0) (40 . 100.0) (1 . \"ROOM\") "
-            "(-3 (\"ROOMTAG_DATA\" (1000 . \"Room#1\") (1000 . \"Room\") (1040 . 20.0) "
+            "(-3 (\"ROOMTAG_DATA\" (1000 . \"Old#1\") (1000 . \"Room\") (1040 . 20.0) "
             "(1070 . 1) (1040 . %s) (1040 . 15.0) (1070 . 1) (1000 . \"\"))))) "
             "(setq %s (cdr (assoc 5 (entget (entlast))))))"
             % (float(x), float(y), float(gpm), var))
@@ -191,11 +218,12 @@ CASES = [
         "log": {"read": {"duplicates": 1}, "tree": dict(BASIC_TREE, tags_placed=3)},
     },
     {
-        "id": "roomtag_shared",
-        "doc": "two terminals on one 30 gpm room tag share it (15 + 15)",
-        "setup": [roomtag("zwt-h1", 5000, 3000, 30),
+        "id": "room_shared",
+        "doc": "two terminals of one 30 gpm room share it (15 + 15), one picked on its HVAC tag, "
+               "the other on its boundary",
+        "setup": [room("zwt-h1", 5000, 3000, 30),
                   '(cn-set-terminals (list (list 3000.0 2100.0 zwt-h1 -1.0) '
-                  '(list 7000.0 2100.0 zwt-h1 -1.0)))',
+                  '(list 7000.0 2100.0 zwt-h1b -1.0)))',
                   line(3000, 0, 3000, 2000), line(7000, 0, 7000, 2000), line(0, 0, 7000, 0)],
         "input": RUN,
         "expect": {"new_count": 3, "new_type": "MTEXT"},
@@ -203,13 +231,29 @@ CASES = [
         "log": {"tree": dict(BASIC_TREE, tags_placed=3)},
     },
     {
-        "id": "roomtag_stale",
-        "doc": "a room tag's 2nd terminal reaches no pipe (erased branch): the connected one takes all 30 gpm",
-        "setup": [roomtag("zwt-h1", 5000, 3000, 30),
+        "id": "room_stale",
+        "doc": "a room's 2nd terminal reaches no pipe (erased branch): the connected one takes all 30 gpm",
+        "setup": [room("zwt-h1", 5000, 3000, 30),
                   '(cn-set-terminals (list (list 3000.0 2100.0 zwt-h1 -1.0) '
                   '(list 20000.0 20000.0 zwt-h1 -1.0)))',
                   line(3000, 0, 3000, 2000), line(0, 0, 3000, 0)],
         "input": RUN,
+        "expect": {"new_count": 1, "new_type": "MTEXT"},
+        "tags": [("50mm", 30.0)],
+        "log": {"tree": {"root_gpm": 30.0, "runs": 1, "terminals": 2,
+                         "terminals_unmatched": 1, "leaves_loaded": 1, "tags_placed": 1}},
+    },
+    {
+        "id": "old_tag_missing",
+        "doc": "a terminal on an old HvacRoom tag (ROOMTAG_DATA) is not read: missing, 0 gpm; the room "
+               "terminal's 30 gpm sizes the header",
+        "setup": [room("zwt-h1", 5000, 3000, 30), oldtag("zwt-o1", 9000, 9000, 40),
+                  '(cn-set-terminals (list (list 3000.0 2100.0 zwt-h1 -1.0) '
+                  '(list 20000.0 20000.0 zwt-o1 -1.0)))',
+                  line(3000, 0, 3000, 2000), line(0, 0, 3000, 0)],
+        "input": (RUN + '(progn (setq zwt-tf (cn-terminal-flows (cn-get-terminals))) '
+                  '(if (not (and (= (cadr zwt-tf) 1) (equal (cadr (cadr (car zwt-tf))) 0.0 1e-9))) '
+                  '(zwt-fail "old tag terminal not counted as missing with 0 gpm")) (princ))\n'),
         "expect": {"new_count": 1, "new_type": "MTEXT"},
         "tags": [("50mm", 30.0)],
         "log": {"tree": {"root_gpm": 30.0, "runs": 1, "terminals": 2,
@@ -279,6 +323,25 @@ GV_D, BTU_D, BV_D = 400.0, 300.0 + 89.3 * 200.0 / 161.3, 750.0      # insertion 
 THREE_HALF_PI = 4.7123889804
 
 
+def box_size(dx, dy, cx=None, cy=None):
+    """LISP check: exactly one box polyline on ZWT_VTAG whose extents are dx (X) by dy (Y),
+    centred on (cx, cy) when given."""
+    centre = ""
+    if cx is not None:
+        centre = ("(if (not (and (equal (* 0.5 (+ (apply 'max (mapcar 'car zwt-p)) (apply 'min (mapcar 'car zwt-p)))) %s 0.01) "
+                  "(equal (* 0.5 (+ (apply 'max (mapcar 'cadr zwt-p)) (apply 'min (mapcar 'cadr zwt-p)))) %s 0.01))) "
+                  "(zwt-fail \"BTU meter box centre is off\")) " % (float(cx), float(cy)))
+    return ("(progn (setq zwt-bx (ssget \"_X\" '((0 . \"LWPOLYLINE\") (8 . \"ZWT_VTAG\")))) "
+            "(if (not (and zwt-bx (= (sslength zwt-bx) 1))) (zwt-fail \"BTU meter box: expected one\") "
+            "(progn (setq zwt-p (mapcar 'cdr (vl-remove-if-not '(lambda (g) (= (car g) 10)) "
+            "(entget (ssname zwt-bx 0))))) "
+            "(setq zwt-dx (- (apply 'max (mapcar 'car zwt-p)) (apply 'min (mapcar 'car zwt-p))) "
+            "zwt-dy (- (apply 'max (mapcar 'cadr zwt-p)) (apply 'min (mapcar 'cadr zwt-p)))) "
+            "(if (not (and (equal zwt-dx %s 0.01) (equal zwt-dy %s 0.01))) "
+            "(zwt-fail (strcat \"BTU meter box \" (rtos zwt-dx 2 1) \" x \" (rtos zwt-dy 2 1) "
+            "\", expected %s x %s\"))) %s)) (princ))\n" % (float(dx), float(dy), dx, dy, centre))
+
+
 def branch(x, y, gpm, flip=False):
     """Terminal point, preview (Flip?) then Accept, Value, gpm."""
     return "%d,%d\n%s\n\n%s\n" % (x, y, "Flip\n" if flip else "", gpm)
@@ -297,24 +360,65 @@ def fittings(xs, xr, s_arrow=None, r_arrow=None, y=2000):
 CASES += [
     {
         "id": "branch_basic",
-        "doc": "Branches: perpendicular S/R branches, GV on the supply header, BTU + BV on return, valve box",
+        "doc": "Branches, BTU meter box off: perpendicular S/R branches, GV on the supply header, BTU + BV on return",
         "setup": HEADERS,
         "input": PICK_HEADERS + branch(3000, 2000, 10) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
+        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 2, 3000, 2000), ("ZWT_R", 2, 3480, 2000)],
         "inserts": fittings(3000, 3480),
-        "boxes": 1,
+        "boxes": 0,
         "label_x": [("GV", "<", 3000), ("BM", ">", 3480), ("BV", ">", 3480)],
         "log": {"branch": {"added": 1, "s_fittings": 2, "r_fittings": 3, "labels": 3,
                            "s_vertices": 2}},
+    },
+    {
+        "id": "branch_box_size",
+        # box on, 800 long x 1400 wide, gap 150: valve length (800 - 3 x 150) / 2 = 175.
+        # Nearer header = supply (y 0): box y 300..1100, x 2540..3940 (centre 3240, between
+        # the pipes at 3000 / 3480). Return group BM + gap + BV = 500 from y 450: BM 450..625,
+        # BV 775..950. GV centred: 612.5..787.5. Inserts: GV / BV symmetric (+87.5), BM base
+        # 89.3 of 161.3 from its near edge. Labels: auto height 1400 / 8 = 175.
+        "doc": "BTU meter box is the master: 800 x 1400 box 300 from the nearer header, valves 175 long "
+               "inside it, each pipe's group centred on the box middle, labels box width / 8",
+        "setup": HEADERS + ['(setq *cn-box* "1" *cn-box-len* 800.0 *cn-box-wid* 1400.0 *cn-vtag-height* 0.0)'],
+        "input": (PICK_HEADERS + branch(3000, 2000, 10) + "\n" + box_size(1400, 800, 3240, 700)
+                  + '(progn (setq zwt-lb (ssget "_X" (quote ((0 . "MTEXT") (8 . "ZWT_VTAG"))))) '
+                    '(if (not (and zwt-lb (= (sslength zwt-lb) 3) (vl-every (quote (lambda (i) '
+                    '(equal (cdr (assoc 40 (entget (ssname zwt-lb i)))) 175.0 1e-6))) (list 0 1 2)))) '
+                    '(zwt-fail "valve labels not 3 x height 175")) (princ))\n'),
+        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
+        "boxes": 1,
+        "inserts": [("CHW-FLOW-ARROW", "ZWT_S", 3000, 2000 - ARROW_S, THREE_HALF_PI),
+                    ("Gate Valve", "ZWT_S", 3000, 700.0, HALF_PI),
+                    ("CHW-FLOW-ARROW", "ZWT_R", 3480, 2000 - ARROW_R, HALF_PI),
+                    ("BTU Meter", "ZWT_R", 3480, 450.0 + 89.3 * 175.0 / 161.3, HALF_PI),
+                    ("Balancing Valve", "ZWT_R", 3480, 862.5, HALF_PI)],
+        "log": {"branch": {"added": 1, "box_fits": True}},
+    },
+    {
+        "id": "branch_box_small",
+        "doc": "BTU meter box 800 long x 200 wide: the pipes (480 apart) and labels reach outside, drawn anyway with the warning",
+        "setup": HEADERS + ['(setq *cn-box* "1" *cn-box-len* 800.0 *cn-box-wid* 200.0)'],
+        "input": PICK_HEADERS + branch(3000, 2000, 10) + "\n" + box_size(200, 800, 3240, 700),
+        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
+        "boxes": 1,
+        "log": {"branch": {"added": 1, "box_fits": False, "warning": "outside the BTU meter box"}},
+    },
+    {
+        "id": "branch_box_short",
+        "doc": "BTU meter box 300 long with 150 mm gaps has no room for 2 valves: Branches refuses, nothing drawn",
+        "setup": HEADERS + ['(setq *cn-box* "1" *cn-box-len* 300.0 *cn-box-wid* 400.0)'],
+        "input": BRANCHES,
+        "expect": {"new_count": 0},
+        "log": {"branch": {"added": 0}},
     },
     {
         "id": "branch_flip",
         "doc": "Flip puts the return branch on the other side of the supply point",
         "setup": HEADERS,
         "input": PICK_HEADERS + branch(3000, 2000, 10, flip=True) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
+        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 2, 3000, 2000), ("ZWT_R", 2, 2520, 2000)],
         "inserts": fittings(3000, 2520),
@@ -326,7 +430,7 @@ CASES += [
         "doc": "terminal past the supply header end: supply L-bends onto its end, return drops straight",
         "setup": [HEADERS[0], R_LONG],
         "input": PICK_HEADERS.replace("5000,-480", "12000,-480") + branch(12000, 2000, 10) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
+        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 2, 12480, 2000)],
         # supply unit-end leg runs along +X (12000 <- 10000): arrow at 12000 - 189.5*s, rot pi
@@ -339,7 +443,7 @@ CASES += [
         "doc": "L-bend + Flip: start points swap order vs. the header legs; labels still outside the pair",
         "setup": [HEADERS[0], R_LONG],
         "input": PICK_HEADERS.replace("5000,-480", "12000,-480") + branch(12000, 2000, 10, flip=True) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
+        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 2, 11520, 2000)],
         "inserts": fittings(10000, 11520, s_arrow=(12000 - ARROW_S, 2000.0, 3.1415926536)),
@@ -359,7 +463,7 @@ CASES += [
         "doc": "supply header broken at a valve, both pieces picked: straight drop onto the 2nd piece",
         "setup": [line(4072, 0, 10000, 0), line(0, 0, 4000, 0), HEADERS[1]],
         "input": BRANCHES + "2000,0\n7000,0\n\n5000,-480\n\n" + branch(6000, 2000, 10) + "\n",
-        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 5, "MTEXT": 3}},
+        "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
         "labels": ["BM", "BV", "GV"],
         "plines": [("ZWT_S", 2, 6000, 2000), ("ZWT_R", 2, 6480, 2000)],
         "inserts": fittings(6000, 6480),
@@ -370,7 +474,7 @@ CASES += [
         "doc": "units 500 mm apart: each return end takes its own unit's flow (stored return point)",
         "setup": HEADERS,
         "input": PICK_HEADERS + branch(3000, 2000, 10) + branch(3500, 2000, 20) + "\n" + RUN_R,
-        "expect": {"new_types": {"LWPOLYLINE": 6, "INSERT": 10, "MTEXT": 10}},
+        "expect": {"new_types": {"LWPOLYLINE": 4, "INSERT": 10, "MTEXT": 10}},
         "labels": ["BM", "BM", "BV", "BV", "GV", "GV"],
         "tags": [("50mm", 30.0), ("40mm", 20.0), ("32mm", 10.0), ("40mm", 20.0)],
         "log": {"runs": 2,
@@ -390,7 +494,7 @@ CASES += [
         "doc": "two branches, then sizing: tees found, flows from the stored terminals",
         "setup": HEADERS,
         "input": PICK_HEADERS + branch(3000, 2000, 10) + branch(7000, 2000, 20) + "\n" + RUN,
-        "expect": {"new_types": {"LWPOLYLINE": 6, "INSERT": 10, "MTEXT": 10}},
+        "expect": {"new_types": {"LWPOLYLINE": 4, "INSERT": 10, "MTEXT": 10}},
         "labels": ["BM", "BM", "BV", "BV", "GV", "GV"],
         "tags": [("50mm", 30.0), ("40mm", 20.0), ("32mm", 10.0), ("40mm", 20.0)],
         "log": {"runs": 2,
@@ -410,7 +514,7 @@ CASES += [
     },
     {
         "id": "branch_no_box",
-        "doc": "Box valves off: same branch, no box polyline",
+        "doc": "BTU meter box off (explicit): same branch, no box polyline",
         "setup": HEADERS + ['(setq *cn-box* "0")'],
         "input": PICK_HEADERS + branch(3000, 2000, 10) + "\n",
         "expect": {"new_types": {"LWPOLYLINE": 2, "INSERT": 5, "MTEXT": 3}},
@@ -430,7 +534,8 @@ COMMON_SETUP += [
     '(zwt-layer "ZWT_VTAG" 3 nil)',
     '(setq *cn-s-layer* "ZWT_S" *cn-r-layer* "ZWT_R" *cn-ret-offset* 480.0'
     ' *cn-fit-scale* 1.0 *cn-fit-start* 300.0 *cn-fit-gap* 150.0'
-    ' *cn-vtag-layer* "ZWT_VTAG" *cn-vtag-height* 50.0 *cn-box* "1" *cn-box-pad* 0.0)',
+    ' *cn-vtag-layer* "ZWT_VTAG" *cn-vtag-height* 50.0 *cn-box* "0"'
+    ' *cn-box-len* 600.0 *cn-box-wid* 400.0)',
 ]
 
 # --------------------------------------------------------------------------
@@ -450,7 +555,7 @@ CASES += [
         "input": PICK_HEADERS + branch(3000, 2000, 10) + branch(7000, 2000, 20) + "\n"
                  + '(progn (cn-log-begin "CHWNETEXPORT" nil) (setq zwt-boq (cn-export-boq "%s" '
                    "(list 0.0 0.0) (list 0.0 -480.0))) (cn-log-end \"done\" nil) (princ))\n" % BOQ_LISP,
-        "expect": {"new_types": {"LWPOLYLINE": 6, "INSERT": 10, "MTEXT": 6}},
+        "expect": {"new_types": {"LWPOLYLINE": 4, "INSERT": 10, "MTEXT": 6}},
         "boq": {
             "pipes": [("Supply", "32mm", 2.00, 1), ("Supply", "40mm", 6.00, 2),
                       ("Supply", "50mm", 3.00, 1), ("Supply", "no flow", 3.00, 1),
@@ -617,8 +722,13 @@ def check_branch_log(exp, events):
     if len(undone) != exp.get("undone", 0):
         fails.append("BRANCH_UNDONE x%d, expected %d" % (len(undone), exp.get("undone", 0)))
     for a in added:
-        if a.get("warning"):
+        want_warn = exp.get("warning", "")
+        if want_warn and want_warn not in (a.get("warning") or ""):
+            fails.append("BRANCH_ADDED warning %r, expected one with %r" % (a.get("warning"), want_warn))
+        elif not want_warn and a.get("warning"):
             fails.append("BRANCH_ADDED warning %r" % a.get("warning"))
+        if "box_fits" in exp and a.get("box_fits") != exp["box_fits"]:
+            fails.append("BRANCH_ADDED box_fits = %r, expected %r" % (a.get("box_fits"), exp["box_fits"]))
         for k in ("s_fittings", "r_fittings", "labels", "s_vertices", "r_vertices", "side"):
             if k in exp and a.get(k) != exp[k]:
                 fails.append("BRANCH_ADDED %s = %r, expected %r" % (k, a.get(k), exp[k]))

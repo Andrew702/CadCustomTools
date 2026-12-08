@@ -148,7 +148,7 @@
                 loads (cons (cons (caddr c) (cadr c)) loads))   ; (leaf . flow index)
         )
       )
-      ;; a room tag's GPM is shared by its terminals connected here only;
+      ;; a room's GPM is shared by its terminals connected here only;
       ;; typed flows (key "") are not shared
       (setq loads
         (mapcar '(lambda (ld / fl key)

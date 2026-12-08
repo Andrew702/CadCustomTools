@@ -26,9 +26,10 @@
 (if (not (boundp '*cn-fit-start*))  (setq *cn-fit-start*  300.0))  ; mm, header -> first inline fitting
 (if (not (boundp '*cn-fit-gap*))    (setq *cn-fit-gap*    150.0))  ; mm, clear gap between fittings
 (if (not (boundp '*cn-vtag-layer*))  (setq *cn-vtag-layer*  "CHWValveTags")) ; valve labels (GV/BM/BV)
-(if (not (boundp '*cn-vtag-height*)) (setq *cn-vtag-height* (getvar "TEXTSIZE")))
-(if (not (boundp '*cn-box*))        (setq *cn-box*        "1"))     ; box round the header-side valves
-(if (not (boundp '*cn-box-pad*))    (setq *cn-box-pad*    0.0))     ; mm, 0 = tight
+(if (not (boundp '*cn-vtag-height*)) (setq *cn-vtag-height* 0.0))   ; 0 = BTU meter box width / 8
+(if (not (boundp '*cn-box*))        (setq *cn-box*        "1"))     ; BTU meter box: the valves are placed inside it
+(if (not (boundp '*cn-box-len*))    (setq *cn-box-len*    600.0))   ; mm along the branch (> 0)
+(if (not (boundp '*cn-box-wid*))    (setq *cn-box-wid*    400.0))   ; mm across the supply/return pair (> 0)
 
 ;; Endpoints closer than this are the same node (drawing units, mm)
 (setq *cn-snap-tol* 1.0)
@@ -50,8 +51,8 @@
 )
 
 ;; Terminals: list of (x y tagHandle gpmOverride [rx ry])
-;;   tagHandle   "" when the flow was typed
-;;   gpmOverride typed flow, or -1.0 when the flow comes from the room tag
+;;   tagHandle   a Rooms tag or room boundary handle; "" when the flow was typed
+;;   gpmOverride typed flow, or -1.0 when the flow comes from the room
 ;;   rx ry       return branch start (Branches...); the return network matches
 ;;               this point instead of (x y)
 (defun cn-get-terminals () (cn-ldata-get "terminals"))

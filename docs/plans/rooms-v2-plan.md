@@ -1,6 +1,6 @@
 # Rooms V2.0: one room object, three tag views
 
-Status: **approved 2026-12-06. Phase 1 committed 2026-12-06 (rooms suite 11/11 in ZWCAD, two autolisp-reviewer passes). Phase 2 (ROOMSMIGRATE, cut to linked HVAC tags) written 2026-12-06 together with the phase 4 removal of HvacRoom / FireSprinkler / RoomTag (brought forward by Andrew); rooms suite 20/20 in ZWCAD; not committed. Next: Phase 3 (consumers).** Source of truth for the Rooms V2.0 decisions.
+Status: **approved 2026-12-06. Phase 1 committed 2026-12-06. Phase 2 (ROOMSMIGRATE, cut to linked HVAC tags) and the phase 4 removal of HvacRoom / FireSprinkler / RoomTag committed 2026-12-06 (1ef5b3d). Phase 3 started 2026-12-08 for ChwNet and CreateSimilar only; FloorModel deferred by Andrew. chwnet suite 29/29 in ZWCAD with the first BTU meter box change; the box-as-master change (2026-12-08) 30/30 in ZWCAD; not committed.** Source of truth for the Rooms V2.0 decisions.
 
 Phase 1 notes: while the old tools are still loaded, they refuse Rooms rooms. `ct-bndry-refuse-same` gives reason `rooms_room`; `ct-bndry-update` and `ct-bndry-replace` protect ROOM_DATA outlines. HVACROOM/ROOMTAG UPdate refuse a room outline, FFAPPEND skips Rooms tags, and TAGMIGRATE ignores room outlines. The ROOMS dialog shows the next number read-only (A7: no start-number override).
 
@@ -92,6 +92,13 @@ V2.0 replaces them with one **Rooms** tool (`rm-`), modelled on Revit:
    - FloorModel `fm_state` / `fm_model` / `fm_layers`: a space is a boundary with `ROOM_DATA`; the name comes from the room.
    - CreateSimilar `*cs-own-xdata-apps*`: add `ROOM_DATA` / `ROOMVIEW_DATA`.
    - Update `chwnet.py`, `createsimilar.py` and `floormodel.py`, the related skills, and `docs/plans/shaft-placement-plan.md` (space definition).
+   **Phase 3 decisions (Andrew, 2026-12-08):**
+   - ChwNet reads Rooms data only (A12); old ROOMTAG_DATA tags are not read.
+   - Terminals share a room's GPM by room: the stored handle (a tag or the boundary) is resolved to the room boundary at run time, and that handle is the share key.
+   - A terminal on an old HvacRoom tag counts as missing (0 gpm, red "room missing" marker, the run's missing warning), the same as an erased room; no separate ROOMSMIGRATE warning at run time. Picking an old tag in Terminals... / Branches... says to run ROOMSMIGRATE.
+   - A picked boundary is stored as one of the room's tags (HVAC, else AREA, else FF), the boundary only when the room has no tags: a tag survives ROOMS UPdate (Andrew, after review).
+   - FloorModel is left out of phase 3 for now ("ignore the floor model tool for now"); it still reads the old tag XDATA.
+   - CreateSimilar: ROOM_DATA / ROOMVIEW_DATA added to `*cs-own-xdata-apps*`; the old apps stay in the list for old drawings.
 4. **Removal** (done with Phase 2, 2026-12-06, see "Scope change" below). Delete `HvacRoom/`, `FireSprinkler/`, `RoomTag/` (including TagMigrate and FFUnappend) and their skills. Update the root README, AGENTS.md (tool list, prefixes, debug commands), the `cad-debug-analyzer` globs, `project-setup` and `common-runtime`. Remove `ct_bndry` functions nothing uses any more.
 
 ## Delegation

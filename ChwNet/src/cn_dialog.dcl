@@ -60,10 +60,11 @@ chwnet_dlg : dialog {
       : edit_box { key = "fit_start"; label = "First fitting from header (mm):"; edit_width = 8; }
       : edit_box { key = "fit_gap";   label = "Gap between fittings (mm):";      edit_width = 8; }
     }
-    : edit_box { key = "vtag_height"; label = "Valve label height:"; edit_width = 8; }
+    : edit_box { key = "vtag_height"; label = "Valve label height (0 = box width / 8):"; edit_width = 8; }
+    : toggle   { key = "box"; label = "BTU meter box (valves placed inside it)"; }
     : row {
-      : toggle   { key = "box";     label = "Box valves"; }
-      : edit_box { key = "box_pad"; label = "Box padding (mm):"; edit_width = 8; }
+      : edit_box { key = "box_len"; label = "Box length (mm):"; edit_width = 8; }
+      : edit_box { key = "box_wid"; label = "Box width (mm):";  edit_width = 8; }
     }
   }
 

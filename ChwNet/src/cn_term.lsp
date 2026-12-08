@@ -2,33 +2,40 @@
 ;;; ChwNet/src/cn_term.lsp - Terminals (branch ends) and their CHW flow
 ;;; ==========================================================================
 ;;; A terminal is a picked point (the supply connection of a unit) plus either
-;;; a HvacRoom room tag (ROOMTAG_DATA, flow read live at run time) or a typed
-;;; flow. Several terminals linked to one room tag share its GPM equally, but
-;;; only those that reach a pipe end in the network being sized (a terminal
-;;; left behind by an erased branch gets nothing): cn-size-network divides.
+;;; a Rooms room (the handle of one of its tags or of its boundary; the flow is
+;;; read live at run time from the room's ROOM_DATA through common/ct_room.lsp)
+;;; or a typed flow. Old HvacRoom tags (ROOMTAG_DATA) are not read: a terminal
+;;; on one counts as a missing room until ROOMSMIGRATE converts the tag (its
+;;; handle is kept, so the terminal finds the room again). Several terminals of
+;;; one room share its GPM equally, whichever tag or boundary each was picked
+;;; on, but only those that reach a pipe end in the network being sized (a
+;;; terminal left behind by an erased branch gets nothing): cn-size-network
+;;; divides.
 ;;; Each terminal loads the nearest open pipe end within *cn-match-rad* in the
 ;;; supply network and, separately, in the return network.
 
-;; Room tag CHW flow: GPM, 0.0 when CHW is off on the tag, nil if not a room tag
-(defun cn-roomtag-gpm (ent / xd)
-  (setq xd (cdr (assoc "ROOMTAG_DATA" (cdr (assoc -3 (entget ent '("ROOMTAG_DATA")))))))
+;; CHW flow of the Rooms room of ent (a tag of the room or its boundary): GPM,
+;; 0.0 when the room has no HVAC section or CHW is off, nil when ent is not
+;; part of a room (or its data can't be read)
+(defun cn-room-gpm (ent)
+  (ct-room-hvac-gpm ent)
+)
+
+;; Name of the room of ent with its floor prefix (e.g. "F1-Office#5", so rooms
+;; numbered per floor stay apart), "?" when its data can't be read, or ""
+(defun cn-room-name (ent / b d)
   (cond
-    ((null xd) nil)
-    ((< (length xd) 5) 0.0)
-    ((/= (cdr (nth 3 xd)) 1) 0.0)
-    (T (float (cdr (nth 4 xd))))
+    ((null (setq b (ct-room-of ent))) "")
+    ((setq d (ct-room-data b)) (ct-room-full-name d))
+    (T "?")
   )
 )
 
-(defun cn-roomtag-name (ent / xd)
-  (setq xd (cdr (assoc "ROOMTAG_DATA" (cdr (assoc -3 (entget ent '("ROOMTAG_DATA")))))))
-  (if xd (cdr (nth 0 xd)) "")
-)
-
-;; Terminal flows for a run: list of ((x y) gpm returnPt tagKey) and a warning
-;; count. gpm is the whole room tag GPM (cn-size-network shares it between the
-;; connected terminals of that tag); tagKey is the tag handle, "" for a typed
-;; flow (never shared). Returns (flows missingTags)
+;; Terminal flows for a run: list of ((x y) gpm returnPt roomKey) and a warning
+;; count. gpm is the whole room GPM (cn-size-network shares it between the
+;; connected terminals of that room); roomKey is the room boundary's handle, so
+;; terminals picked on different tags of one room share one flow; "" for a
+;; typed flow (never shared). Returns (flows missingRooms)
 (defun cn-terminal-flows (terms / out missing h e gpm key)
   (setq missing 0)
   (foreach tm terms
@@ -36,8 +43,8 @@
     (cond
       ((>= (cadddr tm) 0.0)
        (setq gpm (cadddr tm)))
-      ((and (/= h "") (setq e (handent h)) (entget e) (setq gpm (cn-roomtag-gpm e)))
-       (setq key (strcase h)))
+      ((and (/= h "") (setq e (handent h)) (entget e) (setq gpm (cn-room-gpm e)))
+       (setq key (strcase (ct-bndry-handle (ct-room-of e)))))
       (T
        (setq gpm 0.0 missing (1+ missing)))
     )
@@ -54,8 +61,8 @@
 ;; Persistent markers: real LINE / TEXT objects on *cn-mark-layer* (created
 ;; no-plot), tagged with XDATA CHWNET_MARK (1000 kind) (1000 svc), so zoom and
 ;; regen keep them and ChwNet only ever erases its own markers.
-;;   kind "T" terminal (svc ""): X + label, green = room tag, yellow = typed,
-;;        red = room tag missing
+;;   kind "T" terminal (svc ""): X + label, green = room, yellow = typed,
+;;        red = room missing (erased, or an old HvacRoom tag)
 ;;   kind "U" terminal reaching no pipe end (magenta X), "O" open pipe end
 ;;        without a terminal (red X), "L" loop edge (yellow line): per svc,
 ;;        replaced by each sizing run of that svc
@@ -159,7 +166,7 @@
 )
 
 ;; Rebuild the terminal markers: X + "room gpm" label per stored terminal.
-;; The label shows the room tag's whole GPM (shared between its connected
+;; The label shows the room's whole GPM (shared between its connected
 ;; terminals at sizing) or the typed flow.
 (defun cn-mark-terminals (terms / sz e gpm txt col)
   (cn-mark-erase '("T") nil)
@@ -173,10 +180,10 @@
            (setq col 2
                  txt (strcat (rtos (cadddr tm) 2 *cn-prec*) " gpm (typed)")))
           ((and (/= (caddr tm) "") (setq e (handent (caddr tm))) (entget e)
-                (setq gpm (cn-roomtag-gpm e)))
-           (setq txt (strcat (cn-roomtag-name e) " " (rtos gpm 2 *cn-prec*) " gpm")))
+                (setq gpm (cn-room-gpm e)))
+           (setq txt (strcat (cn-room-name e) " " (rtos gpm 2 *cn-prec*) " gpm")))
           (T
-           (setq col 1 txt "room tag missing"))
+           (setq col 1 txt "room missing"))
         )
         (cn-mark-x (list (car tm) (cadr tm)) (* 0.5 sz) col "T" "")
         (cn-mark-text (list (+ (car tm) (* 0.7 sz)) (+ (cadr tm) (* 0.2 sz)))
@@ -200,21 +207,38 @@
   (if best (car best) nil)
 )
 
-;; Ask for the flow of a terminal at WCS point wpt: a room tag, or a typed
-;; value with Value. Logs TERM_ADDED. Returns the terminal record
-;; (x y tagHandle gpmOverride), or nil when no flow was given.
+;; Entity a terminal of the room of ent stores: one of the room's tags (HVAC,
+;; else AREA, else FF), since a tag survives ROOMS UPdate moving the room onto
+;; a new boundary; the boundary itself only when the room has no tags
+(defun cn-room-key-ent (ent / b v)
+  (setq b (ct-room-of ent))
+  (cond
+    ((null b) ent)
+    ((ct-view-type ent) ent)
+    ((setq v (vl-some '(lambda (vt) (ct-room-view b vt)) '("HVAC" "AREA" "FF"))) v)
+    (T b)
+  )
+)
+
+;; Ask for the flow of a terminal at WCS point wpt: a Rooms room (pick one of
+;; its tags or its boundary), or a typed value with Value. A picked boundary is
+;; stored as one of its tags when it has one (cn-room-key-ent). Logs
+;; TERM_ADDED. Returns the terminal record (x y tagHandle gpmOverride), or nil
+;; when no flow was given.
 (defun cn-pick-flow (wpt / sel ent gpm kw)
   (while (and (null ent) (null kw))
     (setvar "ERRNO" 0)
     (initget "Value")
-    (setq sel (entsel "\nSelect the room tag for this terminal [Value] <Value>: "))
+    (setq sel (entsel "\nSelect the room (a tag or its boundary) for this terminal [Value] <Value>: "))
     (cond
       ((and (null sel) (= (getvar "ERRNO") 7))
        (princ "\nNothing selected."))
       ((or (null sel) (= sel "Value")) (setq kw "Value"))
-      ((null (cn-roomtag-gpm (car sel)))
-       (princ "\nThat is not a HvacRoom tag (no ROOMTAG_DATA)."))
-      (T (setq ent (car sel)))
+      ((null (cn-room-gpm (car sel)))
+       (princ (if (ct-xdata-items (car sel) "ROOMTAG_DATA")
+                "\nThat is an old HvacRoom tag. Convert it with ROOMSMIGRATE (Rooms) first."
+                "\nThat is not a Rooms room or one of its tags.")))
+      (T (setq ent (cn-room-key-ent (car sel))))
     )
   )
   (if (null ent)
@@ -228,8 +252,9 @@
       (cn-log-event "INFO" "TERM_ADDED"
         (list (cons "x" (car wpt)) (cons "y" (cadr wpt))
               (cons "tag_handle" (if ent (cdr (assoc 5 (entget ent))) ""))
-              (cons "room" (if ent (cn-roomtag-name ent) ""))
-              (cons "tag_gpm" (if ent (cn-roomtag-gpm ent) 0.0))
+              (cons "room_handle" (if ent (ct-bndry-handle (ct-room-of ent)) ""))
+              (cons "room" (if ent (cn-room-name ent) ""))
+              (cons "tag_gpm" (if ent (cn-room-gpm ent) 0.0))
               (cons "typed_gpm" (if gpm (float gpm) -1.0))))
       (list (float (car wpt)) (float (cadr wpt))
             (if ent (cdr (assoc 5 (entget ent))) "")
@@ -269,7 +294,7 @@
         removed   0
         dirty     T
         keepGoing T)
-  (princ (strcat "\n" (itoa (length terms)) " terminal(s) stored in this drawing (green = room tag, yellow = typed flow; markers on the marker layer)."))
+  (princ (strcat "\n" (itoa (length terms)) " terminal(s) stored in this drawing (green = room, yellow = typed flow, red = room missing; markers on the marker layer)."))
   (while keepGoing
     (if dirty (cn-mark-terminals terms))   ; persistent X + label, only after a change
     (setq dirty nil)

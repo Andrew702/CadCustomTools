@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; ChwNet.lsp - Entry Point & Module Loader for ChwNet (ZWCAD)
-;;; CHW network sizing: flows from HvacRoom room tags, summed leaf to root over
+;;; CHW network sizing: flows from Rooms rooms (ROOM_DATA), summed leaf to root over
 ;;; the single-line supply/return pipes, sized with EDRC-STD-H-PD-001.
 ;;; Its Branches... button draws supply/return branch tie-ins with their fittings.
 ;;; CHWNETEXPORT writes the pipe / fitting BOQ (CSV).
@@ -210,7 +210,8 @@
                 (cons "ret_offset" *cn-ret-offset*)
                 (cons "fit_scale" *cn-fit-scale*) (cons "fit_start" *cn-fit-start*)
                 (cons "fit_gap" *cn-fit-gap*)
-                (cons "box" (cn-log-bool (= *cn-box* "1"))) (cons "box_pad" *cn-box-pad*)))
+                (cons "box" (cn-log-bool (= *cn-box* "1")))
+                (cons "box_len" *cn-box-len*) (cons "box_wid" *cn-box-wid*)))
         (cond
           ((= rc 2) (cn-pick-terminals))
           ;; cn-branch-loop keeps branches (this command's local) up to date
@@ -225,7 +226,7 @@
           (setq tf    (cn-terminal-flows (cn-get-terminals))
                 flows (car tf))
           (if (> (cadr tf) 0)
-            (princ (strcat "\nWarning: " (itoa (cadr tf)) " terminal(s) link to a room tag that no longer exists (0 gpm)."))
+            (princ (strcat "\nWarning: " (itoa (cadr tf)) " terminal(s) link to no Rooms room (erased, or an old HvacRoom tag) (0 gpm)."))
           )
           (if (null flows)
             (progn
@@ -312,28 +313,36 @@
 )
 
 ;; Branches... (CHWNET dialog): pick both headers, then for each unit point
-;; preview the supply/return branches (Accept/Flip/Skip), pick the room tag or
-;; type the gpm, and draw both branches with their fittings, labels and valve
-;; box. Each branch is stored as a terminal. Runs inside the CHWNET log run;
+;; preview the supply/return branches (Accept/Flip/Skip), pick the room (a tag
+;; or its boundary) or type the gpm, and draw both branches with their fittings, labels and valve
+;; box (the BTU meter box, also in the preview). Each branch is stored as a terminal. Runs inside the CHWNET log run;
 ;; CHWNET's *error* removes a half-built branch (*cn-pending*). Accept / Undo
 ;; also update CHWNET's local branches count (dynamic scope), so an Esc here
 ;; still logs and reports the branches kept.
 ;; Returns (added undone skipped).
 (defun cn-branch-loop (/ fits labelOff heads pt wpt plan side kw keepGoing previewing
-                         term sEnt rEnt fS fR boxE lastRec terms added undone skipped left
-                         warn)
+                         term sEnt rEnt fS fR boxE boxF lastRec terms added undone skipped left
+                         warn vlen boxBad)
   (setq added 0 undone 0 skipped 0)
   (cn-ensure-layer *cn-vtag-layer*)
   (setq fits (cn-load-fittings))
   (if (null fits)
     (princ (strcat "\nWarning: no fittings in " *cn-root-dir* "blocks/blocks.csv; branches only."))
   )
-  (setq labelOff (cn-label-offset fits))
-  (if (and (= (getvar "TILEMODE") 0) (= (getvar "CVPORT") 1))
-    (progn
-      (princ "\nBranches work in model space: switch to the Model tab or into a viewport.")
-      (setq heads nil))
-    (setq heads (cn-pick-headers))
+  ;; BTU meter box on: valve length from the box (nil when off)
+  (setq vlen (cn-box-valve-len fits))
+  ;; load every fitting block now, so the preview never defines one
+  (foreach ft fits (cn-fit-geom ft vlen))
+  (setq labelOff (cn-label-offset fits vlen))
+  (cond
+    ((and vlen (<= vlen 0.0))
+     (princ (strcat "\nThe BTU meter box (" (rtos *cn-box-len* 2 0) " mm long) is too short for its valves with "
+                    (rtos *cn-fit-gap* 2 0) " mm gaps. Make it longer, or the gap smaller, in the CHWNET dialog."))
+     (setq heads nil boxBad T))
+    ((and (= (getvar "TILEMODE") 0) (= (getvar "CVPORT") 1))
+     (princ "\nBranches work in model space: switch to the Model tab or into a viewport.")
+     (setq heads nil))
+    (T (setq heads (cn-pick-headers)))
   )
   (redraw)
   (setq keepGoing (and heads T))
@@ -381,8 +390,12 @@
            (progn
              (cn-draw-path (car plan) 3)
              (cn-draw-path (cadr plan) 1)
+             ;; valves and labels (white) and the BTU meter box (yellow)
+             (cn-preview-fittings plan fits labelOff vlen)
              (initget "Accept Flip Skip")
-             (setq kw (getkword "\nSupply green, return red [Accept/Flip/Skip] <Accept>: "))
+             (setq kw (getkword (strcat "\nSupply green, return red"
+                                        (if (= *cn-box* "1") ", BTU meter box yellow" "")
+                                        " [Accept/Flip/Skip] <Accept>: ")))
              (cond
                ((= kw "Flip") (setq side (- side)))
                ((= kw "Skip") (setq previewing nil))
@@ -405,24 +418,25 @@
                  ;; cn-place-fittings adds each insert / label to *cn-pending*
                  ;; labels on the outer sides, judged where the legs meet their headers
                  ;; (an L-bend can swap the order of the start points)
+                 boxF         (if vlen (cn-box-frame plan))
                  fS           (cn-place-fittings "S" (car plan) *cn-s-layer* fits labelOff
-                                (angle (last (cadr plan)) (last (car plan))))
+                                (angle (last (cadr plan)) (last (car plan))) T
+                                (if boxF (list (nth 3 boxF) vlen)))
                  fR           (cn-place-fittings "R" (cadr plan) *cn-r-layer* fits labelOff
-                                (angle (last (car plan)) (last (cadr plan))))
-                 boxE         nil)
-           ;; valve box, square to the supply branch's header leg
-           (if (and (= *cn-box* "1") (append (caddr fS) (caddr fR)))
-             (setq boxE (cn-make-box (append (caddr fS) (caddr fR))
-                                     (angle (last (car plan))
-                                            (nth (- (length (car plan)) 2) (car plan)))
-                                     *cn-box-pad*)))
+                                (angle (last (car plan)) (last (cadr plan))) T
+                                (if boxF (list (nth 4 boxF) vlen)))
+                 boxE         (if boxF (cn-make-box (car boxF))))
            (setq *cn-pending* nil)
            (ct-undo-end)
            (cn-set-terminals (append (cn-get-terminals) (list term)))
            (cn-mark-terminals (cn-get-terminals))
            (setq lastRec (list (vl-remove nil (append (list sEnt rEnt boxE) (car fS) (car fR))) term)
                  added   (1+ added)
-                 warn    (strcat (cadr fS) (cadr fR)))
+                 warn    (strcat (cadr fS) (cadr fR)
+                                 (if (and boxF (not (cn-box-fits-p (append (caddr fS) (caddr fR)) boxF)))
+                                   (strcat "valves or labels reach outside the BTU meter box ("
+                                           (rtos *cn-box-len* 2 0) " x " (rtos *cn-box-wid* 2 0) "); ")
+                                   "")))
            (if (numberp branches) (setq branches (1+ branches)))   ; CHWNET's count
            (if (/= warn "")
              (princ (strcat "\nWarning: " warn))
@@ -445,6 +459,8 @@
                                      (cn-count-inserts (car fS)) (cn-count-inserts (car fR))))
                    (cons "label_offset" labelOff)
                    (cons "box_handle" (if boxE (cn-log-handle boxE) ""))
+                   (cons "box_fits" (cn-log-bool (or (null boxF) (cn-box-fits-p (append (caddr fS) (caddr fR)) boxF))))
+                   (cons "valve_len" vlen)
                    (cons "warning" warn)))
          )
          (setq skipped (1+ skipped))
@@ -454,9 +470,10 @@
   (redraw)
   (princ (strcat "\n" (itoa added) " branch(es) added."))
   (cn-log-event "INFO" "BRANCHES_DONE"
-    (list (cons "outcome" (if heads "done" "no_header"))
+    (list (cons "outcome" (cond (boxBad "box_too_short") (heads "done") (T "no_header")))
           (cons "added" added) (cons "undone" undone) (cons "skipped" skipped)
-          (cons "box" (cn-log-bool (= *cn-box* "1"))) (cons "box_pad" *cn-box-pad*)))
+          (cons "box" (cn-log-bool (= *cn-box* "1")))
+          (cons "box_len" *cn-box-len*) (cons "box_wid" *cn-box-wid*) (cons "valve_len" vlen)))
   (list added undone skipped)
 )
 

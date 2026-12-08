@@ -104,7 +104,7 @@
         fits  (cn-load-fittings)
         unitM (cn-unit-m))
   (if (> (cadr tf) 0)
-    (princ (strcat "\nWarning: " (itoa (cadr tf)) " terminal(s) link to a room tag that no longer exists (0 gpm)."))
+    (princ (strcat "\nWarning: " (itoa (cadr tf)) " terminal(s) link to no Rooms room (erased, or an old HvacRoom tag) (0 gpm)."))
   )
   (if (null unitM)
     (progn

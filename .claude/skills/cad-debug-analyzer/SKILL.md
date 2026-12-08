@@ -117,18 +117,18 @@ Invariants:
 Full list in the `create-similar` skill. Main checks:
 - `RUN_END.clayer_after == RUN_START.clayer` (sysvars restored).
 - Per pass: `CS_APPLY.count == CS_CREATE.count == len(CS_CREATE.handles)`; only the last `CS_CREATE` of a run may have `count == 0` or `cancelled == true`; `RUN_END.created_count == sum(CS_CREATE.count)`.
-- `xdata_mode == "None"` with `kind == "command"` → `CS_APPLY.xdata_apps` empty; `ThirdParty` never copies `ROOMTAG_DATA` / `FFSPRINKLER_DATA`.
+- `xdata_mode == "None"` with `kind == "command"` → `CS_APPLY.xdata_apps` empty; `ThirdParty` never copies `ROOM_DATA` / `ROOMVIEW_DATA` / `TAGBNDRY_DATA` / `BNDRYTAGS_DATA` or the old `ROOMTAG_DATA` / `FFSPRINKLER_DATA` / `ROOMAREA_DATA`.
 - `CS_PRESET` / `CS_APPLY` WARN: list `failed` names; a sysvar ZWCAD doesn't know (e.g. `CETRANSPARENCY`) is expected, a failed `Layer`/`TrueColor` is a bug.
 - `CS_FALLBACK_COPY` with `reason == "planned"`: a type whose phase isn't built yet (not a bug).
 - `CS_SKIPPED` (gradient hatch): the run has no `CS_CREATE`, `RUN_END.outcome == "skipped"`, `passes == 0`, `created_count == 0`. `CS_SOURCE.kind == "skip"` with an empty `cmd`.
 
 ### ChwNet (`tool == "ChwNet"`)
-Full event list in the `chwnet` skill. Branches (inside a CHWNET run): `BRANCHES_DONE.added` == number of `BRANCH_ADDED` since the previous `BRANCHES_DONE`; a `BRANCH_ADDED` with a non-empty `warning` means a fitting block was missing or the fittings ran past the first leg. CHWNETEXPORT runs: no tag is placed, updated or erased (`NET_TREE` tags all 0); `EXPORT_COMPLETE` `s_length_m` / `r_length_m` > 0 for each sized service. CHWNET runs, per service (`svc` `S` / `R`):
+Full event list in the `chwnet` skill. Branches (inside a CHWNET run): `BRANCHES_DONE.added` == number of `BRANCH_ADDED` since the previous `BRANCHES_DONE`; a `BRANCH_ADDED` with a non-empty `warning` means a fitting block was missing, the fittings ran past the first leg, or (with `box_fits` false) valves or labels reach outside the BTU meter box. With the box on, `valve_len` == (`box_len` - 3 x fit_gap) / 2 for the shipped blocks.csv (2 return valves); `BRANCHES_DONE` outcome `box_too_short` has no `BRANCH_ADDED`. CHWNETEXPORT runs: no tag is placed, updated or erased (`NET_TREE` tags all 0); `EXPORT_COMPLETE` `s_length_m` / `r_length_m` > 0 for each sized service. CHWNET runs, per service (`svc` `S` / `R`):
 1. `NET_TREE`: `abs(root_gpm - loaded_gpm) <= 1e-6`; `reached_edges == reached_nodes - 1`; `leaves_loaded <= leaves`; `terminals_unmatched <= terminals`; `tags_placed + tags_updated + tags_failed <= runs - unloaded_runs`; `leaves_loaded == terminals - terminals_unmatched`; `tags_failed > 0` = tags on a locked layer.
 2. `NET_TREE` `root_dist` far above `gap_tol`: the root pick missed the header. `loop_edges > 0`: a looped header (not sized).
 3. `NET_READ`: many `open_ends` with `bridged_pairs == 0` means the gap tolerance is below the drawing's symbol gaps.
 4. `RUN_SIZED`: `size` = smallest `*ct-pipe-table*` entry with `gpm <= maxGpm`, clamped by `pipe_min_idx` from `DIALOG_CLOSE`; `action` `placed`/`updated` has a `tag_handle`; `tiein_no_tag` is expected when `DIALOG_CLOSE.tag_tiein` is false.
-5. Flow lower than the room tag: several `TERM_ADDED` with the same `tag_handle` (stale terminals from erased branches; they now get 0 and count in `terminals_unmatched`). A service with `terminals_unmatched == terminals`: its root is on a disconnected header piece. See "Debugging recipes" in the `chwnet` skill.
+5. Flow lower than the room: several `TERM_ADDED` with the same `room_handle` (or `tag_handle` in logs before Rooms phase 3) (stale terminals from erased branches; they now get 0 and count in `terminals_unmatched`). A service with `terminals_unmatched == terminals`: its root is on a disconnected header piece. See "Debugging recipes" in the `chwnet` skill.
 
 ### FloorModel (`tool == "FloorModel"`)
 Full event list in the `floor-model` skill.
