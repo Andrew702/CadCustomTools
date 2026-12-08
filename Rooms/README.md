@@ -67,7 +67,7 @@ If you change these settings and press Pick Rooms or Set North, Rooms asks `Area
 
 The next room number is read from the drawing: the highest `Type#N` among the drawing's rooms plus 1 (case-insensitive). There are no session counters, so numbering continues correctly after a reload or in another drawing.
 
-A room type can have a manual **start number** N, set in the dialog's **Start Number** box or with `NUmber` at the pick prompt (`Auto` clears it, Enter keeps it). Rooms of that type are then numbered from N up, skipping numbers already used by a room of that type, so names never repeat: with `Office#1`-`#3` and `#7` in the drawing and start 5, the next rooms are `#5`, `#6`, `#8`. The start number is saved in the drawing per room type and stays until you clear it; UPdate (with Update keeps room name off) uses the same sequence.
+A room type can have a manual **start number** N, set in the dialog's **Start Number** box or with `NUmber` at the pick prompt (`Auto` clears it, Enter keeps it). The next room of that type is named `Type#N` even when a room already has that name, and the start number then moves up by one with each new room (Undo moves it back). For example, with `Office#1`-`#7` in the drawing and start 3, the next rooms are `#3`, `#4`, `#5`; ROOMSCHECK lists the repeated names as duplicates. The start number is saved in the drawing per room type and stays until you clear it; UPdate (with Update keeps room name off) uses the same sequence.
 
 ## HVAC and FF values
 

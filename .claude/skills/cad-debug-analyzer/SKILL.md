@@ -76,7 +76,7 @@ Invariants:
 - (j) ROOMSMIGRATE `MIGRATE_COMPLETE`: `migrated + would_migrate + stopped + failed == boundaries`, each count equals the number of `MIGRATE_ROOM` events of the run with that `result`, and `tag_count == unlinked + (sum of len(tag_handles))`. Report runs (`mode == "report"`) have `migrated == failed == 0`. `locked` is a stop reason (`stopped`, seen by Report too); `failed` means `write_failed` / `restore_failed` (always flag `restore_failed`).
 - (k) `MIGRATE_ROOM` `result == "migrated"` / `"would_migrate"` has exactly one `tag_handles` entry (two HVAC tags on one outline stop with `duplicate_hvac`). After a Migrate run the migrated tag keeps its handle and, in ZWCAD, carries `ROOMVIEW_DATA` (type HVAC) and no `ROOMTAG_DATA`.
 - (l) `MIGRATE_ROOM` with room fields: `area_m2` follows the drawing settings (invariant (a)); (b) holds when `gpm_manual == false`.
-- (m) After a successful `START_NUM_SET` with `start_num == N > 0` for a type, each later successful `ROOM_CREATED` of that `rtype` (case-insensitive) until the next `START_NUM_SET` for it has a `room_name` number `>= N`, and no two rooms of the type share a number.
+- (m) After a successful `START_NUM_SET` with `start_num == N > 0` for a type, the later successful `ROOM_CREATED` events of that `rtype` (case-insensitive), up to the next `START_NUM_SET` for it, have `room_name` numbers N, N+1, N+2, ... in order; a `ROOM_UNDONE` `action == "created"` of one of them gives its number back to the next room. Repeated names are expected here (ROOMSCHECK `duplicate_name`).
 
 ### SmartFilter (`tool == "SmartFilter"`)
 

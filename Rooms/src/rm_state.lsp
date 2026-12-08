@@ -117,7 +117,8 @@
 ;; --------------------------------------------------------------------------
 ;; Manual start numbers (vlax-ldata "CT_ROOMS" "start_nums"): an alist
 ;; ("<ROOM TYPE uppercase>" . N). A type with no entry is numbered
-;; automatically (highest + 1); with one, from N up, skipping used numbers.
+;; automatically (highest + 1); with one, the next room takes N even if that
+;; name exists, and N moves up per room (rm-start-num-step, rm_room.lsp).
 ;; --------------------------------------------------------------------------
 
 ;; The drawing's start-number alist (nil when none or malformed)
