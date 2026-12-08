@@ -11,18 +11,60 @@
 ;; Numbering (read from the drawing, no session counters)
 ;; --------------------------------------------------------------------------
 
-;; Next number for rtype: highest N among the drawing's rooms named
-;; "<rtype>#N" (case-insensitive) + 1, or 1
-(defun rm-next-num (rtype / up mx k)
-  (setq up (strcase rtype)
-        mx 0)
-  (foreach b (ct-room-all T)
-    (setq k (ct-room-sort-key (ct-room-name b)))
-    (if (and (nth 1 k) (= (nth 0 k) up))
-      (setq mx (max mx (nth 2 k)))
-    )
-  )
-  (1+ mx)
+;; Next number for rtype: with a start number set (rm_state.lsp) that
+;; number, even when a room already has it; otherwise the highest N among
+;; the drawing's rooms named "<rtype>#N" (case-insensitive) + 1, or 1
+(defun rm-next-num (rtype)
+  (rm-next-num-from rtype (rm-start-num-get rtype))
+)
+
+;; Next number for rtype counted from start (nil = automatic)
+(defun rm-next-num-from (rtype start / up mx k)
+  (if start
+    start
+    (progn
+      (setq up (strcase rtype)
+            mx 0)
+      (foreach b (ct-room-all T)
+        (setq k (ct-room-sort-key (ct-room-name b)))
+        (if (and (nth 1 k) (= (nth 0 k) up))
+          (setq mx (max mx (nth 2 k)))
+        )
+      )
+      (1+ mx)))
+)
+
+;; Number of a room name of rtype ("Clinic#5" -> 5), or nil
+(defun rm-name-num (rtype name / k)
+  (if (and (= (type rtype) 'STR) (= (type name) 'STR))
+    (progn
+      (setq k (ct-room-sort-key name))
+      (if (and (nth 1 k) (= (nth 0 k) (strcase rtype))) (nth 2 k))))
+)
+
+;; Move rtype's start number on after a room took it (step 1), or back after
+;; that room was undone (step -1). Does nothing when rtype has no start
+;; number or name is not the number next to it.
+(defun rm-start-num-step (rtype name step / st n)
+  (if (and (setq st (rm-start-num-get rtype))
+           (setq n (rm-name-num rtype name))
+           (= n (if (> step 0) st (1- st)))
+           (> (+ st step) 0))
+    (rm-start-num-set rtype (+ st step)))
+)
+
+;; NUmber at the ROOMS pick prompt: set or clear the start number of the
+;; current room type (saved in the drawing). Enter keeps it.
+(defun rm-prompt-start-num (/ rt cur n)
+  (setq rt  (if (= *rm-rtype* "") "Room" *rm-rtype*)
+        cur (rm-start-num-get rt))
+  (initget 6 "Auto")
+  (setq n (getint (strcat "\nStart number for " rt "# (Auto = highest + 1) [Auto] <"
+                          (if cur (itoa cur) "Auto") ">: ")))
+  (if n
+    (if (rm-start-num-save rt (if (= n "Auto") nil n) "prompt")
+      (princ (strcat "\nNext room: " rt "#" (itoa (rm-next-num rt))))))
+  (princ)
 )
 
 ;; --------------------------------------------------------------------------

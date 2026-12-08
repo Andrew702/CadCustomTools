@@ -30,8 +30,9 @@ Rooms V2.0: one room object per closed boundary, shown through up to three tags.
 
 ## Commands
 
-- `ROOMS` — Opens the dialog, then pick inside each room (or `S` to select a closed outline). The detected boundary is highlighted and a room is made on it: `Cafe#1`, area, and the sections and tags ticked in the dialog. At the pick prompt: `Select` / `Pick` switch between clicking inside a room and selecting a closed outline, `UPdate` re-measures an existing room, `Undo` undoes the last room or update of this pick session, `Dialog` returns to the dialog, Enter finishes.
+- `ROOMS` — Opens the dialog, then pick inside each room (or `S` to select a closed outline). The detected boundary is highlighted and a room is made on it: `Cafe#1`, area, and the sections and tags ticked in the dialog. At the pick prompt: `Select` / `Pick` switch between clicking inside a room and selecting a closed outline, `UPdate` re-measures an existing room, `NUmber` sets the start number of the current room type (see Numbering), `Undo` undoes the last room or update of this pick session, `Dialog` returns to the dialog, Enter finishes.
   - **Room Type** is a list filled from `common/room_types.csv` (edit it in Excel; read every time the dialog opens). A type not on the list can't be used for new rooms.
+  - **Start Number**: a manual start number for the selected Room Type, saved in the drawing (blank = automatic). `Next:` shows the name the next room gets.
   - **Show Tags on New Rooms**: Area tag / HVAC tag / FF tag. Ticked tags are stacked at the click point (Area and HVAC centred, FF below). Ticking HVAC or FF also gives the new room that section, filled from the dialog's **HVAC Defaults** / **FF Defaults**. With nothing ticked the room is made with no tag.
   - **Tag Options (new tags)**: constant text, multi-line, and whether the Area tag shows the area. Each tag keeps its own options afterwards.
   - **Layers**: one layer popup per tag type plus the **Boundary Layer** (local layers, default `<Current>`). **Fast Boundary** skips island detection.
@@ -65,6 +66,8 @@ If you change these settings and press Pick Rooms or Set North, Rooms asks `Area
 ## Numbering
 
 The next room number is read from the drawing: the highest `Type#N` among the drawing's rooms plus 1 (case-insensitive). There are no session counters, so numbering continues correctly after a reload or in another drawing.
+
+A room type can have a manual **start number** N, set in the dialog's **Start Number** box or with `NUmber` at the pick prompt (`Auto` clears it, Enter keeps it). Rooms of that type are then numbered from N up, skipping numbers already used by a room of that type, so names never repeat: with `Office#1`-`#3` and `#7` in the drawing and start 5, the next rooms are `#5`, `#6`, `#8`. The start number is saved in the drawing per room type and stays until you clear it; UPdate (with Update keeps room name off) uses the same sequence.
 
 ## HVAC and FF values
 

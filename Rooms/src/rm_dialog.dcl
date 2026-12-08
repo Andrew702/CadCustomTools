@@ -26,6 +26,16 @@ rooms_dlg : dialog {
             edit_width = 10;
           }
         }
+        : row {
+          : edit_box {
+            key = "start_num";
+            label = "Start Number:";
+            edit_width = 8;
+          }
+          : text {
+            value = "blank = automatic (highest + 1)";
+          }
+        }
       }
 
       : boxed_column {

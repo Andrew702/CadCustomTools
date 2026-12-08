@@ -163,8 +163,10 @@
             data  (rm-room-new-data name rtype (car detRes) withH withF walls)
             ok    (ct-room-write b data))
       (if ok
-        (setq vtypes (append (if (= *rm-show-area-v* "1") '("AREA")) (if withH '("HVAC")) (if withF '("FF")))
-              views  (rm-views-place b data (cadr detRes) vtypes))
+        (progn
+          (rm-start-num-step rtype name 1)
+          (setq vtypes (append (if (= *rm-show-area-v* "1") '("AREA")) (if withH '("HVAC")) (if withF '("FF")))
+                views  (rm-views-place b data (cadr detRes) vtypes)))
       )
       (rm-log-event (if ok "INFO" "ERROR") "ROOM_CREATED"
         (append
@@ -189,15 +191,17 @@
 ;; Undo a new room: its tags go, its data goes, and the boundary too when
 ;; this pick made it. Returns T, or nil when the room data couldn't be
 ;; removed (locked layer; the caller keeps the record so Undo can retry).
-(defun rm-undo-new (rec / b h ok)
-  (setq b (nth 1 rec)
-        h (rm-log-handle b))
+(defun rm-undo-new (rec / b h ok data)
+  (setq b    (nth 1 rec)
+        h    (rm-log-handle b)
+        data (ct-room-data b))
   (foreach v (nth 3 rec)
     (if (entget v) (progn (ct-bndry-unlink v) (entdel v)))
   )
   (setq ok (ct-room-strip b))
   (if ok
     (progn
+      (if data (rm-start-num-step (ct-room-get data "type") (ct-room-get data "name") -1))
       (ct-bndry-drop-if-orphan b (nth 2 rec))
       (if (entget b) (redraw b 4)))
   )
@@ -254,6 +258,8 @@
                    (cons "old_erased"       (rm-log-bool (and mv (nth 4 mv))))
                    (cons "success"          (rm-log-bool rec)))
              (rm-room-log-fields newData)))
+         (if (and rec (/= (ct-room-get data "name") (ct-room-get newData "name")))
+           (rm-start-num-step (ct-room-get newData "type") (ct-room-get newData "name") 1))
          (if rec
            (princ (strcat "\nUpdated: " (rm-room-status newData)
                           (if (/= (ct-room-get data "name") (ct-room-get newData "name"))
@@ -268,9 +274,10 @@
 )
 
 ;; Undo an update. Returns T when the room is back as it was.
-(defun rm-undo-update (rec / oldB newB ok)
+(defun rm-undo-update (rec / oldB newB ok cur)
   (setq oldB (nth 1 rec)
-        newB (nth 2 rec))
+        newB (nth 2 rec)
+        cur  (ct-room-data newB))
   (if (equal oldB newB)
     (setq ok (rm-room-save oldB (nth 3 rec)))
     (progn
@@ -283,6 +290,8 @@
       )
     )
   )
+  (if (and ok cur (/= (ct-room-get cur "name") (ct-room-get (nth 3 rec) "name")))
+    (rm-start-num-step (ct-room-get cur "type") (ct-room-get cur "name") -1))
   (rm-log-event (if ok "INFO" "WARN") "ROOM_UNDONE"
     (list (cons "action" "updated") (cons "bndry_handle" (rm-log-handle oldB))
           (cons "success" (rm-log-bool ok))))
@@ -376,20 +385,20 @@
              (cond
                ((and updMode (= pickMode "select"))
                 (setvar "ERRNO" 0)
-                (initget "Pick New Undo Dialog")
-                (setq inp (entsel "\nUPDATE - select the new closed outline of the room [Pick/New/Undo/Dialog] <Done>: ")))
+                (initget "Pick New NUmber Undo Dialog")
+                (setq inp (entsel "\nUPDATE - select the new closed outline of the room [Pick/New/NUmber/Undo/Dialog] <Done>: ")))
                (updMode
-                (initget "Select New Undo Dialog")
-                (setq inp (getpoint "\nUPDATE - pick inside the room [Select/New/Undo/Dialog] <Done>: ")))
+                (initget "Select New NUmber Undo Dialog")
+                (setq inp (getpoint "\nUPDATE - pick inside the room [Select/New/NUmber/Undo/Dialog] <Done>: ")))
                ((= pickMode "select")
                 (setvar "ERRNO" 0)
-                (initget "Pick UPdate Undo Dialog")
+                (initget "Pick UPdate NUmber Undo Dialog")
                 (setq inp (entsel (strcat "\nSelect closed outline for " *rm-rtype* "#"
-                                          (itoa (rm-next-num *rm-rtype*)) " [Pick/UPdate/Undo/Dialog] <Done>: "))))
+                                          (itoa (rm-next-num *rm-rtype*)) " [Pick/UPdate/NUmber/Undo/Dialog] <Done>: "))))
                (T
-                (initget "Select UPdate Undo Dialog")
+                (initget "Select UPdate NUmber Undo Dialog")
                 (setq inp (getpoint (strcat "\nPick inside room for " *rm-rtype* "#"
-                                            (itoa (rm-next-num *rm-rtype*)) " [Select/UPdate/Undo/Dialog] <Done>: "))))
+                                            (itoa (rm-next-num *rm-rtype*)) " [Select/UPdate/NUmber/Undo/Dialog] <Done>: "))))
              )
              (cond
                ((= inp "Select") (setq pickMode "select")
@@ -401,6 +410,7 @@
                 (princ (strcat "\nUpdate mode: pick the room's new outline, then the room ("
                                (if (= *rm-upd-keep-name* "1") "names kept" "renamed to the next number")
                                "). New = back to new rooms.")))
+               ((= inp "NUmber") (rm-prompt-start-num))
                ((= inp "New") (setq updMode nil)
                 (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" pickMode) (cons "update" (rm-log-bool nil)))))
                ;; Undo first; the undo itself erases an outline this pick made

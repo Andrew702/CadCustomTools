@@ -5,7 +5,9 @@
 ;;; new views; a room keeps the inputs it was calculated with (ROOM_DATA).
 ;;; The area conversion is one setting per drawing, stored with vlax-ldata
 ;;; under "CT_ROOMS" (rm-area-load / rm-area-save). Room numbers are read
-;;; from the drawing (rm-next-num in rm_room.lsp), so there are no counters.
+;;; from the drawing (rm-next-num in rm_room.lsp), so there are no counters;
+;;; a room type can have a manual start number, also saved in the drawing
+;;; (rm-start-num-get / rm-start-num-set).
 
 ;; Room type and text size for new views
 (if (not *rm-rtype*)  (setq *rm-rtype*  "Cafe"))
@@ -56,6 +58,7 @@
 ;; Dialog / edit scratch globals
 ;; *rm-dlg-layers* *rm-dlg-rtype-rows* *rm-dlg-rtypes* : ROOMS dialog lists
 ;; *rm-dlg-next* : next room name shown in the ROOMS dialog (preview)
+;; *rm-dlg-starts* *rm-dlg-start-rt* : Start Number edits per type (ROOMS dialog)
 ;; *rm-dlg-id*   : open ROOMS dialog id (unloaded by c:ROOMS's *error*)
 ;; *rm-edit-dlg-id* *rm-edit-result* *rm-edit-rtypes* *rm-edit-bndry* *rm-edit-ctx* : ROOMSEDIT
 
@@ -109,6 +112,51 @@
        (rm-ldata-put "bias"       (float *rm-bias*))
        (rm-ldata-put "round_mode" *rm-round-mode*)
        (rm-ldata-put "prec"       *rm-prec*))
+)
+
+;; --------------------------------------------------------------------------
+;; Manual start numbers (vlax-ldata "CT_ROOMS" "start_nums"): an alist
+;; ("<ROOM TYPE uppercase>" . N). A type with no entry is numbered
+;; automatically (highest + 1); with one, from N up, skipping used numbers.
+;; --------------------------------------------------------------------------
+
+;; The drawing's start-number alist (nil when none or malformed)
+(defun rm-start-nums (/ v)
+  (setq v (rm-ldata-get "start_nums"))
+  (if (and v (listp v)
+           (vl-every '(lambda (e) (and (= (type e) 'LIST) (= (type (car e)) 'STR)
+                                       (= (type (cdr e)) 'INT) (> (cdr e) 0)))
+                     v))
+    v
+    nil)
+)
+
+;; Start number of rtype, or nil (automatic)
+(defun rm-start-num-get (rtype / e)
+  (if (setq e (assoc (strcase rtype) (rm-start-nums))) (cdr e))
+)
+
+;; Set (n > 0) or clear (n nil) the start number of rtype in the drawing.
+;; Returns T when saved.
+(defun rm-start-num-set (rtype n / up lst)
+  (setq up  (strcase rtype)
+        lst (vl-remove-if '(lambda (e) (= (car e) up)) (rm-start-nums)))
+  (if n (setq lst (cons (cons up n) lst)))
+  (if lst
+    (rm-ldata-put "start_nums" lst)
+    (not (vl-catch-all-error-p (vl-catch-all-apply 'vlax-ldata-delete (list "CT_ROOMS" "start_nums")))))
+)
+
+;; rm-start-num-set, then report and log it (source "dialog" or "prompt").
+;; Returns T when saved.
+(defun rm-start-num-save (rtype n source / ok)
+  (setq ok (rm-start-num-set rtype n))
+  (rm-log-event (if ok "INFO" "WARN") "START_NUM_SET"
+    (list (cons "rtype" rtype) (cons "start_num" (if n n 0))
+          (cons "source" source) (cons "success" (rm-log-bool ok))))
+  (if (not ok)
+    (princ (strcat "\nWarning: the start number for " rtype " could not be saved in the drawing.")))
+  ok
 )
 
 ;; The settings that change a room's area, to detect a change in the dialog

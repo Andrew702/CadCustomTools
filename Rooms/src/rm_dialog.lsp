@@ -40,16 +40,67 @@
   (mode_tile "custom_sched" (if (= (rm-dlg-hazard) "Custom") 0 1))
 )
 
-;; Show the next room name for the selected type (*rm-dlg-next* caches it
-;; for the preview, so the drawing is scanned once per type change)
-(defun rm-dlg-set-next (/ rt)
+;; Selected room type ("Room" when blank, as rm-new-room names it)
+(defun rm-dlg-rt (/ rt)
   (setq rt (ct-dlg-rtype-get "rtype" *rm-dlg-rtypes*))
-  (if (= rt "") (setq rt "Room"))
-  (setq *rm-dlg-next* (strcat rt "#" (itoa (rm-next-num rt))))
+  (if (= rt "") "Room" rt)
+)
+
+;; Start Number text: 0 when blank (automatic), N for a whole number 1..999999,
+;; nil when invalid
+(defun rm-dlg-start-val (str / s)
+  (setq s (vl-string-trim " \t" str))
+  (cond
+    ((= s "") 0)
+    ((and (ct-valid-uint-p s) (<= (strlen s) 6) (> (atoi s) 0)) (atoi s))
+    (T nil))
+)
+
+;; Start Number edits are kept per type while the dialog is open:
+;; *rm-dlg-starts* = ((rtype . N-or-0) ...), *rm-dlg-start-rt* = the type the
+;; box shows. Saved in the drawing on OK (rm-dlg-start-save).
+(defun rm-dlg-start-load (rt / e n)
+  (setq *rm-dlg-start-rt* rt
+        e (assoc rt *rm-dlg-starts*)
+        n (if e (cdr e) (rm-start-num-get rt)))
+  (set_tile "start_num" (if (and n (> n 0)) (itoa n) ""))
+)
+
+;; Keep the box's value for *rm-dlg-start-rt*. Returns nil when it is invalid.
+(defun rm-dlg-start-commit (/ v)
+  (if (setq v (rm-dlg-start-val (get_tile "start_num")))
+    (setq *rm-dlg-starts* (cons (cons *rm-dlg-start-rt* v)
+                                (vl-remove-if '(lambda (e) (= (car e) *rm-dlg-start-rt*)) *rm-dlg-starts*))))
+  v
+)
+
+;; Save every changed start number in the drawing
+(defun rm-dlg-start-save (/ new old)
+  (foreach e *rm-dlg-starts*
+    (setq new (if (> (cdr e) 0) (cdr e))
+          old (rm-start-num-get (car e)))
+    (if (not (equal new old))
+      (rm-start-num-save (car e) new "dialog"))
+  )
+)
+
+;; Show the next room name for the selected type (*rm-dlg-next* caches it
+;; for the preview, so the drawing is scanned once per change)
+(defun rm-dlg-set-next (/ rt v)
+  (setq rt (rm-dlg-rt)
+        v  (rm-dlg-start-val (get_tile "start_num"))
+        *rm-dlg-next* (strcat rt "#" (itoa (rm-next-num-from rt
+                                             (cond ((null v) (rm-start-num-get rt))
+                                                   ((> v 0) v))))))
   (set_tile "next_txt" (strcat "Next: " *rm-dlg-next*))
 )
 
-(defun rm-dlg-on-rtype ()
+(defun rm-dlg-on-rtype (/ old)
+  (setq old *rm-dlg-start-rt*)
+  (if (rm-dlg-start-commit)
+    (set_tile "error" "")
+    (set_tile "error" (strcat "Start Number for " old " was not a whole number > 0: not kept.")))
+  (rm-dlg-start-load (rm-dlg-rt))
   (rm-dlg-set-next)
   (rm-dlg-update-preview)
 )
@@ -163,7 +214,7 @@
 
 ;; Validate every tile; on success store the session defaults and the
 ;; drawing's area settings. Returns T when the dialog may close.
-(defun rm-dlg-validate-and-save (/ rt htStr fStr bStr prStr tfStr whStr wmStr covStr chwEn wallEn)
+(defun rm-dlg-validate-and-save (/ rt htStr fStr bStr prStr tfStr whStr wmStr covStr snStr chwEn wallEn)
   (set_tile "error" "")
   (setq rt     (ct-dlg-rtype-get "rtype" *rm-dlg-rtypes*)
         htStr  (vl-string-trim " \t" (get_tile "height"))
@@ -174,11 +225,14 @@
         whStr  (vl-string-trim " \t" (get_tile "wall_h"))
         wmStr  (vl-string-trim " \t" (get_tile "wall_min"))
         covStr (vl-string-trim " \t" (get_tile "cov_area"))
+        snStr  (vl-string-trim " \t" (get_tile "start_num"))
         chwEn  (= (get_tile "chw_en") "1")
         wallEn (= (get_tile "wall_en") "1"))
   (cond
     ((not (ct-rtype-allowed-p rt *rm-dlg-rtype-rows*))
      (rm-dlg-fail "rtype" rt "Pick a Room Type from the list (common/room_types.csv)."))
+    ((null (rm-dlg-start-val snStr))
+     (rm-dlg-fail "start_num" snStr "Start Number must be a whole number greater than 0 (blank = automatic)."))
     ((or (not (ct-valid-number-p htStr)) (<= (atof htStr) 0.0))
      (rm-dlg-fail "height" htStr "Font Size must be a number greater than 0."))
     ((> (strlen (get_tile "extra")) 200)
@@ -234,6 +288,8 @@
        (setq *rm-wall-height* (atof whStr) *rm-wall-height-str* whStr))
      (if (and (ct-valid-number-p wmStr) (> (atof wmStr) 0.0))
        (setq *rm-wall-min-edge* (atof wmStr) *rm-wall-min-str* wmStr))
+     (rm-dlg-start-commit)
+     (rm-dlg-start-save)
      (if (not (rm-area-save))
        (princ "\nWarning: the area settings could not be saved in the drawing."))
      T
@@ -273,6 +329,8 @@
           (if (null *rm-dlg-rtype-rows*)
             (set_tile "error" "common/room_types.csv not found: only the current Room Type is offered."))
 
+          (setq *rm-dlg-starts* nil)
+          (rm-dlg-start-load (rm-dlg-rt))
           (rm-dlg-set-next)
           (set_tile "height"       (rtos *rm-height* 2 2))
           (set_tile "show_area_v"  *rm-show-area-v*)
@@ -315,6 +373,7 @@
           (rm-dlg-update-preview)
 
           (action_tile "rtype" "(rm-dlg-on-rtype)")
+          (action_tile "start_num" "(rm-dlg-set-next) (rm-dlg-update-preview)")
           (foreach k '("extra" "multiline" "show_area" "bias" "rnd_near" "rnd_up" "rnd_down"
                        "prec" "tonfactor" "min_pipe" "custom_sched" "ff_pu_inch" "ff_pu_mm")
             (action_tile k "(rm-dlg-update-preview)"))

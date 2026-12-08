@@ -198,6 +198,38 @@ CASES = [
         "expect": {},
     },
     {
+        "id": "start_number",
+        "doc": "start number 1 with Office#1-#2 present: next room is Office#1 anyway, the start "
+               "moves on per room and back on undo, clearing it returns to highest + 1",
+        "setup": [],
+        "input": (step("room1", "(setq zwt-rm-r1 (zwt-rm-mkdet 0.0 0.0 5000.0 4000.0) "
+                                "zwt-rm-rec1 (rm-new-room zwt-rm-r1 nil))")
+                  + step("room2", "(setq zwt-rm-r2 (zwt-rm-mkdet 10000.0 0.0 5000.0 4000.0) "
+                                  "zwt-rm-rec2 (rm-new-room zwt-rm-r2 nil))")
+                  + chk("auto_next_3", '(= (rm-next-num "Office") 3)')
+                  + chk("start_saved", '(rm-start-num-set "Office" 1)')
+                  + chk("start_read_any_case", '(= (rm-start-num-get "OFFICE") 1)')
+                  + chk("next_is_start", '(= (rm-next-num "Office") 1)')
+                  + step("room3", "(setq zwt-rm-r3 (zwt-rm-mkdet 20000.0 0.0 5000.0 4000.0) "
+                                  "zwt-rm-rec3 (rm-new-room zwt-rm-r3 nil))")
+                  + chk("room3_named_1", '(= (ct-room-name (caddr zwt-rm-r3)) "Office#1")')
+                  + chk("start_moved_2", '(= (rm-start-num-get "Office") 2)')
+                  + chk("undo_room3", "(rm-undo-new zwt-rm-rec3)")
+                  + chk("start_back_1", '(= (rm-start-num-get "Office") 1)')
+                  + step("room4", "(setq zwt-rm-r4 (zwt-rm-mkdet 30000.0 0.0 5000.0 4000.0) "
+                                  "zwt-rm-rec4 (rm-new-room zwt-rm-r4 nil))")
+                  + step("room5", "(setq zwt-rm-r5 (zwt-rm-mkdet 40000.0 0.0 5000.0 4000.0) "
+                                  "zwt-rm-rec5 (rm-new-room zwt-rm-r5 nil))")
+                  + chk("room4_named_1", '(= (ct-room-name (caddr zwt-rm-r4)) "Office#1")')
+                  + chk("room5_named_2", '(= (ct-room-name (caddr zwt-rm-r5)) "Office#2")')
+                  + chk("start_moved_3", '(= (rm-start-num-get "Office") 3)')
+                  + chk("other_type_auto", '(and (null (rm-start-num-get "Cafe")) (= (rm-next-num "Cafe") 1))')
+                  + chk("start_cleared", '(rm-start-num-set "Office" nil)')
+                  + chk("cleared_auto_next_3", '(and (null (rm-start-num-get "Office")) (= (rm-next-num "Office") 3))')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
         "id": "refuse_existing",
         "doc": "rm-refuse-bndry returns T on a boundary that is already a room",
         "setup": [],
