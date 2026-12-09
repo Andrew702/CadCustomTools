@@ -1,6 +1,6 @@
 ---
 name: cad-debug-analyzer
-description: Find and audit the CadCustomTools JSONL debug logs (Rooms, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
+description: Find and audit the CadCustomTools JSONL debug logs (Rooms, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel, SimpleDistribution) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
 ---
 
 # CadCustomTools Debug Log Analyzer
@@ -20,6 +20,7 @@ Each tool writes daily JSONL files (one JSON object per line) inside its own git
 | `CreateSimilar` | `CreateSimilar/logs/createsimilar_YYYYMMDD.jsonl` | `CSDEBUG` |
 | `ChwNet` | `ChwNet/logs/chwnet_YYYYMMDD.jsonl` | `CNDEBUG` |
 | `FloorModel` | `FloorModel/logs/floormodel_YYYYMMDD.jsonl` | `FMDEBUG` |
+| `SimpleDistribution` | `SimpleDistribution/logs/simpledistribution_YYYYMMDD.jsonl` | `SDDEBUG` |
 
 ## Step 0: Find the Run Andrew Means
 
@@ -140,6 +141,14 @@ Full event list in the `floor-model` skill.
 - **`ROLE_SET`** with `mode == "rerole"` has a non-null `old_role`.
 - **`INI_DEFAULT`** (WARN): a `floormodel.ini` key was missing or invalid and the default was used; point it out with `key`, `value`, `default`.
 - **`LAYERMAP_BAD_ROLE`**, **`LAYERMAP_SAVE_FAILED`**, **`RTYPES_MISSING`**: always flag (bad role names in the layer map, unwritable CSV, `common/room_types.csv` missing).
+
+### SimpleDistribution (`tool == "SimpleDistribution"`)
+Full event list in the `simple-distribution` skill.
+- SDIST `applied` runs: `sd_insert.count + sd_insert.failed == sd_insert.planned`, and `planned` equals the sum of `sd_line.blocks` logged after the last `sd_settings` (Settings re-plans the same lines).
+- `sd_line`: `blocks == n - merged` for `pos` center/side, `2*(n - merged)` for both (`pos` from `sd_settings`). Mode `max`: `n == ceil(length / spacing setting)` unless `fallback`; `fallback` true means `n == 1` and the line was too short for the settings. `slid > 0` means positions moved off polyline corners.
+- `sd_replace.failed > 0`: old inserts on locked layers were kept (the drawing now has both old and new). `sd_insert.failed > 0`: InsertBlock refused (block missing or bad scale).
+- `sd_line_skipped` (`zero_length`): degenerate curves in the selection.
+- `empty_selection` / `nothing_to_place` / `cancelled` with `reason` `no_side_point` have no `sd_insert`.
 
 ## Step 3: Reporting Format
 

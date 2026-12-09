@@ -1,0 +1,171 @@
+"""SimpleDistribution (SD) test cases for tools/zwcad_test/zwtest.py.
+
+SDIST opens a dialog, so cases evaluate LISP directly in the test drawing:
+`input` calls sd-* functions and records every mismatch with
+(zwt-sd-chk name ok), which uses zwt-fail. A failed check shows up as a
+"setup: <name>" failure. A case with no recorded error passes.
+
+COMMON_SETUP defines two test blocks (ZWT_GRL, ZWT_HGR) once and makes one
+dummy LINE as the harness source; cases make and use their own curves.
+"""
+
+TOOL_DIR = "SimpleDistribution"
+ENTRY = "SimpleDistribution.lsp"
+ROOT_VAR = "*sd-root-dir*"
+LOG_STEM = "simpledistribution"
+ENV_KEYS = []
+
+
+def blockdef(name):
+    return (
+        '(if (not (tblsearch "BLOCK" "%s")) (progn '
+        "(entmake '((0 . \"BLOCK\") (2 . \"%s\") (70 . 0) (10 0.0 0.0 0.0))) "
+        "(entmake '((0 . \"LINE\") (8 . \"0\") (10 -100.0 0.0 0.0) (11 100.0 0.0 0.0))) "
+        "(entmake '((0 . \"LINE\") (8 . \"0\") (10 0.0 0.0 0.0) (11 0.0 50.0 0.0))) "
+        "(entmake '((0 . \"ENDBLK\")))))" % (name, name)
+    )
+
+
+COMMON_SETUP = [
+    "(defun zwt-sd-chk (name ok) (if (not ok) (zwt-fail name)) (princ))",
+    # cfg from the defaults with overrides: (zwt-sd-cfg '(("mode" . "count") ...))
+    "(defun zwt-sd-cfg (ov / c kv) (setq c (sd-defaults)) "
+    "(foreach kv ov (setq c (sd-cfg-put c (car kv) (cdr kv)))) c)",
+    "(defun zwt-sd-line (a b) (entmake (list '(0 . \"LINE\") '(8 . \"0\") "
+    "(cons 10 a) (cons 11 b))) (entlast))",
+    "(defun zwt-sd-dlist-eq (a b) (and (= (length a) (length b)) "
+    "(apply 'and (mapcar '(lambda (x y) (equal x y 1e-6)) a b))))",
+    "(defun zwt-sd-ang-eq (a b / d) (setq d (rem (abs (- a b)) (* 2.0 pi))) "
+    "(or (< d 1e-6) (> d (- (* 2.0 pi) 1e-6))))",
+    "(defun zwt-sd-count (blk / ss i n v) (setq n 0 i 0 "
+    "ss (ssget \"_X\" '((0 . \"INSERT\") (-3 (\"SDIST_DATA\"))))) "
+    "(if ss (repeat (sslength ss) (setq v (sd-xd-parse (ssname ss i))) "
+    "(if (and v (or (null blk) (= (cadr v) blk))) (setq n (1+ n))) (setq i (1+ i)))) n)",
+    blockdef("ZWT_GRL"),
+    blockdef("ZWT_HGR"),
+    "(entmake '((0 . \"LINE\") (8 . \"0\") (10 0.0 -5000.0 0.0) (11 1.0 -5000.0 0.0)))",
+]
+
+
+def chk(name, ok_expr):
+    return "(zwt-sd-chk %s %s)\n" % ('"%s"' % name, ok_expr)
+
+
+def dists(name, call, expected):
+    lst = "'(%s)" % " ".join("%s" % float(x) for x in expected)
+    return chk(name, "(zwt-sd-dlist-eq %s %s)" % (call, lst))
+
+
+LPOLY = (
+    "(progn (entmake '((0 . \"LWPOLYLINE\") (100 . \"AcDbEntity\") (8 . \"0\") "
+    "(100 . \"AcDbPolyline\") (90 . 3) (70 . 0) "
+    "(10 0.0 0.0) (10 6000.0 0.0) (10 6000.0 6000.0))) (setq zwt-sd-e (entlast)) (princ))\n"
+)
+
+CASES = [
+    {
+        "id": "loaded",
+        "doc": "*sd-loaded* is T after loading SimpleDistribution.lsp",
+        "setup": [],
+        "input": chk("sd_loaded", "(= *sd-loaded* T)"),
+        "expect": {},
+    },
+    {
+        "id": "run_dists",
+        "doc": "max 9000/3000 -> 1500 4500 7500; count 4 on 8000; fixed; fixed start past the end -> nil",
+        "setup": [],
+        "input": (dists("max_9000", '(sd-run-dists 9000.0 "max" 3000.0 0 0.0)', [1500, 4500, 7500])
+                  + dists("max_9001", '(sd-run-dists 9001.0 "max" 3000.0 0 0.0)',
+                          [1125.125, 3375.375, 5625.625, 7875.875])
+                  + dists("count_4", '(sd-run-dists 8000.0 "count" 0.0 4 0.0)', [1000, 3000, 5000, 7000])
+                  + dists("fixed", '(sd-run-dists 9000.0 "fixed" 3000.0 0 1500.0)', [1500, 4500, 7500])
+                  + chk("fixed_past_end", '(null (sd-run-dists 1000.0 "fixed" 3000.0 0 1500.0))')),
+        "expect": {},
+    },
+    {
+        "id": "fallback",
+        "doc": "1000 line, fixed start 1500 -> one position at 500, fallback flag, spacing = L",
+        "setup": [],
+        "input": ("(setq zwt-sd-e (zwt-sd-line '(0.0 0.0 0.0) '(1000.0 0.0 0.0)))\n"
+                  "(setq zwt-sd-ld (sd-line-dists zwt-sd-e (zwt-sd-cfg '((\"mode\" . \"fixed\")))))\n"
+                  + dists("fallback_mid", "(car zwt-sd-ld)", [500])
+                  + chk("fallback_flag", "(nth 4 zwt-sd-ld)")
+                  + chk("fallback_spacing", "(equal (nth 5 zwt-sd-ld) 1000.0 1e-6)")),
+        "expect": {},
+    },
+    {
+        "id": "clearance",
+        "doc": "L polyline 6000+6000, corner at 6000, max 3000, clearance 2000: 4500->4000, 7500->8000",
+        "setup": [],
+        "input": (LPOLY
+                  + dists("vertex_dists", "(sd-vertex-dists zwt-sd-e)", [6000])
+                  + "(setq zwt-sd-ld (sd-line-dists zwt-sd-e (zwt-sd-cfg '((\"clear\" . 2000.0)))))\n"
+                  + dists("clear_slid", "(car zwt-sd-ld)", [1500, 4000, 8000, 10500])
+                  + chk("clear_slid_count", "(= (nth 3 zwt-sd-ld) 2)")
+                  + "(setq zwt-sd-ld (sd-line-dists zwt-sd-e (zwt-sd-cfg '((\"clear\" . 0.0)))))\n"
+                  + chk("clear_off", "(= (nth 3 zwt-sd-ld) 0)")),
+        "expect": {},
+    },
+    {
+        "id": "merge_closed",
+        "doc": "closed 4000 square, fixed 4000 from 0: the position at L merges into the one at 0",
+        "setup": [],
+        "input": ("(progn (entmake '((0 . \"LWPOLYLINE\") (100 . \"AcDbEntity\") (8 . \"0\") "
+                  "(100 . \"AcDbPolyline\") (90 . 4) (70 . 1) (10 0.0 0.0) (10 1000.0 0.0) "
+                  "(10 1000.0 1000.0) (10 0.0 1000.0))) (setq zwt-sd-e (entlast)) (princ))\n"
+                  "(setq zwt-sd-ld (sd-line-dists zwt-sd-e (zwt-sd-cfg '((\"mode\" . \"fixed\") "
+                  "(\"spacing\" . 4000.0) (\"start\" . 0.0) (\"clear\" . 0.0)))))\n"
+                  + dists("merge_one_left", "(car zwt-sd-ld)", [0])
+                  + chk("merge_count", "(= (nth 6 zwt-sd-ld) 1)")),
+        "expect": {},
+    },
+    {
+        "id": "poses",
+        "doc": "both sides rot180 / mirror, centered upright on a reversed line, one side by picked point",
+        "setup": [],
+        "input": ("(setq zwt-sd-e (zwt-sd-line '(0.0 0.0 0.0) '(10000.0 0.0 0.0)))\n"
+                  "(setq zwt-sd-p (sd-poses zwt-sd-e '(5000.0) (zwt-sd-cfg '((\"pos\" . \"both\") "
+                  "(\"offset\" . 200.0))) 1))\n"
+                  + chk("both_count", "(= (length zwt-sd-p) 2)")
+                  + chk("both_1_pt", "(equal (car (car zwt-sd-p)) '(5000.0 200.0 0.0) 1e-6)")
+                  + chk("both_1_rot", "(zwt-sd-ang-eq (cadr (car zwt-sd-p)) 0.0)")
+                  + chk("both_2_pt", "(equal (car (cadr zwt-sd-p)) '(5000.0 -200.0 0.0) 1e-6)")
+                  + chk("both_2_rot180", "(zwt-sd-ang-eq (cadr (cadr zwt-sd-p)) pi)")
+                  + chk("both_2_side", "(= (nth 4 (cadr zwt-sd-p)) 2)")
+                  + "(setq zwt-sd-p (sd-poses zwt-sd-e '(5000.0) (zwt-sd-cfg '((\"pos\" . \"both\") "
+                    "(\"orient2\" . \"mirror\") (\"xrot\" . 90))) 1))\n"
+                  + chk("mirror_rot", "(zwt-sd-ang-eq (cadr (cadr zwt-sd-p)) (- (/ pi 2.0)))")
+                  + chk("mirror_yscale", "(minusp (nth 3 (cadr zwt-sd-p)))")
+                  + "(setq zwt-sd-r (zwt-sd-line '(10000.0 1000.0 0.0) '(0.0 1000.0 0.0)))\n"
+                  + chk("center_upright",
+                        "(zwt-sd-ang-eq (cadr (car (sd-poses zwt-sd-r '(5000.0) (zwt-sd-cfg nil) 1))) 0.0)")
+                  + chk("side_sign_right", "(= (sd-side-sign zwt-sd-e '(5000.0 -1000.0 0.0)) -1)")
+                  + "(setq zwt-sd-p (sd-poses zwt-sd-e '(5000.0) (zwt-sd-cfg '((\"pos\" . \"side\") "
+                    "(\"offset\" . 200.0))) -1))\n"
+                  + chk("side_right_pt", "(equal (car (car zwt-sd-p)) '(5000.0 -200.0 0.0) 1e-6)")
+                  + chk("side_right_rot", "(zwt-sd-ang-eq (cadr (car zwt-sd-p)) pi)")),
+        "expect": {},
+    },
+    {
+        "id": "apply_rerun_export",
+        "doc": "9000 line: 3 inserts with XDATA; re-run same block replaces; other block adds; CSV counts",
+        "setup": [],
+        "input": ("(setq zwt-sd-e (zwt-sd-line '(0.0 0.0 0.0) '(9000.0 0.0 0.0)))\n"
+                  "(setq zwt-sd-c (zwt-sd-cfg '((\"block\" . \"ZWT_GRL\"))))\n"
+                  "(setq zwt-sd-res (sd-apply-plan (sd-make-plan (list zwt-sd-e) zwt-sd-c nil) zwt-sd-c))\n"
+                  + chk("first_inserted_3", "(= (cdr (assoc \"inserted\" zwt-sd-res)) 3)")
+                  + chk("first_count_3", "(= (zwt-sd-count \"ZWT_GRL\") 3)")
+                  + "(setq zwt-sd-res (sd-apply-plan (sd-make-plan (list zwt-sd-e) zwt-sd-c nil) zwt-sd-c))\n"
+                  + chk("rerun_erased_3", "(= (cdr (assoc \"erased\" zwt-sd-res)) 3)")
+                  + chk("rerun_count_3", "(= (zwt-sd-count \"ZWT_GRL\") 3)")
+                  + "(setq zwt-sd-c (zwt-sd-cfg '((\"block\" . \"ZWT_HGR\") (\"mode\" . \"count\") (\"count\" . 2))))\n"
+                  + "(setq zwt-sd-res (sd-apply-plan (sd-make-plan (list zwt-sd-e) zwt-sd-c nil) zwt-sd-c))\n"
+                  + chk("other_erased_0", "(= (cdr (assoc \"erased\" zwt-sd-res)) 0)")
+                  + chk("total_5", "(= (zwt-sd-count nil) 5)")
+                  + "(setq zwt-sd-x (sd-export-csv (strcat (getvar \"TEMPPREFIX\") \"zwt_sdist.csv\")))\n"
+                  + chk("export_inserts_5", "(= (cdr (assoc \"inserts\" zwt-sd-x)) 5)")
+                  + chk("export_totals_2", "(= (cdr (assoc \"totals\" zwt-sd-x)) 2)")
+                  + chk("export_lines_2", "(= (cdr (assoc \"lines\" zwt-sd-x)) 2)")),
+        "expect": {},
+    },
+]

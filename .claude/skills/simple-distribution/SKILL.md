@@ -1,0 +1,65 @@
+---
+name: simple-distribution
+description: Technical documentation and debugging reference for the ZWCAD SimpleDistribution AutoLISP tool (SDIST, SDEXPORT, SDDEBUG), which places a block along selected single lines at a spacing, rotated to each line (grilles on ducts, hangers, arrows, sprinklers, luminaires). Use when modifying, troubleshooting, or auditing its spacing modes, corner clearance, side/rotation rules, SDIST_DATA XDATA and re-run replace, the SDEXPORT CSV, or SimpleDistribution JSONL debug logs.
+---
+
+# SimpleDistribution (ZWCAD AutoLISP Tool)
+
+## Decisions (confirmed by Andrew 2026-12-08/09)
+
+- Run = each selected curve (LINE / LWPOLYLINE / ARC / SPLINE), measured along its whole length with `vlax-curve-*` (arcs and bulges exact). No ChwNet graph.
+- Modes: `max` (N = ceil(L/S)), `count` (N given), both d_i = (i − 0.5)·L/N; `fixed` (d0, d0+S, … while ≤ L).
+- Nothing fits → one block at L/2 (XDATA mode `fallback`, `sd_line` WARN).
+- Corner clearance c: positions within c of a polyline corner (direction turn > 1°) slide to corner ± c, away from it, clamped to 0..L. Line ends are not corners; a closed polyline's start vertex is.
+- Position `center` / `side` / `both`. Side: picked point, side per line by cross product at the nearest point. Side placement: block +Y points away from the line. Centered: angle normalized to (−90°, 90°]. Both: first side = left of drawn direction; 2nd side `rot180` (+Y away), `mirror` (rotation 2·ang − r1, Y scale negative) or `same`. Extra rotation 0/90/180/270 added.
+- Block from the dialog list, or Pick < (effective name, |X scale|, layer). Layer "" = current.
+- Re-run on a line erases only that line's old inserts of the same block name.
+- Settings per drawing (`vlax-ldata` dictionary `CT_SIMPLEDIST`, key `settings`).
+- Lines: model space only (inserts go to model space). Insert layer locked → `failed` `layer_locked` before anything is inserted; an insert whose XDATA `entmod` is refused is deleted and counted in `insert_failed`. Positions the curve can't resolve (nil point) are skipped.
+- Stacked positions (within 1 unit after sliding, or at L on a closed curve that has one at 0) are dropped (`merged`). Both sides needs side offset > 0 (dialog). No cap on the block count (Andrew 2026-12-09).
+- Later ideas, not built: attribute fill (number, airflow), hanger spacing by pipe size, lines in xrefs, break at junctions.
+
+## Modules (`SimpleDistribution/`, `sd-` namespace)
+
+| File | Responsibility |
+| --- | --- |
+| `SimpleDistribution.lsp` | Loader (marker `src/sd_state.lsp`), `sd-pick-block`, `sd-log-cfg`, `sd-run` (SDIST loop: dialog → lines → side point → plan → preview → Accept/Settings/Cancel → apply), `sd-export-run`, commands. |
+| `src/sd_log.lsp` | Logger wrapper; `RUN_START` env `cmdecho`. |
+| `src/sd_state.lsp` | `sd-ldata-get/put`, `sd-defaults`, `sd-settings-load` (defaults overlaid by stored values of the same type), `sd-settings-save`, `sd-cfg`, `sd-cfg-put`. |
+| `src/sd_calc.lsp` | `sd-curve-len`, `sd-run-dists`, `sd-spacing-used`, `sd-vertex-dists`, `sd-apply-clearance`, `sd-merge-dists`, `sd-closed-p`, `sd-line-dists` → `(dists L nRaw slid fallback spacing merged)`, `sd-side-sign`, `sd-upright`, `sd-poses` → `(point rot xs ys sideCode)`. |
+| `src/sd_place.lsp` | `*sd-curve-filter*`, `sd-ss-list`, `sd-expand-by-layer`, `sd-make-plan` → items `(ename handle layer L nRaw slid fallback spacing merged poses)`, `sd-preview` (grvecs), `sd-old-inserts`, `sd-erase`, `sd-insert`, `sd-put-xdata`, `sd-apply-plan`. |
+| `src/sd_dialog.lsp` / `.dcl` | `sd-block-names`, `sd-show-dialog cfg` → `(action . cfg)` with action `ok` / `pick` / `cancel`; callbacks use `*sd-dlg-cfg*`, `*sd-dlg-blocks*`. |
+| `src/sd_export.lsp` | `*sd-export-fp*`, `sd-xd-parse`, `sd-export-collect`, `sd-export-csv`. |
+
+## Settings keys (`sd-defaults`)
+
+`block` "", `scale` 1.0, `layer` "", `mode` "max", `spacing` 3000.0, `count` 3, `start` 1500.0, `clear` 300.0, `pos` "center", `offset` 0.0, `orient2` "rot180", `xrot` 0, `bylayer` "0".
+
+## XDATA `SDIST_DATA` (on each placed INSERT)
+
+`(1000 srcHandle) (1000 blockName) (1000 mode) (1040 lineLength) (1040 spacingUsed) (1070 sideCode)`; mode `max` / `count` / `fixed` / `fallback`; sideCode 0 centered, 1 first side, 2 second side. `sd-xd-parse` rejects anything else.
+
+## Commands
+
+- `SDIST` — main command. `SDEXPORT` — count CSV (Totals: Block, Layer, Count; Lines: Line handle, Line layer, Length, Mode, Spacing, Block, Count). `SDDEBUG` — log toggle.
+
+## Log events
+
+| Event | Data |
+| --- | --- |
+| `sd_settings` | the whole settings alist after OK |
+| `sd_selection` | `count`, `by_layer` |
+| `sd_line` (INFO, WARN on fallback) | `handle`, `layer`, `length`, `n` (positions), `blocks` (inserts incl. 2nd side), `slid`, `merged`, `fallback`, `spacing` |
+| `sd_line_skipped` (WARN) | `handle`, `reason` `zero_length` |
+| `sd_replace` | `erased`, `failed` (locked layers) |
+| `sd_insert` | `count`, `failed`, `planned` |
+| `sd_export` | `path`, `inserts`, `totals`, `lines` |
+| `DIALOG_ERROR` | `reason`, `path` |
+
+RUN_END outcomes: `applied`, `cancelled` (also `reason` `no_side_point`), `empty_selection`, `nothing_to_place`, `failed` (`block_missing` / `layer_locked` / `open_failed`), `exported`.
+
+## Invariants
+
+- `sd_insert.count + sd_insert.failed == sd_insert.planned` == sum of `sd_line.blocks` of the last plan before it (Settings re-plans: only the `sd_line` events after the last `sd_settings` count).
+- `blocks == (n − merged)` for `pos` `center`/`side`, `2·(n − merged)` for `both` (minus positions the curve couldn't resolve). `max`: `n == ceil(length/spacing_setting)`; `spacing == length/n` for max/count.
+- `fallback` true ⇒ `n == 1`.
