@@ -601,3 +601,51 @@ CASES += [
         "expect": {},
     },
 ]
+
+
+# --------------------------------------------------------------------------
+# Dialog defaults saved per drawing (rm-dlg-settings-save / -load)
+# --------------------------------------------------------------------------
+
+CLEAR_DLG = step("clear_dlg", '(foreach e *rm-dlg-settings* (vl-catch-all-apply (quote vlax-ldata-delete) '
+                              '(list "CT_ROOMS" (strcat "dlg_" (car e)))))')
+
+CASES += [
+    {
+        "id": "dialog_settings_per_drawing",
+        "doc": "saved dialog defaults come back after the session values change; a missing key keeps the "
+               "session value; a bad stored value is ignored",
+        "setup": [],
+        "input": (CLEAR_DLG
+                  + step("none_saved", '(setq zwt-n (rm-dlg-settings-load))')
+                  + chk("nothing_loaded", "(= zwt-n 0)")
+                  + chk("session_kept", '(= *rm-rtype* "Office")')
+                  + step("values", '(setq *rm-rtype* "Clinic" *rm-floor* "GF" *rm-height* 300.0 *rm-show-hvac-v* "1" '
+                                   '*rm-ton-factor* 12.0 *rm-pipe-min-idx* 2 *rm-hazard* "Extra" *rm-layer-area* "0" '
+                                   '*rm-extra* "' + 'L' * 200 + '")')
+                  + chk("long_extra_saved", "(rm-dlg-settings-save)")
+                  + step("reload_long", '(progn (setq *rm-extra* "") (rm-dlg-settings-load))')
+                  + chk("long_extra_back", "(= (strlen *rm-extra*) 200)")
+                  + chk("saved", "(rm-dlg-settings-save)")
+                  + step("change", '(setq *rm-rtype* "Cafe" *rm-floor* "" *rm-height* 100.0 *rm-show-hvac-v* "0" '
+                                   '*rm-ton-factor* 15.0 *rm-pipe-min-idx* 0 *rm-hazard* "Light" *rm-layer-area* "<Current>")')
+                  + step("load", '(setq zwt-n (rm-dlg-settings-load))')
+                  + chk("all_loaded", "(and (= zwt-n (length *rm-dlg-settings*)) (= *rm-dlg-loaded* zwt-n))")
+                  + chk("restored", '(and (= *rm-rtype* "Clinic") (= *rm-floor* "GF") (equal *rm-height* 300.0 1e-9) '
+                                    '(= *rm-show-hvac-v* "1") (equal *rm-ton-factor* 12.0 1e-9) (= *rm-pipe-min-idx* 2) '
+                                    '(= *rm-hazard* "Extra") (= *rm-layer-area* "0"))')
+                  + step("bad_pair", '(progn (vlax-ldata-put "CT_ROOMS" "dlg_cov_area" -1.0) '
+                                     '(setq *rm-cov-area* 9.3 *rm-cov-str* "9.3") (rm-dlg-settings-load))')
+                  + chk("pair_kept_together", '(and (equal *rm-cov-area* 9.3 1e-9) (= *rm-cov-str* "9.3"))')
+                  + step("bad_and_missing", '(progn (vlax-ldata-put "CT_ROOMS" "dlg_hazard" "Huge") '
+                                            '(vlax-ldata-put "CT_ROOMS" "dlg_height" -5.0) '
+                                            '(vlax-ldata-delete "CT_ROOMS" "dlg_floor") '
+                                            '(setq *rm-hazard* "Ordinary" *rm-height* 250.0 *rm-floor* "B1"))')
+                  + step("load2", "(rm-dlg-settings-load)")
+                  + chk("bad_ignored", '(and (= *rm-hazard* "Ordinary") (equal *rm-height* 250.0 1e-9))')
+                  + chk("missing_kept", '(= *rm-floor* "B1")')
+                  + CLEAR_DLG
+                  + CLEAN),
+        "expect": {},
+    },
+]

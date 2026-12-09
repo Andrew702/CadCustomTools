@@ -3,6 +3,10 @@
 ;;; ==========================================================================
 ;;; Session globals hold the dialog defaults for new rooms, new sections and
 ;;; new views; a room keeps the inputs it was calculated with (ROOM_DATA).
+;;; The dialog defaults are also saved per drawing (vlax-ldata "CT_ROOMS"
+;;; keys "dlg_<name>", rm-dlg-settings-load / -save): every command loads
+;;; the drawing's values, and a value the drawing doesn't have keeps the
+;;; last-used session value (the built-in defaults below on a fresh load).
 ;;; The area conversion is one setting per drawing, stored with vlax-ldata
 ;;; under "CT_ROOMS" (rm-area-load / rm-area-save). Room numbers are read
 ;;; from the drawing (rm-next-num in rm_room.lsp), so there are no counters;
@@ -177,6 +181,97 @@
 ;; "GF-Office" / "Office" for messages
 (defun rm-floor-label (floor rtype)
   (if (or (null floor) (= floor "")) rtype (strcat floor "-" rtype))
+)
+
+;; --------------------------------------------------------------------------
+;; Dialog defaults per drawing (vlax-ldata "CT_ROOMS" "dlg_<name>")
+;; --------------------------------------------------------------------------
+
+;; (name global check): check = 'STR, 'FLAG ("0" / "1"), 'POS (number > 0),
+;; 'NUMSTR (text of a number > 0), 'IDX (integer >= 0), 'FLOOR
+;; (rm-floor-valid), or a list of allowed strings
+(setq *rm-dlg-settings*
+  '(("rtype"         *rm-rtype*           STR)
+    ("floor"         *rm-floor*           FLOOR)
+    ("height"        *rm-height*          POS)
+    ("show_area_v"   *rm-show-area-v*     FLAG)
+    ("show_hvac_v"   *rm-show-hvac-v*     FLAG)
+    ("show_ff_v"     *rm-show-ff-v*       FLAG)
+    ("extra"         *rm-extra*           STR)
+    ("multiline"     *rm-multiline*       FLAG)
+    ("show_area"     *rm-show-area*       FLAG)
+    ("show_floor"    *rm-show-floor*      FLAG)
+    ("chw_en"        *rm-chw-en*          FLAG)
+    ("ton_factor"    *rm-ton-factor*      POS)
+    ("pipe_en"       *rm-pipe-en*         FLAG)
+    ("pipe_unit"     *rm-pipe-unit*       ("mm" "inch"))
+    ("pipe_min_idx"  *rm-pipe-min-idx*    IDX)
+    ("wall_en"       *rm-wall-en*         FLAG)
+    ("wall_height"   *rm-wall-height*     POS)
+    ("wall_min_edge" *rm-wall-min-edge*   POS)
+    ("wall_h_str"    *rm-wall-height-str* NUMSTR)
+    ("wall_min_str"  *rm-wall-min-str*    NUMSTR)
+    ("hazard"        *rm-hazard*          ("Light" "Ordinary" "Extra" "Custom"))
+    ("cov_area"      *rm-cov-area*        POS)
+    ("cov_str"       *rm-cov-str*         NUMSTR)
+    ("ff_pipe_unit"  *rm-ff-pipe-unit*    ("inch" "mm"))
+    ("custom_sched"  *rm-custom-sched*    ("Light" "Ordinary" "Extra"))
+    ("layer_area"    *rm-layer-area*      STR)
+    ("layer_hvac"    *rm-layer-hvac*      STR)
+    ("layer_ff"      *rm-layer-ff*        STR)
+    ("bndry_layer"   *rm-bndry-layer*     STR)
+    ("fast_bndry"    *rm-fast-bndry*      FLAG)
+    ("upd_keep_name" *rm-upd-keep-name*   FLAG)))
+
+;; Stored value v when it passes check, else nil (numbers come back as reals,
+;; 'IDX as an integer)
+(defun rm-dlg-setting-ok (v check)
+  (cond
+    ((eq check 'STR)   (if (= (type v) 'STR) v))
+    ((eq check 'FLAG)  (if (member v '("0" "1")) v))
+    ((eq check 'POS)   (if (and (numberp v) (> v 0)) (float v)))
+    ((eq check 'NUMSTR) (if (and (= (type v) 'STR) (ct-valid-number-p v) (> (atof v) 0.0)) v))
+    ((eq check 'IDX)   (if (and (= (type v) 'INT) (>= v 0)) v))
+    ((eq check 'FLOOR) (if (and (= (type v) 'STR) (rm-floor-valid v)) (rm-floor-valid v)))
+    ((listp check)     (if (and (= (type v) 'STR) (member v check)) v))
+  )
+)
+
+;; Number text / number pairs: loaded together or not at all, so the dialog
+;; box and the value used never disagree
+(setq *rm-dlg-pairs* '(("wall_h_str" . "wall_height") ("wall_min_str" . "wall_min_edge")
+                       ("cov_str" . "cov_area")))
+
+;; Load the drawing's saved dialog defaults into the session globals. A key
+;; the drawing doesn't have (or with a bad value) keeps the session value.
+;; Returns the number of values loaded (also kept in *rm-dlg-loaded* for
+;; the ROOMS log).
+(defun rm-dlg-settings-load (/ vals n v pair other)
+  (foreach e *rm-dlg-settings*
+    (if (setq v (rm-dlg-setting-ok (rm-ldata-get (strcat "dlg_" (car e))) (caddr e)))
+      (setq vals (cons (cons (car e) v) vals)))
+  )
+  (setq n 0)
+  (foreach e *rm-dlg-settings*
+    ;; other = the key paired with this one (or returns T, not the pair, so cond)
+    (setq pair  (cond ((assoc (car e) *rm-dlg-pairs*))
+                      ((vl-some '(lambda (p) (if (= (cdr p) (car e)) (cons (cdr p) (car p)))) *rm-dlg-pairs*)))
+          other (if pair (cdr pair)))
+    (if (and (assoc (car e) vals) (or (null other) (assoc other vals)))
+      (progn (set (cadr e) (cdr (assoc (car e) vals))) (setq n (1+ n))))
+  )
+  (setq *rm-dlg-loaded* n)
+)
+
+;; Save every dialog default into the drawing. Returns T when all were written.
+(defun rm-dlg-settings-save (/ ok v)
+  (setq ok T)
+  (foreach e *rm-dlg-settings*
+    (setq v (eval (cadr e)))
+    (if (not (rm-ldata-put (strcat "dlg_" (car e)) (if (eq (caddr e) 'POS) (float v) v)))
+      (setq ok nil))
+  )
+  ok
 )
 
 ;; The settings that change a room's area, to detect a change in the dialog

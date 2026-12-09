@@ -133,6 +133,7 @@
     (progn
       (foreach app '("ROOM_DATA" "ROOMVIEW_DATA" "TAGBNDRY_DATA" "BNDRYTAGS_DATA") (regapp app))
       (rm-area-load)
+      (rm-dlg-settings-load)  ; this drawing's dialog defaults (rm_state.lsp)
       T
     )
     (progn (princ "\nRooms modules are not loaded.") nil)
@@ -353,7 +354,8 @@
             undoneCnt  0
             outcome    "done")
       (setvar "CMDECHO" 0)
-      (rm-log-begin "ROOMS" (list (cons "rtype" *rm-rtype*) (cons "factor" (float *rm-factor*))))
+      (rm-log-begin "ROOMS" (list (cons "rtype" *rm-rtype*) (cons "factor" (float *rm-factor*))
+                                  (cons "dlg_loaded" *rm-dlg-loaded*)))
 
       (setq keepLoop T)
       (while keepLoop

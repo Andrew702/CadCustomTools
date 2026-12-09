@@ -5,6 +5,7 @@
 ;;; ct-dlg-get-round-mode, ct-dlg-get-preset), common/ct_rtypes.lsp,
 ;;; common/ct_pipe.lsp (ct-pipe-size-labels). The area box edits the drawing's
 ;;; own settings (saved with rm-area-save); everything else sets the defaults
+;;; (saved in the drawing too, rm-dlg-settings-save)
 ;;; for new rooms, sections and tags.
 
 ;; Selected HVAC pipe unit / FF pipe unit / hazard / custom schedule
@@ -325,8 +326,8 @@
      (setq *rm-dlg-start-key* (rm-dlg-key))  ; the box applies to the floor + type shown
      (rm-dlg-start-commit)
      (rm-dlg-start-save)
-     (if (not (rm-area-save))
-       (princ "\nWarning: the area settings could not be saved in the drawing."))
+     (if (not (and (rm-area-save) (rm-dlg-settings-save)))
+       (princ "\nWarning: the Rooms settings could not be saved in the drawing."))
      T
     )
   )

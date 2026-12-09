@@ -56,6 +56,10 @@ Rooms V2.0: one room object per closed boundary, shown through up to three tags.
   - Afterwards run `ROOMSCHECK`: only expected manual values should be listed.
 - `RMDEBUG` — Debug logger `[On/Off/Path/Clear/Status]`.
 
+## Settings saved in the drawing
+
+Every `ROOMS` dialog setting is saved in the drawing (under `CT_ROOMS`) when you press Pick Rooms or Set North; Cancel and Export CSV save nothing. Each Rooms command loads the active drawing's settings, so switching drawings switches the defaults: room type, floor, font size, which tags to show, tag options, HVAC and FF defaults, wall height and min edge, layers, Fast Boundary and Update keeps room name. A drawing with no saved settings (new, or from before this change) starts with the values you last used in this ZWCAD session, and keeps them once you press Pick Rooms.
+
 ## Drawing area settings
 
 Area conversion is one setting per drawing (not per room), saved in the drawing under `CT_ROOMS` when the dialog closes with OK / Pick Rooms: unit preset (`mm2->m2`, `cm2->m2`, `m2->m2`, or a custom scale factor), Area Bias, Rounding (`Nearest`, `Up`, `Down`) and Decimals (0 to 6). Every room stores its raw CAD area and its m² area.
