@@ -5,17 +5,17 @@
 ;;;   supply branch: P -> perpendicular foot on the picked supply header;
 ;;;   return branch: P + pipe spacing along the supply header direction
 ;;;                  (side flips with Flip) -> foot on the picked return header.
-;;; When the supply's perpendicular foot falls off the header end, the supply
-;;; gets an L-bend (parallel to the header, then onto its end) and the return
-;;; follows as a paired L (Andrew 2026-12-08): it steps one spacing toward the
-;;; header, runs under the supply and drops one spacing before the header end,
-;;; so the two drops are side by side and the box sits on them. A return that
-;;; would cut across the supply (it starts on the header-end side) is refused:
-;;; Flip that one. A return alone past its header end still L-bends on its
-;;; own; the pipes are then not side by side and no box is drawn (warning),
-;;; and it is refused (Flip) when that leg would run through the supply's
-;;; start. The return's first leg on a paired L is one spacing long, so an
-;;; arrow longer than the spacing warns.
+;;; When the supply's perpendicular foot falls off the header end (the unit is
+;;; past the header ends), cn-end-plan (Andrew 2026-12-09): both pipes run
+;;; straight out of their header ends and turn up into the unit, box on the
+;;; extensions (or on the legs into the unit); with a guide, the box goes where
+;;; the legs into the unit cross it, or the pipes go "90 into 90" (drops from
+;;; the header ends, runs over to the unit) with the box on the drops. The tool
+;;; picks the return side there (Flip has no effect); a return header that runs
+;;; on past the return's turn is refused. A return alone past its header end
+;;; still L-bends on its own; the pipes are then not side by side and no box
+;;; is drawn (warning), and it is refused (Flip) when that leg would run
+;;; through the supply's start.
 ;;; BTU meter box (docs/plans/chwnet-btu-box-guide-plan.md): one plain block
 ;;; per size, blocks/BTU-BOX-<size>-A.dwg (supply on +Y) / -B.dwg (supply on
 ;;; -Y), written by tools/zwcad_test/make_btu_boxes.py from blocks/box_sizes.csv
@@ -458,7 +458,7 @@
   ;; does the box fit on the straight legs (clear of the unit-end arrows on a
   ;; straight branch)? The U's box legs always reach past the box.
   (setq far (if (and box (/= route "u")) (+ (cn-dot (cn-v- (car box) hpS) n) (* 0.5 L))))
-  (list sPath rPath box route note
+  (list sPath rPath box route (if (= note "") "" (strcat "guide not used, " note))
         (cond
           ((= route "no_box")
            "the supply and return legs aren't side by side here, so no BTU box (place it by hand); ")
@@ -474,11 +474,145 @@
   (list sPath (if fR (cn-branch-path pR fR) (list pR pR)) nil "refused" why "")
 )
 
+;; Point x along e and u along n from o
+(defun cn-xu (o e n x u) (cn-v+ o (cn-v+ (cn-v* e x) (cn-v* n u))))
+
+;; pts without consecutive repeats (closer than 1e-6)
+(defun cn-path-clean (pts / out)
+  (foreach q pts
+    (if (or (null out) (> (distance q (car out)) 1e-6)) (setq out (cons q out)))
+  )
+  (reverse out)
+)
+
+;; Unit past the supply header end (Andrew 2026-12-09). fS = the supply foot
+;; (clamped on the header end), hR = return header, brow = box size row,
+;; guide = guide segments or nil. Frame: o = the supply header line under the
+;; unit, x along e (out past the header end), u along n (toward the unit); the
+;; supply terminal p is at (0, uP). The pipe from the header nearer the unit
+;; (N) turns up first: the return is at x = -sp when it is N, else at +sp
+;; (Flip has no effect here). Routes:
+;;   "ext"       both pipes run straight out of their header ends, then turn
+;;               up into the unit; box on the extensions, near edge
+;;               *cn-fit-start* past the farther header end;
+;;   "ext_legs"  same pipes, box on the legs into the unit (headers not one
+;;               spacing apart, or extensions too short), *cn-fit-start* from
+;;               the header line nearer the unit;
+;;   "ext_guide" same pipes, box where the legs into the unit cross the guide;
+;;   "ll_guide"  "90 into 90": drops at x1 (N) and x1 + sp (F) up to runs at
+;;               uP (N) and uP - sp (F), then over to the unit; box where the
+;;               drops cross the guide. Used when the legs into the unit don't
+;;               cross the guide where the box fits.
+;; Returns (sPath rPath box route note warn), route "refused" when it can't be
+;; drawn.
+(defun cn-end-plan (p fS hR brow guide / sp L o e n uP xS fR dR xR uR uN uF cR pR sExt rExt
+                      retN xNe xFe cN cF x1 x2 h2 s ftN ftF tN tF pN pF sPath rPath box route
+                      note warn xFar x0 u0)
+  (setq sp   (nth 3 brow)
+        L    (nth 1 brow)
+        o    (cadr fS)
+        e    (cn-unit (cn-v- o (car fS)))
+        uP   (distance p o)
+        note "past the header ends, the tool sets the return side so the pipes don't cross (Flip has no effect)"
+        warn "")
+  (if (> uP 1.0)
+    (setq n  (cn-unit (cn-v- p o))
+          xS (cn-dot (cn-v- (car fS) o) e)
+          ;; the return header end on the unit's side: its point nearest far out along e
+          fR (cn-header-foot (cn-xu o e n 1e6 0.0) hR)))
+  (cond
+    ((<= uP 1.0)
+     (list (list p (car fS)) (list p p) nil "refused" "the unit is on the supply header's line" ""))
+    ((> (abs (- (* (car e) (cadr (setq dR (caddr fR)))) (* (cadr e) (car dR)))) 0.02)
+     (list (list p o (car fS)) (list (car fR) (car fR)) nil "refused"
+           "the return header isn't parallel to the supply header at its end; draw this one by hand" ""))
+    (T
+     (setq xR   (cn-dot (cn-v- (car fR) o) e)
+           uR   (cn-dot (cn-v- (car fR) o) n)
+           retN (> uR 0.0)
+           uN   (max 0.0 uR)
+           uF   (min 0.0 uR)
+           cR   (if retN (- sp) sp)
+           pR   (cn-xu o e n cR uP)
+           sExt (cn-path-clean (list p o (car fS)))
+           rExt (cn-path-clean (list pR (cn-xu o e n cR uR) (car fR))))
+     (cond
+       ((< (abs uR) 1.0)
+        (list sExt rExt nil "refused" "the supply and return headers overlap here" ""))
+       ((>= uR (- uP 1.0))
+        (list sExt rExt nil "refused" "the unit isn't beyond both headers; draw this one by hand" ""))
+       ((> xR (+ cR 1.0))
+        (list sExt rExt nil "refused"
+              "the return header runs on past where the return turns up to the unit; draw this one by hand" ""))
+       (T
+        (setq sPath sExt rPath rExt)
+        ;; guide across the legs into the unit
+        (if guide (setq s (cn-line-cross (cn-xu o e n (* 0.5 cR) 0.0) n guide)))
+        (cond
+          ((and s (>= (- s (* 0.5 L)) uN) (<= (+ s (* 0.5 L)) uP))
+           (setq box   (list (cn-xu o e n (* 0.5 cR) s) (angle '(0.0 0.0) n)
+                             (cn-box-variant (angle '(0.0 0.0) n) (cn-v* e (* -0.5 cR))))
+                 route "ext_guide")
+           (if (> (+ s (* 0.5 L)) (- uP *cn-fit-len*))
+             (setq warn (strcat "the BTU box (" (car brow) ") runs past the straight part of the branch; "))))
+          ;; "90 into 90" on the guide
+          ((and guide
+                (setq xNe (if retN xR xS)
+                      xFe (if retN xS xR)
+                      cN  (min 0.0 cR)
+                      cF  (max 0.0 cR)
+                      x1  (max xNe (- xFe sp))
+                      x2  (+ x1 sp)
+                      h2  (- uP sp)
+                      s   (if (> cN (+ x1 1.0)) (cn-line-cross (cn-xu o e n (+ x1 (* 0.5 sp)) 0.0) n guide)))
+                (>= (- s (* 0.5 L)) uN)
+                (<= (+ s (* 0.5 L)) h2))
+           (setq ftN   (if retN (car fR) (car fS))
+                 ftF   (if retN (car fS) (car fR))
+                 tN    (if retN pR p)
+                 tF    (if retN p pR)
+                 pN    (cn-path-clean (list tN (cn-xu o e n x1 uP) (cn-xu o e n x1 uN) ftN))
+                 pF    (cn-path-clean (list tF (cn-xu o e n cF h2) (cn-xu o e n x2 h2) (cn-xu o e n x2 uF) ftF))
+                 sPath (if retN pF pN)
+                 rPath (if retN pN pF)
+                 box   (list (cn-xu o e n (+ x1 (* 0.5 sp)) s) (angle '(0.0 0.0) n)
+                             ;; supply drop at x1 (N) or x2 (F)
+                             (cn-box-variant (angle '(0.0 0.0) n) (cn-v* e (if retN (* 0.5 sp) (* -0.5 sp)))))
+                 route "ll_guide"))
+          (T
+           (if guide (setq note (strcat note "; guide not used, the branch doesn't cross the guide where the box fits")))
+           (setq xFar (max xS xR)
+                 x0   (+ xFar *cn-fit-start*))
+           (cond
+             ((and (<= (abs (- (abs uR) sp)) 5.0) (<= (+ x0 L) (min 0.0 cR)))
+              (setq box   (list (cn-xu o e n (+ x0 (* 0.5 L)) (* 0.5 uR)) (angle '(0.0 0.0) e)
+                                (cn-box-variant (angle '(0.0 0.0) e) (cn-v* n (* -0.5 uR))))
+                    route "ext"))
+             (T
+              (setq note  (strcat note
+                                  (if (> (abs (- (abs uR) sp)) 5.0)
+                                    "; the headers aren't one return offset apart"
+                                    "; the header extensions are too short for the box")
+                                  ", so the box is on the legs into the unit")
+                    u0    (+ uN *cn-fit-start*)
+                    box   (list (cn-xu o e n (* 0.5 cR) (+ u0 (* 0.5 L))) (angle '(0.0 0.0) n)
+                                (cn-box-variant (angle '(0.0 0.0) n) (cn-v* e (* -0.5 cR))))
+                    route "ext_legs")
+              (if (> (+ u0 L) (- uP *cn-fit-len*))
+                (setq warn (strcat "the BTU box (" (car brow) ") runs past the straight part of the branch; "))))
+           )
+          )
+        )
+        (list sPath rPath box route note warn))
+     ))
+  )
+)
+
 ;; Plan both branches and the box for terminal p. side = 1 / -1 picks the
 ;; return side, brow = box size row, guide = guide segments or nil.
 ;; Returns (sPath rPath box route note warn) (cn-box-plan; route "refused"
 ;; when the branch can't be drawn this way), or nil when p lies on a header.
-(defun cn-branch-plan (p hS hR side brow guide / fS dir sp pR fR sPath e n uP r1 r2)
+(defun cn-branch-plan (p hS hR side brow guide / fS dir sp pR fR sPath)
   (setq fS (cn-header-foot p hS)
         sp (nth 3 brow))
   (if (and fS (> (distance p (car fS)) 1.0))
@@ -488,29 +622,8 @@
                         (+ (cadr p) (* side sp (cadr dir))))
             sPath (cn-branch-path p fS))
       (if (> (length sPath) 2)
-        ;; supply L-bend: the return follows as a paired L (Andrew 2026-12-08)
-        (progn
-          (setq e  (cn-unit (cn-v- (car fS) (cadr fS)))   ; toward the header end
-                n  (cn-unit (cn-v- p (cadr fS)))          ; header line -> unit
-                uP (distance p (cadr fS)))
-          (cond
-            ((> (cn-dot (cn-v- pR p) e) 0.0)
-             (cn-plan-refused sPath pR hR "the return would cut across the supply here: Flip this one"))
-            ((<= uP (+ sp 1.0))
-             (cn-plan-refused sPath pR hR "the unit is too close to the header line for a paired L-bend"))
-            (T
-             (setq r1 (cn-v+ pR (cn-v* n (- sp)))
-                   r2 (cn-v+ (cn-v+ (car fS) (cn-v* e (- sp))) (cn-v* n (- uP sp)))
-                   fR (cn-header-foot r2 hR))
-             (cond
-               ((not (and fR (< (distance (car fR) (cadr fR)) 1e-6)))
-                (cn-plan-refused sPath pR hR "the return header doesn't reach the paired return drop"))
-               ;; the return drop must go toward the headers, not back across the supply
-               ((> (cn-dot (cn-v- (car fR) r2) n) 0.0)
-                (cn-plan-refused sPath pR hR "the return header is on the unit's side; draw this one by hand"))
-               (T (cn-box-plan (list sPath (list pR r1 r2 (car fR))) brow guide hS hR side dir))))
-          )
-        )
+        ;; the unit is past the supply header end (Andrew 2026-12-09)
+        (cn-end-plan p fS hR brow guide)
         (progn
           (setq fR (cn-header-foot pR hR))
           (cond

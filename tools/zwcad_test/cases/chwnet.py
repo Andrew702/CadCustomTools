@@ -414,34 +414,74 @@ CASES += [
         "inserts": arrows(3000, 3200) + [box(3100, 600, HALF_PI)],
         "log": {"branch": {"added": 1, "route": "no_guide", "note": "too close"}},
     },
+    # Unit past the header ends (cn-end-plan, Andrew 2026-12-09): both pipes run
+    # straight out of their header ends and turn up into the unit; the return
+    # (header farther from the unit) is on the +X side whatever Flip says.
     {
-        "id": "branch_lbend",
-        "doc": "terminal past the supply header end: supply L-bends onto its end, the return follows as a "
-               "paired L (down 200, under the supply, drop 200 before the end); box on the two drops",
-        "setup": [HEADERS[0], R_LONG],
-        "input": PICK_HEADERS.replace("5000,-480", "12000,-480") + branch(12000, 2000, 10) + "\n",
+        "id": "branch_end_ext",
+        "doc": "past the ends, headers 200 apart: both pipes extend out of their ends and turn up; "
+               "box on the extensions, near edge 300 past the ends, X along +X",
+        "setup": [HEADERS[0], line(0, -200, 10000, -200).replace('"ZWT_S"', '"ZWT_R"')],
+        "input": PICK_HEADERS.replace("5000,-480", "5000,-200") + branch(14000, 2000, 10) + "\n",
         "expect": {"new_types": ONE_BRANCH},
-        # return path (12200,2000) (12200,1800) (10200,1800) (10200,-480); drops 200 apart
-        "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 4, 12200, 2000)],
+        # supply (14000,2000) (14000,0) (10000,0); return (14200,2000) (14200,-200) (10000,-200)
+        "plines": [("ZWT_S", 3, 14000, 2000), ("ZWT_R", 3, 14200, 2000)],
+        "inserts": arrows(14000, 14200) + [box(10600, -100, 0.0)],
+        "log": {"branch": {"added": 1, "route": "ext", "s_vertices": 3, "r_vertices": 3, "box_variant": "A"}},
+    },
+    {
+        "id": "branch_end_legs",
+        "doc": "past the ends, headers 480 apart (not one spacing): box on the legs into the unit, "
+               "300 from the supply header line",
+        "setup": HEADERS,
+        "input": PICK_HEADERS + branch(12000, 2000, 10) + "\n",
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 3, 12200, 2000)],
+        "inserts": arrows(12000, 12200) + [box(12100, 600, HALF_PI)],
+        "log": {"branch": {"added": 1, "route": "ext_legs", "note": "one return offset", "box_variant": "A"}},
+    },
+    {
+        "id": "branch_end_flip_ignored",
+        "doc": "past the ends + Flip: the tool keeps the non-crossing side, same branch as branch_end_legs",
+        "setup": HEADERS,
+        "input": PICK_HEADERS + branch(12000, 2000, 10, flip=True) + "\n",
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 3, 12200, 2000)],
+        "inserts": arrows(12000, 12200) + [box(12100, 600, HALF_PI)],
+        "log": {"branch": {"added": 1, "route": "ext_legs", "note": "Flip has no effect"}},
+    },
+    {
+        "id": "branch_end_guide",
+        "doc": "past the ends, guide at y 1000 reaching past the unit: box where the legs into the unit cross it",
+        "setup": HEADERS + [line(0, 1000, 15000, 1000).replace('"ZWT_S"', '"0"')],
+        "input": PICK_HEADERS + "Guide\n5000,1000\n" + branch(12000, 2000, 10) + "\n",
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 3, 12200, 2000)],
+        "inserts": arrows(12000, 12200) + [box(12100, 1000, HALF_PI)],
+        "log": {"branch": {"added": 1, "route": "ext_guide", "box_variant": "A"}},
+    },
+    {
+        "id": "branch_end_ll_guide",
+        "doc": "past the ends, guide at y 1000 ending at x 11000 (before the unit): '90 into 90', drops at "
+               "the supply end and 200 past it, box on the guide, runs over to the unit",
+        "setup": HEADERS + [line(0, 1000, 11000, 1000).replace('"ZWT_S"', '"0"')],
+        "input": PICK_HEADERS + "Guide\n5000,1000\n" + branch(12000, 2000, 10) + "\n",
+        "expect": {"new_types": ONE_BRANCH},
+        # supply (12000,2000) (10000,2000) (10000,0); return (12200,2000) (12200,1800) (10200,1800)
+        # (10200,-480) (10000,-480)
+        "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 5, 12200, 2000)],
         # supply unit-end leg runs along +X (12000 <- 10000): arrow at 12000 - 189.5*s, rot pi;
         # the return unit-end leg is the 200 mm step down, which the arrow fills
-        "inserts": arrows(10000, 12200, s_arrow=(12000 - ARROW_S, 2000.0, PI)) + [box(10100, 600, HALF_PI)],
-        "log": {"branch": {"added": 1, "s_vertices": 3, "r_vertices": 4, "box_variant": "A"}},
+        "inserts": arrows(10000, 12200, s_arrow=(12000 - ARROW_S, 2000.0, PI)) + [box(10100, 1000, HALF_PI)],
+        "log": {"branch": {"added": 1, "route": "ll_guide", "s_vertices": 3, "r_vertices": 5,
+                           "box_variant": "A"}},
     },
     {
-        "id": "branch_lbend_flip",
-        "doc": "L-bend + Flip: the return would start on the header-end side and cut across the supply, "
-               "so Accept is refused; then Skip",
+        "id": "branch_end_refused",
+        "doc": "past the supply end, but the return header runs on under the unit: refused "
+               "(Skip, draw it by hand); Enter on the refused preview does nothing",
         "setup": [HEADERS[0], R_LONG],
-        "input": PICK_HEADERS.replace("5000,-480", "12000,-480") + "12000,2000\nFlip\n\nSkip\n\n",
-        "expect": {"new_count": 0},
-        "log": {"branch": {"added": 0}},
-    },
-    {
-        "id": "branch_overlap_refused",
-        "doc": "both headers end together: the paired return drop falls past the return header end, Accept refused, then Skip",
-        "setup": HEADERS,
-        "input": PICK_HEADERS + "12000,2000\n\nSkip\n\n",
+        "input": PICK_HEADERS.replace("5000,-480", "12000,-480") + "12000,2000\n\nSkip\n\n",
         "expect": {"new_count": 0},
         "log": {"branch": {"added": 0}},
     },

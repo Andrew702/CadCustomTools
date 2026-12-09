@@ -420,8 +420,12 @@
              (cn-preview-plan plan brow)
              (if (and (/= (nth 4 plan) "") (not (equal noted (nth 4 plan))))
                (progn
-                 (princ (strcat (if (= (nth 3 plan) "refused") "\nCan't draw this one: " "\nNote: guide not used, ")
+                 (princ (strcat (if (= (nth 3 plan) "refused") "\nCan't draw this one: " "\nNote: ")
                                 (nth 4 plan) "."))
+                 (if (= (nth 3 plan) "refused")
+                   (cn-log-event "WARN" "BRANCH_REFUSED"
+                     (list (cons "x" (car wpt)) (cons "y" (cadr wpt)) (cons "side" side)
+                           (cons "reason" (nth 4 plan)) (cons "guide" (cn-log-bool guide)))))
                  (setq noted (nth 4 plan))))
              (initget "Accept Flip Skip")
              (setq kw (getkword "\nSupply green, return red, BTU meter box yellow [Accept/Flip/Skip] <Accept>: "))
@@ -429,7 +433,9 @@
                ((= kw "Flip") (setq side (- side)))
                ((= kw "Skip") (setq previewing nil))
                ((= (nth 3 plan) "refused")
-                (princ "\nThis one can't be drawn as it is: Flip or Skip."))
+                (princ (if (wcmatch (nth 4 plan) "*Flip*")
+                         "\nThis one can't be drawn as it is: Flip or Skip."
+                         "\nThis one can't be drawn as it is: Skip (draw it by hand).")))
                (T (setq kw "Accept" previewing nil)))
            ))
        )
@@ -459,9 +465,6 @@
            (if (numberp branches) (setq branches (1+ branches)))   ; CHWNET's count
            (if (/= warn "")
              (princ (strcat "\nWarning: " warn))
-           )
-           (if (and (= (length (car plan)) 3) (= (length (cadr plan)) 4))
-             (princ "\nNote: L-bend branch (past the header end): the return follows the supply as a paired L.")
            )
            (cn-log-event (if (= warn "") "INFO" "WARN") "BRANCH_ADDED"
              (list (cons "x" (car wpt)) (cons "y" (cadr wpt))
