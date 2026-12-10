@@ -47,6 +47,9 @@ COMMON_SETUP = [
     ' *cn-pipe-unit* "mm" *cn-pipe-min-idx* 0 *cn-tag-layer* "ZWT_TAG" *cn-tag-tiein* "1"'
     ' *cn-mark-on* "0" *cn-mark-layer* "ZWT_MARK")',
     "(cn-set-terminals nil)",
+    # Twostep is sticky for the session: every case starts with it off
+    "(setq *cn-twostep* nil)",
+    "(defun zwt-idx (n / i out) (setq i n) (while (> i 0) (setq i (1- i) out (cons i out))) out)",
 ]
 
 
@@ -792,7 +795,7 @@ def check_branch_log(exp, events):
             fails.append("BRANCH_ADDED warning %r, expected one with %r" % (a.get("warning"), want_warn))
         elif not want_warn and a.get("warning"):
             fails.append("BRANCH_ADDED warning %r" % a.get("warning"))
-        for k in ("route", "box_size", "box_variant"):
+        for k in ("route", "box_size", "box_variant", "mode", "elbow"):
             if k in exp and a.get(k) != exp[k]:
                 fails.append("BRANCH_ADDED %s = %r, expected %r" % (k, a.get(k), exp[k]))
         if "note" in exp and exp["note"] not in (a.get("note") or ""):
@@ -889,3 +892,106 @@ def check_log(case, events):
         if r.get("action") in ("failed", "update_failed"):
             fails.append("RUN_SIZED action %s" % r.get("action"))
     return fails
+
+
+# --------------------------------------------------------------------------
+# Elbows and Twostep (docs/plans/chwnet-twostep-elbow-plan.md, Andrew 2026-12-10)
+# L headers: supply (0,10000)-(0,0)-(10000,0); return one spacing (200) outside
+# it, (-200,10000)-(-200,-200)-(10000,-200), or inside it, (200,10000)-(200,200)-
+# (10000,200). Unit outside the corner at (-2000,-3000).
+# --------------------------------------------------------------------------
+L_SUPPLY = pline((0, 10000), (0, 0), (10000, 0))
+L_RET_OUT = pline((-200, 10000), (-200, -200), (10000, -200)).replace('"ZWT_S"', '"ZWT_R"')
+L_RET_IN = pline((200, 10000), (200, 200), (10000, 200)).replace('"ZWT_S"', '"ZWT_R"')
+
+
+def verts(layer, pts):
+    """LISP check: some LWPOLYLINE on layer with len(pts) vertices has exactly these vertices (0.5 mm)."""
+    want = " ".join("(list %s %s)" % (float(x), float(y)) for x, y in pts)
+    return ('(progn (setq zwt-ss (ssget "_X" (list (quote (0 . "LWPOLYLINE")) (cons 8 "%s") '
+            '(cons 90 %d)))) (if (not (and zwt-ss (vl-some (quote (lambda (zwt-i) (equal (mapcar (quote cdr) '
+            '(vl-remove-if-not (quote (lambda (g) (= (car g) 10))) (entget (ssname zwt-ss zwt-i)))) '
+            '(list %s) 0.5))) (zwt-idx (sslength zwt-ss))))) (zwt-fail "%s polyline vertices are off")) (princ))\n'
+            % (layer, len(pts), want, layer))
+
+
+def twostep(x, y, hx, hy, gpm, flip=False):
+    """Twostep branch: terminal point, header-line click, preview (Flip?) Accept, Value, gpm."""
+    return "%d,%d\n%d,%d\n%s\n\n%s\n" % (x, y, hx, hy, "Flip\n" if flip else "", gpm)
+
+
+L_PICK = BRANCHES + "5000,0\n\n5000,-200\n\n"
+L_PICK_IN = BRANCHES + "5000,0\n\n5000,200\n\n"
+
+CASES += [
+    {
+        "id": "branch_elbow_ext",
+        "doc": "unit outside the elbow: the vertical leg (shorter drop) is extended through the elbow; the "
+               "return comes out of its own elbow side by side; box on the extensions",
+        "setup": [L_SUPPLY, L_RET_OUT],
+        "input": (L_PICK + branch(-2000, -3000, 10) + "\n"
+                  + verts("ZWT_S", [(-2000, -3000), (0, -3000), (0, 0)])
+                  + verts("ZWT_R", [(-2000, -2800), (-200, -2800), (-200, -200)])),
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 3, -2000, -3000), ("ZWT_R", 3, -2000, -2800)],
+        "log": {"branch": {"added": 1, "route": "ext", "s_vertices": 3, "r_vertices": 3,
+                           "elbow": True, "mode": "nearest"}},
+    },
+    {
+        "id": "branch_elbow_flip",
+        "doc": "same unit, Flip: the horizontal leg is extended instead; the supply now crosses the return's "
+               "vertical leg in plan (allowed, noted)",
+        "setup": [L_SUPPLY, L_RET_OUT],
+        "input": (L_PICK + branch(-2000, -3000, 10, flip=True) + "\n"
+                  + verts("ZWT_S", [(-2000, -3000), (-2000, 0), (0, 0)])
+                  + verts("ZWT_R", [(-1800, -3000), (-1800, -200), (-200, -200)])),
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 3, -2000, -3000), ("ZWT_R", 3, -1800, -3000)],
+        "log": {"branch": {"added": 1, "elbow": True, "note": "crosses the other header"}},
+    },
+    {
+        "id": "branch_elbow_return_inside",
+        "doc": "return L inside the supply L: the return runs out of its own elbow across the supply's "
+               "horizontal leg (allowed, noted), on the far side of the supply",
+        "setup": [L_SUPPLY, L_RET_IN],
+        "input": (L_PICK_IN + branch(-2000, -3000, 10) + "\n"
+                  + verts("ZWT_S", [(-2000, -3000), (0, -3000), (0, 0)])
+                  + verts("ZWT_R", [(-2000, -3200), (200, -3200), (200, 200)])),
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 3, -2000, -3000), ("ZWT_R", 3, -2000, -3200)],
+        "log": {"branch": {"added": 1, "route": "ext", "elbow": True, "note": "crosses the other header"}},
+    },
+    {
+        "id": "branch_twostep_far_line",
+        "doc": "Twostep with U headers: the unit is nearer the bottom run, the top run is clicked, so the "
+               "branch drops onto the top run; the return uses the return run paired with it",
+        "setup": [pline((0, 0), (10000, 0), (10000, 3000), (0, 3000)),
+                  pline((0, -200), (10200, -200), (10200, 3200), (0, 3200)).replace('"ZWT_S"', '"ZWT_R"')],
+        "input": (L_PICK + "Twostep\n" + twostep(3000, 1000, 5000, 3000, 10) + "\n"
+                  + verts("ZWT_S", [(3000, 1000), (3000, 3000)])
+                  + verts("ZWT_R", [(2800, 1000), (2800, 3200)])),
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 2, 3000, 1000), ("ZWT_R", 2, 2800, 1000)],
+        "log": {"branch": {"added": 1, "mode": "twostep", "elbow": False}},
+    },
+    {
+        "id": "branch_twostep_extrapolate",
+        "doc": "Twostep, the foot on the clicked line falls past its end: the line is extrapolated, same "
+               "branch as branch_end_legs",
+        "setup": HEADERS,
+        "input": PICK_HEADERS + "Twostep\n" + twostep(12000, 2000, 5000, 0, 10) + "\n",
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 3, 12000, 2000), ("ZWT_R", 3, 12200, 2000)],
+        "log": {"branch": {"added": 1, "route": "ext_legs", "mode": "twostep"}},
+    },
+    {
+        "id": "branch_twostep_toggle",
+        "doc": "Twostep twice switches it back off: the branch goes to the nearest line (mode nearest)",
+        "setup": HEADERS,
+        "input": (PICK_HEADERS + "Twostep\nTwostep\n" + branch(3000, 2000, 10) + "\n"
+                  + '(progn (if *cn-twostep* (zwt-fail "Twostep still on")) (princ))\n'),
+        "expect": {"new_types": ONE_BRANCH},
+        "plines": [("ZWT_S", 2, 3000, 2000), ("ZWT_R", 2, 3200, 2000)],
+        "log": {"branch": {"added": 1, "mode": "nearest"}},
+    },
+]

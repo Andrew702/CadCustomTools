@@ -181,6 +181,31 @@
   segs
 )
 
+;; Twostep (Andrew 2026-12-10): click the supply header line the branch
+;; connects to. Returns the supply segment of hS nearest the click, or nil on
+;; Enter / Esc (back to the terminal prompt). A click farther than a few pick
+;; boxes from every supply segment is refused.
+(defun cn-pick-header-seg (hS / sel wp f tol done)
+  (while (not done)
+    (setvar "ERRNO" 0)
+    (setq sel (vl-catch-all-apply 'entsel (list "\nClick the supply header line to connect to <back>: ")))
+    (cond
+      ((vl-catch-all-error-p sel) (setq done T))                      ; Esc
+      ((null sel)
+       (if (= (getvar "ERRNO") 7) (princ "\nNothing there; click the supply header.") (setq done T)))
+      (T
+       ;; tolerance from the view at the click (he may zoom while picking)
+       (setq tol (* 4.0 (getvar "PICKBOX") (/ (getvar "VIEWSIZE") (cadr (getvar "SCREENSIZE"))))
+             wp  (cn-pt2 (trans (cadr sel) 1 0))
+             f   (cn-header-foot wp hS))
+       (if (or (null f) (> (distance wp (car f)) tol))
+         (progn (princ "\nThat is not the supply header.") (setq f nil))
+         (setq done T)))
+    )
+  )
+  (if f (cadddr f))
+)
+
 ;; Un-highlight the header pieces picked by cn-pick-header
 (defun cn-unhilite ()
   (foreach e *cn-hilite* (if (entget e) (redraw e 4)))
@@ -196,23 +221,114 @@
   name
 )
 
-;; Nearest point of the header to p: (foot rawFoot unitDir), where foot is on
-;; the header and rawFoot is the perpendicular foot on that segment's line.
-(defun cn-header-foot (p segs / best a b dx dy l2 tt raw ft d)
+;; Point of segment sg = (a b) nearest to p: (dist foot rawFoot unitDir sg),
+;; foot clamped on the segment, rawFoot the perpendicular foot on its line
+(defun cn-seg-foot (p sg / a b dx dy l2 tt raw ft)
+  (setq a  (car sg) b (cadr sg)
+        dx (- (car b) (car a)) dy (- (cadr b) (cadr a))
+        l2 (+ (* dx dx) (* dy dy)))
+  (if (> l2 1e-12)
+    (progn
+      (setq tt  (/ (+ (* (- (car p) (car a)) dx) (* (- (cadr p) (cadr a)) dy)) l2)
+            raw (list (+ (car a) (* tt dx)) (+ (cadr a) (* tt dy)))
+            tt  (max 0.0 (min 1.0 tt))
+            ft  (list (+ (car a) (* tt dx)) (+ (cadr a) (* tt dy))))
+      (list (distance p ft) ft raw (list (/ dx (sqrt l2)) (/ dy (sqrt l2))) sg))
+  )
+)
+
+;; Nearest point of the header to p: (foot rawFoot unitDir seg), where foot is
+;; on the header, rawFoot is the perpendicular foot on that segment's line and
+;; seg the segment (a b). On a tie the first segment wins.
+(defun cn-header-foot (p segs / best f)
   (foreach sg segs
-    (setq a  (car sg) b (cadr sg)
-          dx (- (car b) (car a)) dy (- (cadr b) (cadr a))
-          l2 (+ (* dx dx) (* dy dy))
-          tt (/ (+ (* (- (car p) (car a)) dx) (* (- (cadr p) (cadr a)) dy)) l2)
-          raw (list (+ (car a) (* tt dx)) (+ (cadr a) (* tt dy)))
-          tt (max 0.0 (min 1.0 tt))
-          ft (list (+ (car a) (* tt dx)) (+ (cadr a) (* tt dy)))
-          d  (distance p ft))
-    (if (or (null best) (< d (car best)))
-      (setq best (list d ft raw (list (/ dx (sqrt l2)) (/ dy (sqrt l2)))))
+    (if (and (setq f (cn-seg-foot p sg)) (or (null best) (< (car f) (car best))))
+      (setq best f)
     )
   )
   (if best (cdr best) nil)
+)
+
+;; Unit direction of segment sg
+(defun cn-seg-dir (sg) (cn-unit (cn-v- (cadr sg) (car sg))))
+
+;; Return header segments paired with supply segment sSeg: parallel to it
+;; (sine of the angle < 0.02) at the smallest perpendicular offset from its
+;; line (collinear pieces of that run all count, within 1 mm). nil when no
+;; return segment is parallel.
+(defun cn-paired-segs (sSeg hR / dS nS cand best out off)
+  (setq dS (cn-seg-dir sSeg)
+        nS (list (- (cadr dS)) (car dS)))
+  (foreach r hR
+    (if (< (abs (- (* (car dS) (cadr (cn-seg-dir r))) (* (cadr dS) (car (cn-seg-dir r))))) 0.02)
+      (setq off  (abs (cn-dot (cn-v- (car r) (car sSeg)) nS))
+            cand (cons (cons off r) cand)
+            best (if (or (null best) (< off best)) off best))))
+  (foreach c cand
+    (if (<= (- (car c) best) 1.0) (setq out (cons (cdr c) out))))
+  (reverse out)
+)
+
+;; Supply segments of hS on the same line as sSeg (sine < 0.02, offset within
+;; 1 mm): the run Andrew clicked in Twostep, so a collinear vertex or a header
+;; broken at a valve doesn't count as the end of the line
+(defun cn-collinear-segs (sSeg hS / dS nS out)
+  (setq dS (cn-seg-dir sSeg)
+        nS (list (- (cadr dS)) (car dS)))
+  (foreach r hS
+    (if (and (< (abs (- (* (car dS) (cadr (cn-seg-dir r))) (* (cadr dS) (car (cn-seg-dir r))))) 0.02)
+             (<= (abs (cn-dot (cn-v- (car r) (car sSeg)) nS)) 1.0))
+      (setq out (cons r out))))
+  (reverse out)
+)
+
+;; End of the paired return run on the unit's side: the endpoint of segs with
+;; the largest position along e from o. Returns (pt pt unitDir) like
+;; cn-header-foot (foot = rawFoot: an end point), or nil.
+(defun cn-paired-end (segs o e / best bx x)
+  (foreach sg segs
+    (foreach q (list (car sg) (cadr sg))     ; segments are (a b handle)
+      (setq x (cn-dot (cn-v- q o) e))
+      (if (or (null best) (> x bx)) (setq best (list q q (cn-seg-dir sg)) bx x))))
+  best
+)
+
+;; T when segments (a b) and (c d) cross at a point inside both (touching
+;; at an end doesn't count)
+(defun cn-seg-cross (a b c d / r s den tt uu)
+  (setq r   (cn-v- b a)
+        s   (cn-v- d c)
+        den (- (* (car r) (cadr s)) (* (cadr r) (car s))))
+  (if (> (abs den) 1e-9)
+    (progn
+      (setq tt (/ (- (* (- (car c) (car a)) (cadr s)) (* (- (cadr c) (cadr a)) (car s))) den)
+            uu (/ (- (* (- (car c) (car a)) (cadr r)) (* (- (cadr c) (cadr a)) (car r))) den))
+      (and (> tt 1e-6) (< tt (- 1.0 1e-6)) (> uu 1e-6) (< uu (- 1.0 1e-6))))
+  )
+)
+
+;; T when polyline path pts crosses any header segment of segs
+(defun cn-path-crosses (pts segs / hit)
+  (while (and (cdr pts) (not hit))
+    (foreach sg segs
+      (if (cn-seg-cross (car pts) (cadr pts) (car sg) (cadr sg)) (setq hit T)))
+    (setq pts (cdr pts)))
+  hit
+)
+
+;; Elbow legs at the clamped supply foot fS: the header segments that end at
+;; the foot point and whose line, extended past that end, passes beside p
+;; (p is outside the segment there). Sorted by the drop from p to the
+;; extended line, shortest first. Each item is a cn-seg-foot result.
+(defun cn-elbow-legs (p fS hS / out f)
+  (foreach sg hS
+    (if (and (or (< (distance (car sg) (car fS)) 1e-6) (< (distance (cadr sg) (car fS)) 1e-6))
+             (setq f (cn-seg-foot p sg))
+             (> (distance (cadr f) (caddr f)) 1e-6)
+             ;; one leg per line (a header piece picked twice repeats its segments)
+             (not (vl-some '(lambda (o) (equal (caddr o) (caddr f) 1e-6)) out)))
+      (setq out (cons f out))))
+  (vl-sort out '(lambda (a b) (< (distance p (caddr a)) (distance p (caddr b)))))
 )
 
 ;; Branch vertices from the terminal end to the header: (P foot) or (P Q foot)
@@ -505,9 +621,9 @@
 ;;               cross the guide where the box fits.
 ;; Returns (sPath rPath box route note warn), route "refused" when it can't be
 ;; drawn.
-(defun cn-end-plan (p fS hR brow guide / sp L o e n uP xS fR dR xR uR uN uF cR pR sExt rExt
+(defun cn-end-plan (p fS hS hR brow guide / sp L o e n uP xS fR dR xR uR uN uF cR pR sExt rExt
                       retN xNe xFe cN cF x1 x2 h2 s ftN ftF tN tF pN pF sPath rPath box route
-                      note warn xFar x0 u0)
+                      note warn xFar x0 u0 res)
   (setq sp   (nth 3 brow)
         L    (nth 1 brow)
         o    (cadr fS)
@@ -518,11 +634,16 @@
   (if (> uP 1.0)
     (setq n  (cn-unit (cn-v- p o))
           xS (cn-dot (cn-v- (car fS) o) e)
-          ;; the return header end on the unit's side: its point nearest far out along e
-          fR (cn-header-foot (cn-xu o e n 1e6 0.0) hR)))
+          ;; the return header end on the unit's side: the end of the return run
+          ;; paired with this supply segment (parallel, nearest), farthest out
+          ;; along e: at an elbow its own elbow vertex (Andrew 2026-12-10)
+          fR (cn-paired-end (cn-paired-segs (cadddr fS) hR) o e)))
   (cond
     ((<= uP 1.0)
      (list (list p (car fS)) (list p p) nil "refused" "the unit is on the supply header's line" ""))
+    ((null fR)
+     (list (list p o (car fS)) (list p p) nil "refused"
+           "no return header line runs parallel to this supply line; draw this one by hand" ""))
     ((> (abs (- (* (car e) (cadr (setq dR (caddr fR)))) (* (cadr e) (car dR)))) 0.02)
      (list (list p o (car fS)) (list (car fR) (car fR)) nil "refused"
            "the return header isn't parallel to the supply header at its end; draw this one by hand" ""))
@@ -603,6 +724,11 @@
            )
           )
         )
+        ;; inside a bend a pipe can only reach the unit across the other
+        ;; header (allowed, Andrew 2026-12-10: separate layers, the network
+        ;; ignores it); say so in the note
+        (if (or (cn-path-crosses rPath hS) (cn-path-crosses sPath hR))
+          (setq note (strcat note "; a pipe crosses the other header in plan (inside the bend)")))
         (list sPath rPath box route note warn))
      ))
   )
@@ -610,33 +736,58 @@
 
 ;; Plan both branches and the box for terminal p. side = 1 / -1 picks the
 ;; return side, brow = box size row, guide = guide segments or nil.
-;; Returns (sPath rPath box route note warn) (cn-box-plan; route "refused"
-;; when the branch can't be drawn this way), or nil when p lies on a header.
-(defun cn-branch-plan (p hS hR side brow guide / fS dir sp pR fR sPath)
-  (setq fS (cn-header-foot p hS)
-        sp (nth 3 brow))
+;; sSeg (Twostep, Andrew 2026-12-10) = the supply header segment Andrew
+;; clicked, or nil for the nearest one; with sSeg the return uses the return
+;; run paired with it (cn-paired-segs) instead of the nearest return line.
+;; A foot clamped on a header end or elbow vertex goes to cn-end-plan; at an
+;; elbow (two legs end there and the unit is beside both extensions) the leg
+;; with the shorter drop is extended, Flip (side -1) extends the other one.
+;; Returns (sPath rPath box route note warn elbow) (cn-box-plan; route
+;; "refused" when the branch can't be drawn this way), or nil when p lies on
+;; a header.
+(defun cn-branch-plan (p hS hR side brow guide sSeg / fS dir sp pR fR sPath legs elbow hRuse hSuse plan)
+  (setq hSuse (if sSeg (cn-collinear-segs sSeg hS) hS)
+        fS    (cn-header-foot p hSuse)
+        sp    (nth 3 brow)
+        hRuse (if sSeg (cn-paired-segs sSeg hR) hR))
   (if (and fS (> (distance p (car fS)) 1.0))
     (progn
       (setq dir   (caddr fS)
             pR    (list (+ (car p) (* side sp (car dir)))
                         (+ (cadr p) (* side sp (cadr dir))))
             sPath (cn-branch-path p fS))
-      (if (> (length sPath) 2)
-        ;; the unit is past the supply header end (Andrew 2026-12-09)
-        (cn-end-plan p fS hR brow guide)
+      (setq plan
+        (cond
+          ((> (length sPath) 2)
+           ;; the unit is past the supply header end (Andrew 2026-12-09), or
+           ;; outside an elbow (2026-12-10): pick the leg to extend
+           (if (and (null sSeg) (> (length (setq legs (cn-elbow-legs p fS hS))) 1))
+             (setq elbow T
+                   fS    (cdr (if (= side -1) (cadr legs) (car legs)))))
+           (cn-end-plan p fS hS hR brow guide))
+          ((null hRuse)
+           (cn-plan-refused sPath pR hR "no return header line runs parallel to this supply line"))
+          (T
+           (setq fR (cn-header-foot pR hRuse))
+           (cond
+             ((not (and fR (> (distance pR (car fR)) 1.0))) nil)
+             ;; the return alone L-bends toward its header end: refused when its
+             ;; parallel leg would run through the supply's start point
+             ((and (> (distance (car fR) (cadr fR)) 1e-6)
+                   (> (cn-dot (cn-v- p pR) (cn-unit (cn-v- (car fR) (cadr fR)))) 0.0))
+              (cn-plan-refused sPath pR hRuse "the return would run through the supply here: Flip this one"))
+             (T (cn-box-plan (list sPath (cn-branch-path pR fR)) brow guide hSuse hRuse side dir))
+           ))
+        ))
+      (if plan
         (progn
-          (setq fR (cn-header-foot pR hR))
-          (cond
-            ((not (and fR (> (distance pR (car fR)) 1.0))) nil)
-            ;; the return alone L-bends toward its header end: refused when its
-            ;; parallel leg would run through the supply's start point
-            ((and (> (distance (car fR) (cadr fR)) 1e-6)
-                  (> (cn-dot (cn-v- p pR) (cn-unit (cn-v- (car fR) (cadr fR)))) 0.0))
-             (cn-plan-refused sPath pR hR "the return would run through the supply here: Flip this one"))
-            (T (cn-box-plan (list sPath (cn-branch-path pR fR)) brow guide hS hR side dir))
-          )
-        )
-      )
+          (if elbow
+            (setq plan (list (nth 0 plan) (nth 1 plan) (nth 2 plan) (nth 3 plan)
+                             (strcat (vl-string-subst "Flip extends the other leg of the elbow" "Flip has no effect"
+                                                      (nth 4 plan))
+                                     (if (= (nth 3 plan) "refused") "; Flip tries the other leg of the elbow" ""))
+                             (nth 5 plan))))
+          (append plan (list elbow))))
     )
     nil
   )

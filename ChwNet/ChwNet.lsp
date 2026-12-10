@@ -398,7 +398,7 @@
 ;; still logs and reports the branches kept.
 ;; Returns (added undone skipped).
 (defun cn-branch-loop (/ fits brow guide heads pt wpt plan side kw keepGoing previewing noted
-                         term sEnt rEnt fS fR boxE lastRec terms added undone skipped left warn noBox)
+                         term sEnt rEnt fS fR boxE lastRec terms added undone skipped left warn noBox sSeg)
   (setq added 0 undone 0 skipped 0)
   (cn-ensure-layer *cn-vtag-layer*)
   (setq fits (cn-load-fittings)
@@ -426,10 +426,11 @@
   (redraw)
   (setq keepGoing (and heads T))
   (while keepGoing
-    (initget "Header Guide Cmd Undo Done")
+    (initget "Header Guide Twostep Cmd Undo Done")
     (setq pt (getpoint (strcat "\nTerminal point (supply connection)"
                                (if guide " (guide on)" "")
-                               " [Header/Guide/Cmd/Undo/Done] <Done>: ")))
+                               (if *cn-twostep* " (twostep)" "")
+                               " [Header/Guide/Twostep/Cmd/Undo/Done] <Done>: ")))
     (cond
       ((or (null pt) (= pt "Done"))
        (setq keepGoing nil))
@@ -443,6 +444,14 @@
       ((= pt "Header")
        (if (setq plan (cn-pick-headers)) (setq heads plan))
        (redraw))
+      ;; Twostep (Andrew 2026-12-10): sticky for the session; each terminal
+      ;; then asks which supply header line to connect to
+      ((= pt "Twostep")
+       (setq *cn-twostep* (not *cn-twostep*))
+       (cn-log-event "INFO" "TWOSTEP_SET" (list (cons "on" (cn-log-bool *cn-twostep*))))
+       (princ (if *cn-twostep*
+                "\nTwostep on: after each terminal point, click the supply header line to connect to."
+                "\nTwostep off: branches go to the nearest header line.")))
       ((= pt "Guide")
        (setq guide (cn-pick-guide))
        (princ (if guide "\nGuide set: BTU meter boxes are centred on it." "\nNo guide: boxes go from the header.")))
@@ -469,10 +478,13 @@
              (princ "\nLast branch removed."))
          )
        ))
+      ((and *cn-twostep* (null (setq sSeg (cn-pick-header-seg (car heads)))))
+       (princ "\nNo header line picked; pick the terminal point again."))
       (T
+       (if (not *cn-twostep*) (setq sSeg nil))
        (setq wpt (cn-pt2 (trans pt 1 0)) side 1 previewing T kw nil noted nil)
        (while previewing
-         (setq plan (cn-branch-plan wpt (car heads) (cadr heads) side brow guide))
+         (setq plan (cn-branch-plan wpt (car heads) (cadr heads) side brow guide sSeg))
          (redraw)
          (if (null plan)
            (progn
@@ -540,6 +552,8 @@
                    (cons "s_fittings" (cn-count-inserts (car fS)))
                    (cons "r_fittings" (cn-count-inserts (car fR)))
                    (cons "route" (nth 3 plan))
+                   (cons "mode" (if sSeg "twostep" "nearest"))
+                   (cons "elbow" (cn-log-bool (nth 6 plan)))
                    (cons "note" (nth 4 plan))
                    (cons "guide" (cn-log-bool guide))
                    (cons "box_size" (car brow))
