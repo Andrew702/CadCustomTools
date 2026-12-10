@@ -159,7 +159,7 @@
   (sd-log-event "INFO" "sd_settings" (reverse out))
 )
 
-(defun sd-run (/ *error* oldEcho cfg act picked lines sidePt plan kw res nTot it done)
+(defun sd-run (/ *error* oldEcho cfg act picked lines sidePt plan kw res nTot it done skipDlg)
   (defun *error* (msg)
     (redraw)
     (ct-undo-end)
@@ -177,22 +177,27 @@
       (setvar "CMDECHO" 0)
       (setq cfg (sd-settings-load))
       (while (not done)
-        ;; dialog (Pick < loops back to it)
-        (setq act "pick")
-        (while (= act "pick")
-          (setq res (sd-show-dialog cfg)
-                act (car res)
-                cfg (cdr res))
-          (if (= act "pick") (setq cfg (sd-pick-block cfg)))
-        )
+        ;; dialog (Pick < loops back to it); skipped after CMd (same settings)
+        (if skipDlg
+          (setq act "ok")
+          (progn
+            (setq act "pick")
+            (while (= act "pick")
+              (setq res (sd-show-dialog cfg)
+                    act (car res)
+                    cfg (cdr res))
+              (if (= act "pick") (setq cfg (sd-pick-block cfg)))
+            )))
         (cond
           ((/= act "ok")
            (princ "\nSimpleDistribution: cancelled.")
            (sd-log-end "cancelled" nil)
            (setq done T))
           (T
-           (sd-settings-save cfg)
-           (sd-log-cfg cfg)
+           (if (not skipDlg)
+             (progn (sd-settings-save cfg) (sd-log-cfg cfg)))
+           ;; back from CMd: lines erased meanwhile are dropped
+           (if skipDlg (setq picked (vl-remove-if-not 'entget picked)))
            ;; picked lines are kept when coming back from Settings; the layer
            ;; expansion is redone each pass (the toggle may have changed)
            (if (null picked)
@@ -211,8 +216,10 @@
               (sd-log-end "empty_selection" nil)
               (setq done T))
              (T
-              (setq sidePt nil)
-              (if (= (sd-cfg cfg "pos") "side")
+              ;; back from CMd: the side point is kept
+              (if (not skipDlg) (setq sidePt nil))
+              (setq skipDlg nil)
+              (if (and (= (sd-cfg cfg "pos") "side") (null sidePt))
                 (if (setq sidePt (getpoint "\nPick a point on the side for the blocks: "))
                   (setq sidePt (trans sidePt 1 0))))
               (setq plan (sd-make-plan lines cfg sidePt)
@@ -240,11 +247,15 @@
                 (T
                  (sd-preview plan)
                  (princ (strcat "\n" (itoa nTot) " block(s) on " (itoa (length plan)) " line(s)."))
-                 (initget "Accept Settings Cancel")
-                 (setq kw (getkword "\nInsert? [Accept/Settings/Cancel] <Accept>: "))
+                 (initget "Accept Settings Cancel CMd")
+                 (setq kw (getkword "\nInsert? [Accept/Settings/Cancel/CMd] <Accept>: "))
                  (redraw)
                  (cond
                    ((= kw "Settings") nil) ; back to the dialog, lines kept
+                   ;; run ZWCAD commands, then re-plan the same lines and preview again
+                   ((= kw "CMd")
+                    (ct-run-nested "SimpleDistribution")
+                    (setq skipDlg T))
                    ((= kw "Cancel")
                     (princ "\nSimpleDistribution: cancelled.")
                     (sd-log-end "cancelled" nil)

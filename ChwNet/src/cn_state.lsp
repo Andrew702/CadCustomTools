@@ -28,6 +28,10 @@
 (if (not (boundp '*cn-fit-start*))  (setq *cn-fit-start*  300.0))  ; mm, header -> box near edge (no guide)
 (if (not (boundp '*cn-u-width*))    (setq *cn-u-width*    600.0))  ; mm, U tie-ins: box legs <-> unit legs
 (if (not (boundp '*cn-vtag-layer*)) (setq *cn-vtag-layer* "CHWValveTags")) ; layer of the box inserts
+;; Guide > Draw layer ("<Current>" = the current layer; a named one is created
+;; plottable when missing). *cn-old-clayer*: the layer to put back while Draw runs.
+(if (not (boundp '*cn-guide-layer*)) (setq *cn-guide-layer* "<Current>"))
+(setq *cn-old-clayer* nil)
 ;; Flow arrows (blocks.csv rows without length_mm): length along the pipe, and
 ;; the gap between several arrow rows of one service
 (setq *cn-fit-len* 200.0
@@ -74,6 +78,7 @@
     ("r_layer"      *cn-r-layer*      STR)
     ("tag_layer"    *cn-tag-layer*    STR)
     ("vtag_layer"   *cn-vtag-layer*   STR)
+    ("guide_layer"  *cn-guide-layer*  STR)
     ("mark_layer"   *cn-mark-layer*   STR)
     ("gap_tol"      *cn-gap-tol*      NONNEG)
     ("match_rad"    *cn-match-rad*    POS)

@@ -23,7 +23,7 @@ description: Technical documentation and debugging reference for the ZWCAD Simpl
 
 | File | Responsibility |
 | --- | --- |
-| `SimpleDistribution.lsp` | Loader (marker `src/sd_state.lsp`), `sd-pick-block`, `sd-log-cfg`, `sd-run` (SDIST loop: dialog → lines → side point → plan → preview → Accept/Settings/Cancel → apply), `sd-export-run`, commands. |
+| `SimpleDistribution.lsp` | Loader (marker `src/sd_state.lsp`), `sd-pick-block`, `sd-log-cfg`, `sd-run` (SDIST loop: dialog → lines → side point → plan → preview → Accept/Settings/Cancel/CMd → apply; `CMd` runs `ct-run-nested`, then `skipDlg` skips the dialog and the settings save, drops erased lines from `picked`, keeps `sidePt`, and re-plans), `sd-export-run`, commands. |
 | `src/sd_log.lsp` | Logger wrapper; `RUN_START` env `cmdecho`. |
 | `src/sd_state.lsp` | `sd-ldata-get/put`, `sd-defaults`, `sd-settings-load` (defaults overlaid by stored values of the same type), `sd-settings-save`, `sd-cfg`, `sd-cfg-put`. |
 | `src/sd_calc.lsp` | `sd-curve-len`, `sd-run-dists`, `sd-spacing-used`, `sd-vertex-dists`, `sd-apply-clearance`, `sd-merge-dists`, `sd-closed-p`, `sd-line-dists` → `(dists L nRaw slid fallback spacing merged)`, `sd-side-sign`, `sd-upright`, `sd-poses` → `(point rot xs ys sideCode)`. |
@@ -55,6 +55,7 @@ description: Technical documentation and debugging reference for the ZWCAD Simpl
 | `sd_insert` | `count`, `failed`, `planned` |
 | `sd_export` | `path`, `inserts`, `totals`, `lines` |
 | `DIALOG_ERROR` | `reason`, `path` |
+| `NESTED_CMD` (common `ct-run-nested`) | `cmd`, `outcome` `done` / `cancelled` / `refused_lisp` / `refused` |
 
 RUN_END outcomes: `applied`, `cancelled` (also `reason` `no_side_point`), `empty_selection`, `nothing_to_place`, `failed` (`block_missing` / `layer_locked` / `open_failed`), `exported`.
 

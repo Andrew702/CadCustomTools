@@ -56,6 +56,7 @@ For every JSONL file being audited:
    - Every `RUN_START` must have a matching `RUN_END` or `ERROR` with the same `run_id`. An unclosed `RUN_START` indicates a hard crash or unhandled abort.
    - `seq` within a `run_id` must be strictly increasing (`1, 2, 3, ...`).
    - `elapsed_ms` on `RUN_END` / `ERROR` must be `>= 0`.
+4. **Nested commands** (`NESTED_CMD`, common `ct-run-nested`, the `Cmd` keyword of ChwNet Branches / Terminals..., ROOMS pick and SDIST's `CMd`): `cmd` (upper case), `outcome` `done` / `cancelled` (Esc inside it) / `refused_lisp` (a `C:` LISP command typed, `_` `.` `-` prefixes ignored) / `refused` (`*ct-nested-refused*`: U, UNDO, OOPS, REDO, MREDO, CLOSE, CLOSEALL, OPEN, NEW, QNEW, QUIT, EXIT). It never ends the outer run: the same `run_id` carries on and closes later with `RUN_END` or `ERROR`. Events of the tool after it may see objects the user changed meanwhile (an erased branch, an edited line).
 
 ## Step 2: Tool-Specific Logical Invariant Checks
 
@@ -129,7 +130,7 @@ Full event list in the `chwnet` skill. Branches (inside a CHWNET run): `BRANCHES
 2. `NET_TREE` `root_dist` far above `gap_tol`: the root pick missed the header. `loop_edges > 0`: a looped header (not sized).
 3. `NET_READ`: many `open_ends` with `bridged_pairs == 0` means the gap tolerance is below the drawing's symbol gaps.
 4. `RUN_SIZED`: `size` = smallest `*ct-pipe-table*` entry with `gpm <= maxGpm`, clamped by `pipe_min_idx` from `DIALOG_CLOSE`; `action` `placed`/`updated` has a `tag_handle`; `tiein_no_tag` is expected when `DIALOG_CLOSE.tag_tiein` is false.
-5. `UNSIZE` (dialog Unsize..., `svc`, `erased`, `failed`): logged only after a Yes; `erased + failed` equals the number of size tags of that svc just before; `failed > 0` (WARN) = tags on a locked layer; no `NET_TREE` / `RUN_SIZED` follows it. `DIALOG_CLOSE.mark_vis` is the "Show markers" check box (marker layer on / off). `RUN_START.dlg_loaded` (CHWNET, CHWNETEXPORT) = dialog settings read from the drawing, 0..17; 0 = none saved there yet or none valid, so the run used session values; box_size / ret_offset count together, so one bad value of that pair lowers it by 2. `DIALOG_SAVE_FAIL` (WARN) = the drawing refused the settings write (read-only); the values still applied to the session.
+5. `UNSIZE` (dialog Unsize..., `svc`, `erased`, `failed`): logged only after a Yes; `erased + failed` equals the number of size tags of that svc just before; `failed > 0` (WARN) = tags on a locked layer; no `NET_TREE` / `RUN_SIZED` follows it. `DIALOG_CLOSE.mark_vis` is the "Show markers" check box (marker layer on / off). `RUN_START.dlg_loaded` (CHWNET, CHWNETEXPORT) = dialog settings read from the drawing, 0..18 (0..17 before `guide_layer`); 0 = none saved there yet or none valid, so the run used session values; box_size / ret_offset count together, so one bad value of that pair lowers it by 2. `DIALOG_SAVE_FAIL` (WARN) = the drawing refused the settings write (read-only); the values still applied to the session.
 6. Flow lower than the room: several `TERM_ADDED` with the same `room_handle` (or `tag_handle` in logs before Rooms phase 3) (stale terminals from erased branches; they now get 0 and count in `terminals_unmatched`). A service with `terminals_unmatched == terminals`: its root is on a disconnected header piece. See "Debugging recipes" in the `chwnet` skill.
 
 ### FloorModel (`tool == "FloorModel"`)
@@ -145,7 +146,7 @@ Full event list in the `floor-model` skill.
 
 ### SimpleDistribution (`tool == "SimpleDistribution"`)
 Full event list in the `simple-distribution` skill.
-- SDIST `applied` runs: `sd_insert.count + sd_insert.failed == sd_insert.planned`, and `planned` equals the sum of `sd_line.blocks` logged after the last `sd_settings` (Settings re-plans the same lines).
+- SDIST `applied` runs: `sd_insert.count + sd_insert.failed == sd_insert.planned`, and `planned` equals the sum of `sd_line.blocks` logged after the last `sd_selection` (Settings and `CMd` re-plan the same lines; after `CMd` no new `sd_settings` is logged).
 - `sd_line`: `blocks == n - merged` for `pos` center/side, `2*(n - merged)` for both (`pos` from `sd_settings`). Mode `max`: `n == ceil(length / spacing setting)` unless `fallback`; `fallback` true means `n == 1` and the line was too short for the settings. `slid > 0` means positions moved off polyline corners.
 - `sd_replace.failed > 0`: old inserts on locked layers were kept (the drawing now has both old and new). `sd_insert.failed > 0`: InsertBlock refused (block missing or bad scale).
 - `sd_line_skipped` (`zero_length`): degenerate curves in the selection.

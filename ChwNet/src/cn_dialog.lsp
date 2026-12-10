@@ -104,6 +104,7 @@
            *cn-mark-vis*   newVis)
      (cn-ldata-put "mark_vis" *cn-mark-vis*)
      (setq *cn-vtag-layer*   (nth (atoi (get_tile "vtag_layer")) *cn-dlg-tlayers*)
+           *cn-guide-layer*  (nth (atoi (get_tile "guide_layer")) *cn-dlg-tlayers*)
            *cn-fit-start*    (atof f0Str)
            *cn-u-width*      (atof uStr))
      ;; the return offset follows the box size (its pipe spacing)
@@ -153,7 +154,7 @@
                 *cn-dlg-tlayers* *cn-dlg-layers*)
           ;; tag popups also offer tag layers that don't exist yet (created when the
           ;; command runs); the pipe popups list existing layers only
-          (foreach nm (list *cn-tag-layer* *cn-vtag-layer* *cn-mark-layer*)
+          (foreach nm (list *cn-tag-layer* *cn-vtag-layer* *cn-guide-layer* *cn-mark-layer*)
             (if (and nm (/= nm "") (not (member (strcase nm) (mapcar 'strcase *cn-dlg-tlayers*))))
               (setq *cn-dlg-tlayers* (append *cn-dlg-tlayers* (list nm))))
           )
@@ -161,6 +162,7 @@
           (ct-dlg-fill-list "r_layer"   *cn-dlg-layers*)
           (ct-dlg-fill-list "tag_layer" *cn-dlg-tlayers*)
           (ct-dlg-fill-list "vtag_layer" *cn-dlg-tlayers*)
+          (ct-dlg-fill-list "guide_layer" *cn-dlg-tlayers*)
           (ct-dlg-fill-list "mark_layer" *cn-dlg-tlayers*)
           (set_tile "mark_layer" (itoa (ct-dlg-list-index *cn-mark-layer* *cn-dlg-tlayers*)))
           ;; the box shows the marker layer as it is (LAYER may have switched it);
@@ -173,6 +175,7 @@
           (set_tile "r_layer"   (itoa (ct-dlg-list-index *cn-r-layer* *cn-dlg-layers*)))
           (set_tile "tag_layer" (itoa (ct-dlg-list-index *cn-tag-layer* *cn-dlg-tlayers*)))
           (set_tile "vtag_layer" (itoa (ct-dlg-list-index *cn-vtag-layer* *cn-dlg-tlayers*)))
+          (set_tile "guide_layer" (itoa (ct-dlg-list-index *cn-guide-layer* *cn-dlg-tlayers*)))
           (set_tile "min_pipe"  (itoa *cn-pipe-min-idx*))
           (set_tile "gap_tol"   (cn-num-str *cn-gap-tol*))
           (set_tile "match_rad" (cn-num-str *cn-match-rad*))

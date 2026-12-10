@@ -50,7 +50,10 @@ branch line, luminaires on a row line, and so on.
    layers in model space.
 5. A preview shows each position (cross, yellow tick = block X axis, cyan tick = block +Y; green crosses
    are the 2nd side). **Accept** inserts, **Settings** returns to the dialog with the same lines,
-   **Cancel** stops. One UNDO undoes the whole insert.
+   **Cancel** stops, **CMd** (type `CM`) runs ZWCAD commands without leaving (`Command to run <back>:`
+   asks again after each one, Enter comes back; Esc ends only that command; LISP commands such as `ROOMS`,
+   `U` / `UNDO` and commands that open or close drawings are refused), then plans the same lines again (erased ones dropped, same side point) and shows the
+   preview. One UNDO undoes the whole insert.
 
 Running SDIST again on a line replaces that line's earlier blocks **of the same name** only, so grilles
 and hangers can share a duct. Old blocks on locked layers are kept and reported; SDIST refuses to
@@ -69,4 +72,4 @@ mode, spacing used, block, count). A line erased since shows `(deleted)`.
 
 Every run is written to `SimpleDistribution/logs/simpledistribution_YYYYMMDD.jsonl` (gitignored). Logging
 is on by default; `SDDEBUG` turns it off, shows the path or clears old files. Events: `sd_settings`,
-`sd_selection`, `sd_line` (per line), `sd_line_skipped`, `sd_replace`, `sd_insert`, `sd_export`.
+`sd_selection`, `sd_line` (per line), `sd_line_skipped`, `sd_replace`, `sd_insert`, `sd_export`, `NESTED_CMD`.

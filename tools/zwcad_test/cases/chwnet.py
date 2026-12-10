@@ -547,7 +547,95 @@ COMMON_SETUP += [
     '(zwt-layer "ZWT_R" 1 nil)',
     '(zwt-layer "ZWT_VTAG" 3 nil)',
     '(setq *cn-s-layer* "ZWT_S" *cn-r-layer* "ZWT_R" *cn-box-size* "600x400" *cn-ret-offset* 200.0'
-    ' *cn-fit-start* 300.0 *cn-u-width* 600.0 *cn-vtag-layer* "ZWT_VTAG")',
+    ' *cn-fit-start* 300.0 *cn-u-width* 600.0 *cn-vtag-layer* "ZWT_VTAG" *cn-guide-layer* "<Current>")',
+    '(defun c:ZWTCNTERM () (cn-log-begin "CHWNET" nil) (cn-pick-terminals) (cn-log-end "done" nil) (princ))',
+]
+
+# --------------------------------------------------------------------------
+# Cmd (common ct-run-nested): ZWCAD commands run inside the Branches /
+# Terminals... loops, which then carry on at the same prompt. Guide > Draw
+# (cn-draw-guide): a PLINE on *cn-guide-layer*, used as the guide at once.
+# Inside Cmd, "Command to run <back>:" takes command names; Enter goes back.
+# --------------------------------------------------------------------------
+DRAW_LINE = "_.LINE\n0,1000\n10000,1000\n\n"   # a guide-like LINE at y 1000, on CLAYER
+CASES += [
+    {
+        "id": "branch_cmd_line",
+        "doc": "Cmd at the Branches prompt: draw a LINE, back (headers kept), pick it as the guide, "
+               "branch straight with the box on it",
+        "setup": HEADERS,
+        "input": PICK_HEADERS + "Cmd\n" + DRAW_LINE + "\n" + "Guide\n5000,1000\n" + branch(3000, 2000, 10) + "\n",
+        "expect": {"new_types": {"LINE": 1, "LWPOLYLINE": 2, "INSERT": 3}},
+        "plines": [("ZWT_S", 2, 3000, 2000), ("ZWT_R", 2, 3200, 2000)],
+        "inserts": arrows(3000, 3200) + [box(3100, 1000, HALF_PI)],
+        "log": {"branch": {"added": 1, "route": "straight"},
+                "nested": [("_.LINE", "done")]},
+    },
+    {
+        "id": "branch_cmd_esc",
+        "doc": "Esc inside a Cmd command ends only that command: the loop carries on and the branch is drawn",
+        "setup": HEADERS,
+        "input": PICK_HEADERS + "Cmd\n_.LINE\n0,1000\n\x1b\n" + branch(3000, 2000, 10) + "\n",
+        "expect": {"new_types": ONE_BRANCH},
+        "inserts": arrows(3000, 3200) + [box(3100, 600, HALF_PI)],
+        "log": {"branch": {"added": 1, "route": "no_guide"},
+                "nested": [("_.LINE", "cancelled")]},
+    },
+    {
+        "id": "branch_cmd_refused",
+        "doc": "Cmd refuses LISP commands (also with a _ prefix) and U; nothing runs, the loop ends normally",
+        "setup": HEADERS,
+        "input": PICK_HEADERS + "Cmd\nZWTCNBR\n_ZWTCNCLR\nU\n\n\n",
+        "expect": {"new_count": 0},
+        "log": {"branch": {"added": 0},
+                "nested": [("ZWTCNBR", "refused_lisp"), ("_ZWTCNCLR", "refused_lisp"), ("U", "refused")]},
+    },
+    {
+        "id": "branch_guide_draw",
+        "doc": "Guide > Draw: PLINE on the Guides layer (created, plottable), CLAYER put back, "
+               "used as the guide at once",
+        "setup": ['(setq *cn-guide-layer* "ZWT_GUIDE")'] + HEADERS,
+        "input": PICK_HEADERS + "Guide\nDraw\n0,1000\n10000,1000\n\n" + branch(3000, 2000, 10) + "\n"
+                 '(progn (setq zwt-lo (vl-catch-all-apply (quote vla-Item) '
+                 '(list (vla-get-Layers (zwt-doc)) "ZWT_GUIDE"))) '
+                 '(if (or (vl-catch-all-error-p zwt-lo) (= (vla-get-Plottable zwt-lo) :vlax-false)) '
+                 '(zwt-fail "guide layer ZWT_GUIDE missing or no-plot")) (princ))\n',
+        "expect": {"new_types": {"LWPOLYLINE": 3, "INSERT": 3}},
+        "plines": [("ZWT_GUIDE", 2, 0, 1000), ("ZWT_S", 2, 3000, 2000), ("ZWT_R", 2, 3200, 2000)],
+        "inserts": arrows(3000, 3200) + [box(3100, 1000, HALF_PI)],
+        "log": {"branch": {"added": 1, "route": "straight"},
+                "guide": {"guide": True, "drawn": True, "layer": "ZWT_GUIDE", "segments": 1}},
+    },
+    {
+        "id": "branch_guide_draw_pipe_layer",
+        "doc": "Guide > Draw with the Guides layer on the supply pipe layer: drawn anyway, with a warning",
+        "setup": ['(setq *cn-guide-layer* "ZWT_S")'] + HEADERS,
+        "input": PICK_HEADERS + "Guide\nDraw\n0,1000\n10000,1000\n\n\n",
+        "expect": {"new_types": {"LWPOLYLINE": 1}},
+        "plines": [("ZWT_S", 2, 0, 1000)],
+        "log": {"branch": {"added": 0},
+                "guide": {"guide": True, "drawn": True, "layer": "ZWT_S"},
+                "events": ["GUIDE_ON_PIPE_LAYER"]},
+    },
+    {
+        "id": "terminals_cmd",
+        "doc": "Cmd at the Terminals... prompt: a LINE is drawn, then Done",
+        "setup": [line(0, 0, 7000, 0)],
+        "input": "ZWTCNTERM\nCmd\n" + DRAW_LINE + "\n\n",
+        "expect": {"new_types": {"LINE": 1}},
+        "log": {"nested": [("_.LINE", "done")]},
+    },
+    {
+        "id": "guide_layer_setting",
+        "doc": "guide_layer is a per-drawing dialog setting: saved, then loaded back",
+        "setup": [line(0, 0, 7000, 0)],
+        "input": '(progn (cn-log-begin "CHWNET" nil) (setq *cn-guide-layer* "ZWT_G2") '
+                 '(if (not (cn-dlg-settings-save)) (zwt-fail "settings not saved")) '
+                 '(setq *cn-guide-layer* "<Current>") (cn-dlg-settings-load) '
+                 '(if (/= *cn-guide-layer* "ZWT_G2") (zwt-fail "guide_layer not loaded back")) '
+                 '(cn-log-end "done" nil) (princ))\n',
+        "expect": {"new_count": 0},
+    },
 ]
 
 # --------------------------------------------------------------------------
@@ -739,6 +827,24 @@ def check_log(case, events):
             fails.append("run %s has no single RUN_END" % s["run_id"])
     if "branch" in exp:
         fails += check_branch_log(exp["branch"], events)
+    # Cmd: (cmd, outcome) per NESTED_CMD, in order (cmd is logged upper case)
+    if "nested" in exp:
+        got = [(e.get("data", {}).get("cmd"), e.get("data", {}).get("outcome"))
+               for e in events if e.get("event") == "NESTED_CMD"]
+        want = [(c.upper(), o) for c, o in exp["nested"]]
+        if got != want:
+            fails.append("NESTED_CMD %s, expected %s" % (got, want))
+    if "guide" in exp:
+        gs = [e.get("data", {}) for e in events if e.get("event") == "GUIDE_SET"]
+        if len(gs) != 1:
+            fails.append("GUIDE_SET x%d, expected 1" % len(gs))
+        else:
+            for k, v in exp["guide"].items():
+                if gs[0].get(k) != v:
+                    fails.append("GUIDE_SET %s = %r, expected %r" % (k, gs[0].get(k), v))
+    for name in exp.get("events", []):
+        if not any(e.get("event") == name for e in events):
+            fails.append("no %s event" % name)
     if "cleared" in exp:
         got = [e.get("data", {}).get("count") for e in events if e.get("event") == "TERMS_CLEARED"]
         if got != exp["cleared"]:

@@ -321,11 +321,15 @@
   (while keepGoing
     (if dirty (cn-mark-terminals terms))   ; persistent X + label, only after a change
     (setq dirty nil)
-    (initget "Remove Done")
-    (setq pt (getpoint "\nTerminal point (supply connection) [Remove/Done] <Done>: "))
+    (initget "Remove Cmd Done")
+    (setq pt (getpoint "\nTerminal point (supply connection) [Remove/Cmd/Done] <Done>: "))
     (cond
       ((or (null pt) (= pt "Done"))
        (setq keepGoing nil))
+      ;; run ZWCAD commands here, then redraw the markers (one may be erased)
+      ((= pt "Cmd")
+       (ct-run-nested "ChwNet")
+       (setq dirty T))
       ((= pt "Remove")
        (setq pt (getpoint "\nPick near the terminal to remove: "))
        (if pt

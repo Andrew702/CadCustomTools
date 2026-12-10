@@ -388,20 +388,20 @@
              (cond
                ((and updMode (= pickMode "select"))
                 (setvar "ERRNO" 0)
-                (initget "Pick New NUmber Undo Dialog")
-                (setq inp (entsel "\nUPDATE - select the new closed outline of the room [Pick/New/NUmber/Undo/Dialog] <Done>: ")))
+                (initget "Pick New NUmber Cmd Undo Dialog")
+                (setq inp (entsel "\nUPDATE - select the new closed outline of the room [Pick/New/NUmber/Cmd/Undo/Dialog] <Done>: ")))
                (updMode
-                (initget "Select New NUmber Undo Dialog")
-                (setq inp (getpoint "\nUPDATE - pick inside the room [Select/New/NUmber/Undo/Dialog] <Done>: ")))
+                (initget "Select New NUmber Cmd Undo Dialog")
+                (setq inp (getpoint "\nUPDATE - pick inside the room [Select/New/NUmber/Cmd/Undo/Dialog] <Done>: ")))
                ((= pickMode "select")
                 (setvar "ERRNO" 0)
-                (initget "Pick UPdate NUmber Undo Dialog")
+                (initget "Pick UPdate NUmber Cmd Undo Dialog")
                 (setq inp (entsel (strcat "\nSelect closed outline for " (rm-next-name *rm-rtype*)
-                                          " [Pick/UPdate/NUmber/Undo/Dialog] <Done>: "))))
+                                          " [Pick/UPdate/NUmber/Cmd/Undo/Dialog] <Done>: "))))
                (T
-                (initget "Select UPdate NUmber Undo Dialog")
+                (initget "Select UPdate NUmber Cmd Undo Dialog")
                 (setq inp (getpoint (strcat "\nPick inside room for " (rm-next-name *rm-rtype*)
-                                            " [Select/UPdate/NUmber/Undo/Dialog] <Done>: "))))
+                                            " [Select/UPdate/NUmber/Cmd/Undo/Dialog] <Done>: "))))
              )
              (cond
                ((= inp "Select") (setq pickMode "select")
@@ -437,6 +437,12 @@
                   (T (rm-log-event "INFO" "UNDO_EMPTY" nil)
                      (princ "\nNothing to undo in this pick session.")))
                )
+               ;; run ZWCAD commands here; the outline preview is let go first
+               ;; (the command may erase it), the one-step Undo record is kept
+               ((= inp "Cmd")
+                (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
+                (setq previewEnt nil previewOwned nil)
+                (ct-run-nested "Rooms"))
                ((= inp "Dialog")
                 (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
                 (setq previewEnt nil previewOwned nil lastAction nil pickLoop nil))

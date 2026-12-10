@@ -276,4 +276,90 @@
   )
 )
 
+;; --------------------------------------------------------------------------
+;; Nested commands: a tool's long prompt loop runs ZWCAD commands inside
+;; itself (keyword Cmd) and comes back to the same prompt with its state kept.
+;; --------------------------------------------------------------------------
+
+;; Commands ct-run-nested refuses: they would undo the tool's own work behind
+;; its Undo record, or switch / close the drawing while the tool runs
+(setq *ct-nested-refused* '("U" "UNDO" "OOPS" "MREDO" "REDO" "CLOSE" "CLOSEALL" "OPEN"
+                            "NEW" "QNEW" "QUIT" "EXIT"))
+
+;; Start command cmdName and hand every prompt to the user until it ends.
+;; Esc ends only this command (caught here, the command is cancelled), never
+;; the calling tool. CMDECHO is 1 while it runs (prompts must show).
+;; Returns T when it ended normally, nil when cancelled.
+(defun ct-cmd-pause (cmdName / oldEcho r)
+  (setq oldEcho (getvar "CMDECHO"))
+  (setvar "CMDECHO" 1)
+  (setq r (vl-catch-all-apply 'ct-cmd-pause-1 (list cmdName)))
+  (if (vl-catch-all-error-p r)
+    ;; (command) with no arguments cancels; bounded in case it can't
+    (repeat 3 (if (= 1 (logand 1 (getvar "CMDACTIVE"))) (command)))
+  )
+  (setvar "CMDECHO" oldEcho)
+  (not (vl-catch-all-error-p r))
+)
+
+(defun ct-cmd-pause-1 (cmdName)
+  (command cmdName)
+  ;; bit 1 only: bits 4 (script) / 8 (dialog) can stay set and would loop forever
+  (while (= 1 (logand 1 (getvar "CMDACTIVE")))
+    (command pause)
+  )
+  T
+)
+
+;; Name is a LISP command (C:name is defined): those can't go through (command)
+(defun ct-lisp-cmd-p (name / sym v)
+  ;; _ROOMS / _.CHWNET / -SDIST name the same C: function
+  (setq name (vl-string-left-trim "_.-" name))
+  (setq sym (vl-catch-all-apply 'read (list (strcat "C:" name))))
+  (and (not (vl-catch-all-error-p sym))
+       (= (type sym) 'SYM)
+       (setq v (vl-catch-all-apply 'eval (list sym)))
+       (not (vl-catch-all-error-p v))
+       (member (type v) '(SUBR USUBR EXRXSUBR LIST)))
+)
+
+;; Cmd keyword body: ask for ZWCAD commands and run each (ct-cmd-pause) until
+;; Enter or Esc at the prompt. LISP commands (ours or any other) and
+;; *ct-nested-refused* (undo, document switches) are refused;
+;; a name may hold letters, digits, - _ . only (-LAYER, _.PLINE).
+;; toolName: the tool's logger name (ct-log-event) for NESTED_CMD events.
+;; Returns the number of commands run.
+(defun ct-run-nested (toolName / name n done ok)
+  (setq n 0)
+  (princ "\nRun ZWCAD commands; Enter goes back to where you were.")
+  (while (not done)
+    (setq name (vl-catch-all-apply 'getstring (list "\nCommand to run <back>: ")))
+    (if (or (vl-catch-all-error-p name) (null name))
+      (setq name ""))
+    (setq name (vl-string-trim " \t" name))
+    (if (= (substr name 1 1) "'") (setq name (substr name 2)))
+    (cond
+      ((= name "") (setq done T))
+      ((not (vl-every '(lambda (c) (or (<= 65 c 90) (<= 97 c 122) (<= 48 c 57) (member c '(45 46 95))))
+                      (vl-string->list name)))
+       (princ (strcat "\n\"" name "\" is not a command name.")))
+      ((ct-lisp-cmd-p name)
+       (princ (strcat "\n" (strcase name) " is a LISP command and can't run inside another one."))
+       (ct-log-event toolName "INFO" "NESTED_CMD"
+         (list (cons "cmd" (strcase name)) (cons "outcome" "refused_lisp"))))
+      ;; undo and document switches would break the tool's own Undo / state
+      ((member (strcase (vl-string-left-trim "_.-" name)) *ct-nested-refused*)
+       (princ (strcat "\n" (strcase name) " can't run here: use the tool's own Undo, or finish the tool first."))
+       (ct-log-event toolName "INFO" "NESTED_CMD"
+         (list (cons "cmd" (strcase name)) (cons "outcome" "refused"))))
+      (T
+       (setq ok (ct-cmd-pause name)
+             n  (1+ n))
+       (ct-log-event toolName "INFO" "NESTED_CMD"
+         (list (cons "cmd" (strcase name)) (cons "outcome" (if ok "done" "cancelled")))))
+    )
+  )
+  n
+)
+
 (princ)

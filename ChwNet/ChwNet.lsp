@@ -164,6 +164,9 @@
     ;; a branch half-built when the error hit (Branches...): remove its pieces
     (foreach e *cn-pending* (if (and e (entget e)) (vl-catch-all-apply 'entdel (list e))))
     (setq *cn-pending* nil)
+    ;; Guide > Draw switched the current layer
+    (if *cn-old-clayer*
+      (progn (vl-catch-all-apply 'setvar (list "CLAYER" *cn-old-clayer*)) (setq *cn-old-clayer* nil)))
     (if ct-undo-end (ct-undo-end))
     (if oldEcho (setvar "CMDECHO" oldEcho))
     (if cn-log-error
@@ -202,7 +205,8 @@
           (list (cons "rc" rc)
                 (cons "s_layer" *cn-s-layer*) (cons "r_layer" *cn-r-layer*)
                 (cons "tag_layer" *cn-tag-layer*)
-                (cons "vtag_layer" *cn-vtag-layer*) (cons "mark_layer" *cn-mark-layer*)
+                (cons "vtag_layer" *cn-vtag-layer*) (cons "guide_layer" *cn-guide-layer*)
+                (cons "mark_layer" *cn-mark-layer*)
                 (cons "mark_vis" (cn-log-bool (= *cn-mark-vis* "1")))
                 (cons "gap_tol" *cn-gap-tol*) (cons "match_rad" *cn-match-rad*)
                 (cons "height" *cn-height*) (cons "prec" *cn-prec*)
@@ -292,13 +296,53 @@
   (if (and hS hR) (list hS hR) nil)
 )
 
-;; Pick the guide polyline the BTU meter boxes line up on (any layer).
-;; Returns its segments, or nil when the user presses Enter (no guide).
-(defun cn-pick-guide (/ sel ed segs done)
+;; Guide > Draw: draw a polyline with PLINE on the guide layer (*cn-guide-layer*,
+;; "<Current>" = the current layer; a named one is created if missing) and
+;; return it, or nil when nothing was drawn (Esc or no segment). A guide on a
+;; pipe layer is drawn anyway, with a warning (sizing would read it as pipe).
+;; *cn-old-clayer* lets CHWNET's *error* put the current layer back.
+(defun cn-draw-guide (/ lay prev e ptype)
+  (setq lay (if (or (null *cn-guide-layer*) (= *cn-guide-layer* "") (= *cn-guide-layer* "<Current>"))
+              (getvar "CLAYER")
+              (cn-ensure-layer *cn-guide-layer*)))
+  (if (member (strcase lay) (list (strcase *cn-s-layer*) (strcase *cn-r-layer*)))
+    (progn
+      (princ (strcat "\nWarning: the guide goes on pipe layer " lay
+                     "; sizing will read it as pipe. Set a Guides layer in CHWNET."))
+      (cn-log-event "WARN" "GUIDE_ON_PIPE_LAYER" (list (cons "layer" lay)))))
+  (setq *cn-old-clayer* (getvar "CLAYER"))
+  (if (not (equal (strcase lay) (strcase *cn-old-clayer*)))
+    (if (vl-catch-all-error-p (vl-catch-all-apply 'setvar (list "CLAYER" lay)))
+      (progn
+        (princ (strcat "\nCan't draw on layer " lay " (frozen?): drawing on " *cn-old-clayer* "."))
+        (setq lay *cn-old-clayer*))))
+  (princ "\nDraw the guide line (Enter to finish).")
+  (setq prev (entlast)
+        ptype (getvar "PLINETYPE"))
+  (setvar "PLINETYPE" 2)     ; LWPOLYLINE: a heavy POLYLINE isn't read as a guide
+  (ct-cmd-pause "_.PLINE")   ; Esc keeps the segments drawn so far, like PLINE
+  (setvar "PLINETYPE" ptype)
+  (setq e (entlast))
+  (vl-catch-all-apply 'setvar (list "CLAYER" *cn-old-clayer*))
+  (setq *cn-old-clayer* nil)
+  (if (and e (not (equal e prev))) e nil)
+)
+
+;; Pick the guide polyline the BTU meter boxes line up on (any layer), or
+;; Draw one (cn-draw-guide). Returns its segments, or nil when the user
+;; presses Enter (no guide).
+(defun cn-pick-guide (/ sel ed segs done drawn e)
   (while (not done)
     (setvar "ERRNO" 0)
-    (setq sel (entsel "\nSelect the guide line or polyline for the BTU meter boxes <none>: "))
+    (setq drawn nil)
+    (initget "Draw")
+    (setq sel (entsel "\nSelect the guide line or polyline for the BTU meter boxes [Draw] <none>: "))
+    (if (= sel "Draw")
+      (if (setq e (cn-draw-guide))
+        (setq sel (list e (getvar "LASTPOINT")) drawn T)
+        (setq sel "Draw")))
     (cond
+      ((= sel "Draw") (princ "\nNo guide drawn."))
       ((and (null sel) (= (getvar "ERRNO") 7)) (princ "\nNothing selected."))
       ((null sel) (setq done T))
       ((not (member (cdr (assoc 0 (setq ed (entget (car sel))))) '("LINE" "LWPOLYLINE")))
@@ -311,7 +355,9 @@
   (cn-log-event "INFO" "GUIDE_SET"
     (list (cons "guide" (cn-log-bool segs))
           (cons "handle" (if segs (cn-log-handle (car sel)) ""))
-          (cons "segments" (length segs))))
+          (cons "segments" (length segs))
+          (cons "drawn" (cn-log-bool (and segs drawn)))
+          (cons "layer" (if segs (cdr (assoc 8 (entget (car sel)))) ""))))
   segs
 )
 
@@ -374,13 +420,20 @@
   (redraw)
   (setq keepGoing (and heads T))
   (while keepGoing
-    (initget "Header Guide Undo Done")
+    (initget "Header Guide Cmd Undo Done")
     (setq pt (getpoint (strcat "\nTerminal point (supply connection)"
                                (if guide " (guide on)" "")
-                               " [Header/Guide/Undo/Done] <Done>: ")))
+                               " [Header/Guide/Cmd/Undo/Done] <Done>: ")))
     (cond
       ((or (null pt) (= pt "Done"))
        (setq keepGoing nil))
+      ;; run ZWCAD commands here (draw a guide, offset, move...); headers,
+      ;; guide and the Undo record are kept (Undo skips objects erased meanwhile)
+      ((= pt "Cmd")
+       (redraw)
+       (ct-run-nested "ChwNet")
+       (redraw)
+       (princ "\nMoved a header or the guide? Re-pick it with Header / Guide."))
       ((= pt "Header")
        (if (setq plan (cn-pick-headers)) (setq heads plan))
        (redraw))

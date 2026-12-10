@@ -11,6 +11,7 @@ chwnet_dlg : dialog {
     : popup_list { key = "r_layer";   label = "Return pipes:";  width = 40; }
     : popup_list { key = "tag_layer";  label = "Pipe size tags:"; width = 40; }
     : popup_list { key = "vtag_layer"; label = "BTU meter boxes:"; width = 40; }
+    : popup_list { key = "guide_layer"; label = "Guides (Draw):"; width = 40; }
     : popup_list { key = "mark_layer"; label = "Markers:";        width = 40; }
     : toggle { key = "mark_vis"; label = "Show markers (turns the marker layer on / off)"; }
   }

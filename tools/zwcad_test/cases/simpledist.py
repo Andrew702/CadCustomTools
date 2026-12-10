@@ -168,4 +168,32 @@ CASES = [
                   + chk("export_lines_2", "(= (cdr (assoc \"lines\" zwt-sd-x)) 2)")),
         "expect": {},
     },
+    # CMd (SDIST's Insert? prompt) can't be reached: SDIST opens its dialog
+    # first. These cases drive the shared helper it calls, common
+    # ct-run-nested, through the test command ZWTSDNEST (in an SDIST log run).
+    {
+        "id": "nested_cmd",
+        "doc": "ct-run-nested: a LINE runs, LISP commands (also _-prefixed) and U are refused, Enter goes back",
+        "setup": [],
+        "input": ("ZWTSDNEST\n_.LINE\n0,0\n1000,0\n\nZWTSDNEST\n_ZWTSDNEST\nU\n\n"
+                  + chk("nested_ran_1", "(= zwt-nest-n 1)")
+                  + chk("line_drawn", "(ssget \"_X\" '((0 . \"LINE\") (10 0.0 0.0 0.0)))")),
+        "expect": {},
+    },
+    {
+        "id": "nested_cmd_esc",
+        "doc": "ct-run-nested: Esc inside the command ends only it; the prompt comes back and CMDECHO is restored",
+        "setup": [],
+        "input": ("ZWTSDNEST\n_.LINE\n0,0\n\x1b\n"
+                  + chk("nested_ran_1", "(= zwt-nest-n 1)")
+                  + chk("cmdecho_restored", "(= zwt-nest-echo 0)")),
+        "expect": {},
+    },
+]
+
+COMMON_SETUP += [
+    '(defun c:ZWTSDNEST (/ e) (setq e (getvar "CMDECHO")) (setvar "CMDECHO" 0) (sd-log-begin "SDIST" nil) '
+    # zwt-nest-echo: CMDECHO right after ct-run-nested, must be back to the 0 set here
+    '(setq zwt-nest-n (ct-run-nested "SimpleDistribution") zwt-nest-echo (getvar "CMDECHO")) '
+    '(sd-log-end "done" nil) (setvar "CMDECHO" e) (princ))',
 ]
