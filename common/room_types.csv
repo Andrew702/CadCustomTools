@@ -1,43 +1,49 @@
 Type,Category
-Office,office
-Open Office,office
-Manager Office,office
-Meeting Room,meeting
-Conference Room,meeting
-Training Room,meeting
-Prayer Room,meeting
-Clinic,medical_service
-MixedUse,general_service
-MixedUseDry,general_service
-Reception,lobby
-Lobby,lobby
-Lift Lobby,lobby
-Corridor,circulation
-Toilet,wet
-Shower,wet
-Janitor,wet
-Pantry,kitchen
-Kitchen,kitchen
+AdminOffice,it
+AHURoom,mechanical
+ArchiveRoom,storage
+Bedroom,residential
 Cafe,food_service
 Cafe&Restaurant,food_service
+Clinic,medical_service
+ConferenceRoom,meeting
+Corridor,circulation
+ElectricalRoom,electrical
 F&B,food_service
-Restaurant,food_service
-Shop,retail
-Bedroom,residential
-Living Room,residential
-Store,storage
-Archive,storage
-Electrical Room,electrical
-IT Room,it
-Server Room,it
-Mechanical Room,mechanical
-AHU Room,mechanical
-Pump Room,mechanical
-Stair,core
-Lift,core
-Shaft,core
-Parking,parking
-Room,other
+ITRoom,it
+Janitor,wet
 Jewelry,service
-Admin Office,it
+Kitchen,kitchen
+Lift,core
+Lift Lobby,lobby
+LivingRoom,residential
+Lobby,lobby
+LostRoom,service
+MaintenanceEngineers,service
+ManagerOffice,office
+MechanicalRoom,mechanical
+MeetingRoom,meeting
+MixedUse,general_service
+MixedUseDry,general_service
+MTRRoom,service
+Office,office
+OpenOffice,office
+OperatingRoom,service
 Optics,service
+Pantry,kitchen
+Parking,parking
+PrayerRoom,meeting
+PumpRoom,mechanical
+Reception,lobby
+Restaurant,food_service
+Room,other
+Security,service
+ServerRoom,it
+Shaft,core
+Shop,retail
+Shower,wet
+Stair,core
+Store,storage
+Toilet,wet
+TrainingRoom,meeting
+VaultRoom,service
