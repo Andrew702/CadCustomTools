@@ -189,9 +189,31 @@ CASES = [
                   + chk("cmdecho_restored", "(= zwt-nest-echo 0)")),
         "expect": {},
     },
+    # SDIST's own CMd (sd-run-pass through ZWTSDPASS): two lines selected, CMd
+    # erases one, back at the prompt the pass re-plans without it, then Accept
+    {
+        "id": "pass_cmd_replan",
+        "doc": "SDIST CMd: ERASE one of two selected lines inside CMd; the re-plan drops it, Accept puts "
+               "3 blocks on the other line only",
+        "setup": ["(setq zwt-sd-a (zwt-sd-line '(0.0 0.0 0.0) '(9000.0 0.0 0.0)) "
+                  "zwt-sd-b (zwt-sd-line '(0.0 2000.0 0.0) '(9000.0 2000.0 0.0)))",
+                  # last: an untouched LINE as the harness source (CMd erases line b)
+                  "(zwt-sd-line '(0.0 -3000.0 0.0) '(1.0 -3000.0 0.0))"],
+        "input": ("(setq zwt-sd-c (zwt-sd-cfg '((\"block\" . \"ZWT_GRL\") (\"mode\" . \"count\") (\"count\" . 3))))\n"
+                  "ZWTSDPASS\n4500,0\n4500,2000\n\nCMd\n_.ERASE\n4500,2000\n\n\nAccept\n"
+                  + chk("line_b_erased", "(null (entget zwt-sd-b))")
+                  + chk("three_blocks", "(= (zwt-sd-count \"ZWT_GRL\") 3)")
+                  + chk("run_done", "(= zwt-sd-done T)")),
+        "expect": {},
+    },
 ]
 
 COMMON_SETUP += [
+    # ZWTSDPASS: test-only command = SDIST passes (sd-run-pass) with cfg zwt-sd-c, no
+    # dialog (Settings would only re-run a pass), with sd-run's locals bound here
+    '(defun c:ZWTSDPASS (/ picked sidePt skipDlg done e) (setq e (getvar "CMDECHO")) (setvar "CMDECHO" 0) '
+    '(sd-log-begin "SDIST" nil) (while (not done) (sd-run-pass zwt-sd-c)) (setq zwt-sd-done done) '
+    '(setvar "CMDECHO" e) (princ))',
     '(defun c:ZWTSDNEST (/ e) (setq e (getvar "CMDECHO")) (setvar "CMDECHO" 0) (sd-log-begin "SDIST" nil) '
     # zwt-nest-echo: CMDECHO right after ct-run-nested, must be back to the 0 set here
     '(setq zwt-nest-n (ct-run-nested "SimpleDistribution") zwt-nest-echo (getvar "CMDECHO")) '

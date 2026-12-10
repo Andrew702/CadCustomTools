@@ -319,11 +319,145 @@
   )
 )
 
+;; ROOMS pick loop (the dialog's Pick button): pick or select rooms until
+;; Enter (ends ROOMS: keepLoop nil) or Dialog (back to the dialog). Runs inside
+;; the ROOMS log run and works on c:ROOMS' locals by dynamic scope: pickMode,
+;; updMode, previewEnt, previewOwned, lastAction (the one-step undo record
+;; ("new" ...) or ("update" ...)), createdCnt, updatedCnt, undoneCnt, keepLoop,
+;; so ROOMS' *error* still lets the preview go and logs the counts. The test
+;; harness calls it from its own command with those variables bound.
+(defun rm-pick-loop (/ pickLoop inp res ent selRes detRes rec)
+    (setq pickLoop T lastAction nil)
+    (while pickLoop
+      (setq detRes nil)
+      (cond
+        ((and updMode (= pickMode "select"))
+         (setvar "ERRNO" 0)
+         (initget "Pick New NUmber Cmd Undo Dialog")
+         (setq inp (entsel "\nUPDATE - select the new closed outline of the room [Pick/New/NUmber/Cmd/Undo/Dialog] <Done>: ")))
+        (updMode
+         (initget "Select New NUmber Cmd Undo Dialog")
+         (setq inp (getpoint "\nUPDATE - pick inside the room [Select/New/NUmber/Cmd/Undo/Dialog] <Done>: ")))
+        ((= pickMode "select")
+         (setvar "ERRNO" 0)
+         (initget "Pick UPdate NUmber Cmd Undo Dialog")
+         (setq inp (entsel (strcat "\nSelect closed outline for " (rm-next-name *rm-rtype*)
+                                   " [Pick/UPdate/NUmber/Cmd/Undo/Dialog] <Done>: "))))
+        (T
+         (initget "Select UPdate NUmber Cmd Undo Dialog")
+         (setq inp (getpoint (strcat "\nPick inside room for " (rm-next-name *rm-rtype*)
+                                     " [Select/UPdate/NUmber/Cmd/Undo/Dialog] <Done>: "))))
+      )
+      (cond
+        ((= inp "Select") (setq pickMode "select")
+         (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" "select") (cons "update" (rm-log-bool updMode)))))
+        ((= inp "Pick") (setq pickMode "point")
+         (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" "point") (cons "update" (rm-log-bool updMode)))))
+        ((= inp "UPdate") (setq updMode T)
+         (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" pickMode) (cons "update" (rm-log-bool T))))
+         (princ (strcat "\nUpdate mode: pick the room's new outline, then the room ("
+                        (if (= *rm-upd-keep-name* "1") "names kept" "renamed to the next number")
+                        "). New = back to new rooms.")))
+        ((= inp "NUmber") (rm-prompt-start-num))
+        ((= inp "New") (setq updMode nil)
+         (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" pickMode) (cons "update" (rm-log-bool nil)))))
+        ;; Undo first; the undo itself erases an outline this pick made
+        ;; (ct-bndry-drop-if-orphan), the preview is then only let go
+        ((= inp "Undo")
+         (cond
+           ((and lastAction (= (car lastAction) "new"))
+            (if (rm-undo-new lastAction)
+              (progn (setq lastAction nil undoneCnt (1+ undoneCnt))
+                     (if (and previewEnt (entget previewEnt)) (redraw previewEnt 4))
+                     (setq previewEnt nil previewOwned nil)
+                     (princ "\nUndid the last room."))
+              (princ "\nCould not remove the room data (locked layer?). Undo again to retry.")))
+           ((and lastAction (= (car lastAction) "update"))
+            (if (rm-undo-update lastAction)
+              (progn (setq lastAction nil undoneCnt (1+ undoneCnt))
+                     (if (and previewEnt (entget previewEnt)) (redraw previewEnt 4))
+                     (setq previewEnt nil previewOwned nil)
+                     (princ "\nUndid the last update: room restored."))
+              (princ "\nCould not fully restore the room (erased or locked layer). Undo again to retry.")))
+           (T (rm-log-event "INFO" "UNDO_EMPTY" nil)
+              (princ "\nNothing to undo in this pick session.")))
+        )
+        ;; run ZWCAD commands here; the outline preview is let go first
+        ;; (the command may erase it), the one-step Undo record is kept
+        ((= inp "Cmd")
+         (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
+         (setq previewEnt nil previewOwned nil)
+         (ct-run-nested "Rooms"))
+        ((= inp "Dialog")
+         (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
+         (setq previewEnt nil previewOwned nil lastAction nil pickLoop nil))
+        ((null inp)
+         (if (and (= pickMode "select") (= (getvar "ERRNO") 7))
+           (princ "\nNo object selected. Try again or press Enter to finish.")
+           (progn
+             (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
+             (setq previewEnt nil previewOwned nil pickLoop nil keepLoop nil))))
+        ;; Select mode: entsel returned (ename pickPt)
+        ((and (= pickMode "select") (listp inp) (eq (type (car inp)) 'ENAME))
+         (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
+         (setq previewEnt nil previewOwned nil
+               ent        (car inp)
+               selRes     (ct-get-area-from-ent ent))
+         (rm-log-event (if selRes "INFO" "WARN") "BOUNDARY_DETECT"
+           (list (cons "mode" "select") (cons "update" (rm-log-bool updMode))
+                 (cons "ent_handle" (rm-log-handle ent)) (cons "success" (rm-log-bool selRes))
+                 (cons "raw_area" (if selRes (float (car selRes)) 0.0))))
+         (if selRes
+           (progn
+             (setq previewEnt ent previewOwned nil
+                   detRes     (list (car selRes) (cadr selRes) ent))
+             (redraw ent 3))
+           (princ "\nSelected object has no closed area. Select a closed polyline, circle, region, or hatch.")))
+        ;; Point mode: getpoint returned (x y z)
+        ((listp inp)
+         (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
+         (setq previewEnt nil previewOwned nil)
+         ;; new rooms reuse a matching room outline (then refused as existing); Update re-measures
+         (setq res (ct-bndry-detect-at inp (= *rm-fast-bndry* "1") (not updMode)))
+         (rm-log-event (if res "INFO" "WARN") "BOUNDARY_DETECT"
+           (list (cons "mode" "point") (cons "update" (rm-log-bool updMode))
+                 (cons "fast_bndry" (rm-log-bool (= *rm-fast-bndry* "1")))
+                 (cons "success" (rm-log-bool res))
+                 (cons "raw_area" (if res (float (car res)) 0.0))
+                 (cons "ent_handle" (if res (rm-log-handle (cadr res)) nil))
+                 (cons "reused" (rm-log-bool (and res (nth 3 res))))))
+         (if res
+           (progn
+             (setq previewEnt   (cadr res)
+                   previewOwned (caddr res)
+                   detRes       (list (car res) inp (cadr res)))
+             (if previewOwned (ct-show-preview previewEnt) (redraw previewEnt 3)))
+           (princ "\nCould not detect a closed boundary. Ensure the full room is visible and has no gaps.")))
+      )
+      ;; A room outline was measured: detRes = (rawArea placePt boundary)
+      (if detRes
+        (progn
+          (setq rec (if updMode
+                      (rm-update-room detRes previewOwned)
+                      (rm-new-room detRes previewOwned)))
+          (if rec
+            (progn
+              (setq lastAction rec)
+              (if updMode (setq updatedCnt (1+ updatedCnt)) (setq createdCnt (1+ createdCnt))))
+            ;; refused or failed: drop this pick's outline so Undo only touches the last action
+            (if previewEnt
+              (progn (ct-clear-preview previewEnt nil nil previewOwned)
+                     (setq previewEnt nil previewOwned nil))))
+        )
+      )
+    )
+)
+
 ;; --------------------------------------------------------------------------
 ;; COMMAND: ROOMS
 ;; --------------------------------------------------------------------------
-(defun c:ROOMS (/ *error* oldEcho keepLoop rc pickLoop pickMode updMode inp res ent selRes
-                  previewEnt previewOwned lastAction detRes rec sigBefore
+(defun c:ROOMS (/ *error* oldEcho keepLoop rc pickMode updMode
+                  previewEnt previewOwned lastAction sigBefore
                   createdCnt updatedCnt undoneCnt outcome)
   (defun *error* (msg)
     (if *rm-dlg-id* (progn (unload_dialog *rm-dlg-id*) (setq *rm-dlg-id* nil)))
@@ -381,132 +515,7 @@
           ((= rc 2) (rm-do-export) (setq outcome "exported" keepLoop nil))
           ((= rc 4) (rm-pick-north))
           ;; Pick rooms. lastAction is the one-step undo record ("new" ...) or ("update" ...)
-          ((= rc 1)
-           (setq pickLoop T lastAction nil)
-           (while pickLoop
-             (setq detRes nil)
-             (cond
-               ((and updMode (= pickMode "select"))
-                (setvar "ERRNO" 0)
-                (initget "Pick New NUmber Cmd Undo Dialog")
-                (setq inp (entsel "\nUPDATE - select the new closed outline of the room [Pick/New/NUmber/Cmd/Undo/Dialog] <Done>: ")))
-               (updMode
-                (initget "Select New NUmber Cmd Undo Dialog")
-                (setq inp (getpoint "\nUPDATE - pick inside the room [Select/New/NUmber/Cmd/Undo/Dialog] <Done>: ")))
-               ((= pickMode "select")
-                (setvar "ERRNO" 0)
-                (initget "Pick UPdate NUmber Cmd Undo Dialog")
-                (setq inp (entsel (strcat "\nSelect closed outline for " (rm-next-name *rm-rtype*)
-                                          " [Pick/UPdate/NUmber/Cmd/Undo/Dialog] <Done>: "))))
-               (T
-                (initget "Select UPdate NUmber Cmd Undo Dialog")
-                (setq inp (getpoint (strcat "\nPick inside room for " (rm-next-name *rm-rtype*)
-                                            " [Select/UPdate/NUmber/Cmd/Undo/Dialog] <Done>: "))))
-             )
-             (cond
-               ((= inp "Select") (setq pickMode "select")
-                (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" "select") (cons "update" (rm-log-bool updMode)))))
-               ((= inp "Pick") (setq pickMode "point")
-                (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" "point") (cons "update" (rm-log-bool updMode)))))
-               ((= inp "UPdate") (setq updMode T)
-                (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" pickMode) (cons "update" (rm-log-bool T))))
-                (princ (strcat "\nUpdate mode: pick the room's new outline, then the room ("
-                               (if (= *rm-upd-keep-name* "1") "names kept" "renamed to the next number")
-                               "). New = back to new rooms.")))
-               ((= inp "NUmber") (rm-prompt-start-num))
-               ((= inp "New") (setq updMode nil)
-                (rm-log-event "INFO" "MODE_SWITCH" (list (cons "mode" pickMode) (cons "update" (rm-log-bool nil)))))
-               ;; Undo first; the undo itself erases an outline this pick made
-               ;; (ct-bndry-drop-if-orphan), the preview is then only let go
-               ((= inp "Undo")
-                (cond
-                  ((and lastAction (= (car lastAction) "new"))
-                   (if (rm-undo-new lastAction)
-                     (progn (setq lastAction nil undoneCnt (1+ undoneCnt))
-                            (if (and previewEnt (entget previewEnt)) (redraw previewEnt 4))
-                            (setq previewEnt nil previewOwned nil)
-                            (princ "\nUndid the last room."))
-                     (princ "\nCould not remove the room data (locked layer?). Undo again to retry.")))
-                  ((and lastAction (= (car lastAction) "update"))
-                   (if (rm-undo-update lastAction)
-                     (progn (setq lastAction nil undoneCnt (1+ undoneCnt))
-                            (if (and previewEnt (entget previewEnt)) (redraw previewEnt 4))
-                            (setq previewEnt nil previewOwned nil)
-                            (princ "\nUndid the last update: room restored."))
-                     (princ "\nCould not fully restore the room (erased or locked layer). Undo again to retry.")))
-                  (T (rm-log-event "INFO" "UNDO_EMPTY" nil)
-                     (princ "\nNothing to undo in this pick session.")))
-               )
-               ;; run ZWCAD commands here; the outline preview is let go first
-               ;; (the command may erase it), the one-step Undo record is kept
-               ((= inp "Cmd")
-                (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
-                (setq previewEnt nil previewOwned nil)
-                (ct-run-nested "Rooms"))
-               ((= inp "Dialog")
-                (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
-                (setq previewEnt nil previewOwned nil lastAction nil pickLoop nil))
-               ((null inp)
-                (if (and (= pickMode "select") (= (getvar "ERRNO") 7))
-                  (princ "\nNo object selected. Try again or press Enter to finish.")
-                  (progn
-                    (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
-                    (setq previewEnt nil previewOwned nil pickLoop nil keepLoop nil))))
-               ;; Select mode: entsel returned (ename pickPt)
-               ((and (= pickMode "select") (listp inp) (eq (type (car inp)) 'ENAME))
-                (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
-                (setq previewEnt nil previewOwned nil
-                      ent        (car inp)
-                      selRes     (ct-get-area-from-ent ent))
-                (rm-log-event (if selRes "INFO" "WARN") "BOUNDARY_DETECT"
-                  (list (cons "mode" "select") (cons "update" (rm-log-bool updMode))
-                        (cons "ent_handle" (rm-log-handle ent)) (cons "success" (rm-log-bool selRes))
-                        (cons "raw_area" (if selRes (float (car selRes)) 0.0))))
-                (if selRes
-                  (progn
-                    (setq previewEnt ent previewOwned nil
-                          detRes     (list (car selRes) (cadr selRes) ent))
-                    (redraw ent 3))
-                  (princ "\nSelected object has no closed area. Select a closed polyline, circle, region, or hatch.")))
-               ;; Point mode: getpoint returned (x y z)
-               ((listp inp)
-                (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))
-                (setq previewEnt nil previewOwned nil)
-                ;; new rooms reuse a matching room outline (then refused as existing); Update re-measures
-                (setq res (ct-bndry-detect-at inp (= *rm-fast-bndry* "1") (not updMode)))
-                (rm-log-event (if res "INFO" "WARN") "BOUNDARY_DETECT"
-                  (list (cons "mode" "point") (cons "update" (rm-log-bool updMode))
-                        (cons "fast_bndry" (rm-log-bool (= *rm-fast-bndry* "1")))
-                        (cons "success" (rm-log-bool res))
-                        (cons "raw_area" (if res (float (car res)) 0.0))
-                        (cons "ent_handle" (if res (rm-log-handle (cadr res)) nil))
-                        (cons "reused" (rm-log-bool (and res (nth 3 res))))))
-                (if res
-                  (progn
-                    (setq previewEnt   (cadr res)
-                          previewOwned (caddr res)
-                          detRes       (list (car res) inp (cadr res)))
-                    (if previewOwned (ct-show-preview previewEnt) (redraw previewEnt 3)))
-                  (princ "\nCould not detect a closed boundary. Ensure the full room is visible and has no gaps.")))
-             )
-             ;; A room outline was measured: detRes = (rawArea placePt boundary)
-             (if detRes
-               (progn
-                 (setq rec (if updMode
-                             (rm-update-room detRes previewOwned)
-                             (rm-new-room detRes previewOwned)))
-                 (if rec
-                   (progn
-                     (setq lastAction rec)
-                     (if updMode (setq updatedCnt (1+ updatedCnt)) (setq createdCnt (1+ createdCnt))))
-                   ;; refused or failed: drop this pick's outline so Undo only touches the last action
-                   (if previewEnt
-                     (progn (ct-clear-preview previewEnt nil nil previewOwned)
-                            (setq previewEnt nil previewOwned nil))))
-               )
-             )
-           )
-          )
+          ((= rc 1) (rm-pick-loop))
         )
       )
       (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned))

@@ -159,7 +159,112 @@
   (sd-log-event "INFO" "sd_settings" (reverse out))
 )
 
-(defun sd-run (/ *error* oldEcho cfg act picked lines sidePt plan kw res nTot it done skipDlg)
+;; One SDIST pass after the dialog's OK (or a CMd return): lines, side point,
+;; plan, preview, then Accept / Settings / Cancel / CMd. Works on sd-run's
+;; locals by dynamic scope: picked (lines kept between passes), sidePt, skipDlg
+;; (set by CMd: next pass skips the dialog, keeps the side point) and done
+;; (set when the run ended; the pass has then called sd-log-end). The test
+;; harness calls it from its own command with those variables bound.
+(defun sd-run-pass (cfg / lines plan kw res nTot it)
+    (if (not skipDlg)
+      (progn (sd-settings-save cfg) (sd-log-cfg cfg)))
+    ;; back from CMd: lines erased meanwhile are dropped
+    (if skipDlg (setq picked (vl-remove-if-not 'entget picked)))
+    ;; picked lines are kept when coming back from Settings; the layer
+    ;; expansion is redone each pass (the toggle may have changed)
+    (if (null picked)
+      (progn
+        (princ "\nSelect lines in model space (LINE, polyline, ARC, SPLINE): ")
+        (setq picked (sd-ss-list (ssget (append *sd-curve-filter* '((410 . "Model"))))))))
+    (setq lines (if (and picked (= (sd-cfg cfg "bylayer") "1"))
+                  (sd-expand-by-layer picked)
+                  picked))
+    (sd-log-event "INFO" "sd_selection"
+      (list (cons "count" (length lines))
+            (cons "by_layer" (sd-log-bool (= (sd-cfg cfg "bylayer") "1")))))
+    (cond
+      ((null lines)
+       (princ "\nSimpleDistribution: no lines selected.")
+       (sd-log-end "empty_selection" nil)
+       (setq done T))
+      (T
+       ;; back from CMd: the side point is kept
+       (if (not skipDlg) (setq sidePt nil))
+       (setq skipDlg nil)
+       (if (and (= (sd-cfg cfg "pos") "side") (null sidePt))
+         (if (setq sidePt (getpoint "\nPick a point on the side for the blocks: "))
+           (setq sidePt (trans sidePt 1 0))))
+       (setq plan (sd-make-plan lines cfg sidePt)
+             nTot (sd-plan-count plan))
+       (foreach it plan
+         (sd-log-event (if (nth 6 it) "WARN" "INFO") "sd_line"
+           (list (cons "handle"   (nth 1 it))
+                 (cons "layer"    (nth 2 it))
+                 (cons "length"   (nth 3 it))
+                 (cons "n"        (nth 4 it))
+                 (cons "blocks"   (length (nth 9 it)))
+                 (cons "slid"     (nth 5 it))
+                 (cons "merged"   (nth 8 it))
+                 (cons "fallback" (sd-log-bool (nth 6 it)))
+                 (cons "spacing"  (nth 7 it)))))
+       (cond
+         ((and (= (sd-cfg cfg "pos") "side") (null sidePt))
+          (princ "\nSimpleDistribution: no side point picked.")
+          (sd-log-end "cancelled" (list (cons "reason" "no_side_point")))
+          (setq done T))
+         ((= nTot 0)
+          (princ "\nSimpleDistribution: nothing to place.")
+          (sd-log-end "nothing_to_place" nil)
+          (setq done T))
+         (T
+          (sd-preview plan)
+          (princ (strcat "\n" (itoa nTot) " block(s) on " (itoa (length plan)) " line(s)."))
+          (initget "Accept Settings Cancel CMd")
+          (setq kw (getkword "\nInsert? [Accept/Settings/Cancel/CMd] <Accept>: "))
+          (redraw)
+          (cond
+            ((= kw "Settings") nil) ; back to the dialog, lines kept
+            ;; run ZWCAD commands, then re-plan the same lines and preview again
+            ((= kw "CMd")
+             (ct-run-nested "SimpleDistribution")
+             (setq skipDlg T))
+            ((= kw "Cancel")
+             (princ "\nSimpleDistribution: cancelled.")
+             (sd-log-end "cancelled" nil)
+             (setq done T))
+            ((not (tblsearch "BLOCK" (sd-cfg cfg "block")))
+             (princ (strcat "\nBlock not defined in this drawing: " (sd-cfg cfg "block")))
+             (sd-log-end "failed" (list (cons "reason" "block_missing")))
+             (setq done T))
+            ((sd-layer-locked-p (if (= (sd-cfg cfg "layer") "") (getvar "CLAYER") (sd-cfg cfg "layer")))
+             (princ "\nThe insert layer is locked: unlock it or pick a block on another layer.")
+             (sd-log-end "failed" (list (cons "reason" "layer_locked")))
+             (setq done T))
+            (T
+             (ct-undo-begin)
+             (setq res (sd-apply-plan plan cfg))
+             (ct-undo-end)
+             (sd-log-event "INFO" "sd_replace"
+               (list (cons "erased" (cdr (assoc "erased" res)))
+                     (cons "failed" (cdr (assoc "erase_failed" res)))))
+             (sd-log-event (if (> (cdr (assoc "insert_failed" res)) 0) "WARN" "INFO") "sd_insert"
+               (list (cons "count"   (cdr (assoc "inserted" res)))
+                     (cons "failed"  (cdr (assoc "insert_failed" res)))
+                     (cons "planned" nTot)))
+             (princ (strcat "\nSimpleDistribution: " (itoa (cdr (assoc "inserted" res)))
+                            " x " (sd-cfg cfg "block") " on " (itoa (length plan)) " line(s)"
+                            (if (> (cdr (assoc "erased" res)) 0)
+                              (strcat ", replaced " (itoa (cdr (assoc "erased" res))) " old") "")
+                            (if (> (cdr (assoc "erase_failed" res)) 0)
+                              (strcat ", " (itoa (cdr (assoc "erase_failed" res))) " old on locked layers kept") "")
+                            (if (> (cdr (assoc "insert_failed" res)) 0)
+                              (strcat ", " (itoa (cdr (assoc "insert_failed" res))) " failed") "")
+                            "."))
+             (sd-log-end "applied" (list (cons "inserted" (cdr (assoc "inserted" res)))))
+             (setq done T)))))))
+)
+
+(defun sd-run (/ *error* oldEcho cfg act picked sidePt res done skipDlg)
   (defun *error* (msg)
     (redraw)
     (ct-undo-end)
@@ -193,103 +298,7 @@
            (princ "\nSimpleDistribution: cancelled.")
            (sd-log-end "cancelled" nil)
            (setq done T))
-          (T
-           (if (not skipDlg)
-             (progn (sd-settings-save cfg) (sd-log-cfg cfg)))
-           ;; back from CMd: lines erased meanwhile are dropped
-           (if skipDlg (setq picked (vl-remove-if-not 'entget picked)))
-           ;; picked lines are kept when coming back from Settings; the layer
-           ;; expansion is redone each pass (the toggle may have changed)
-           (if (null picked)
-             (progn
-               (princ "\nSelect lines in model space (LINE, polyline, ARC, SPLINE): ")
-               (setq picked (sd-ss-list (ssget (append *sd-curve-filter* '((410 . "Model"))))))))
-           (setq lines (if (and picked (= (sd-cfg cfg "bylayer") "1"))
-                         (sd-expand-by-layer picked)
-                         picked))
-           (sd-log-event "INFO" "sd_selection"
-             (list (cons "count" (length lines))
-                   (cons "by_layer" (sd-log-bool (= (sd-cfg cfg "bylayer") "1")))))
-           (cond
-             ((null lines)
-              (princ "\nSimpleDistribution: no lines selected.")
-              (sd-log-end "empty_selection" nil)
-              (setq done T))
-             (T
-              ;; back from CMd: the side point is kept
-              (if (not skipDlg) (setq sidePt nil))
-              (setq skipDlg nil)
-              (if (and (= (sd-cfg cfg "pos") "side") (null sidePt))
-                (if (setq sidePt (getpoint "\nPick a point on the side for the blocks: "))
-                  (setq sidePt (trans sidePt 1 0))))
-              (setq plan (sd-make-plan lines cfg sidePt)
-                    nTot (sd-plan-count plan))
-              (foreach it plan
-                (sd-log-event (if (nth 6 it) "WARN" "INFO") "sd_line"
-                  (list (cons "handle"   (nth 1 it))
-                        (cons "layer"    (nth 2 it))
-                        (cons "length"   (nth 3 it))
-                        (cons "n"        (nth 4 it))
-                        (cons "blocks"   (length (nth 9 it)))
-                        (cons "slid"     (nth 5 it))
-                        (cons "merged"   (nth 8 it))
-                        (cons "fallback" (sd-log-bool (nth 6 it)))
-                        (cons "spacing"  (nth 7 it)))))
-              (cond
-                ((and (= (sd-cfg cfg "pos") "side") (null sidePt))
-                 (princ "\nSimpleDistribution: no side point picked.")
-                 (sd-log-end "cancelled" (list (cons "reason" "no_side_point")))
-                 (setq done T))
-                ((= nTot 0)
-                 (princ "\nSimpleDistribution: nothing to place.")
-                 (sd-log-end "nothing_to_place" nil)
-                 (setq done T))
-                (T
-                 (sd-preview plan)
-                 (princ (strcat "\n" (itoa nTot) " block(s) on " (itoa (length plan)) " line(s)."))
-                 (initget "Accept Settings Cancel CMd")
-                 (setq kw (getkword "\nInsert? [Accept/Settings/Cancel/CMd] <Accept>: "))
-                 (redraw)
-                 (cond
-                   ((= kw "Settings") nil) ; back to the dialog, lines kept
-                   ;; run ZWCAD commands, then re-plan the same lines and preview again
-                   ((= kw "CMd")
-                    (ct-run-nested "SimpleDistribution")
-                    (setq skipDlg T))
-                   ((= kw "Cancel")
-                    (princ "\nSimpleDistribution: cancelled.")
-                    (sd-log-end "cancelled" nil)
-                    (setq done T))
-                   ((not (tblsearch "BLOCK" (sd-cfg cfg "block")))
-                    (princ (strcat "\nBlock not defined in this drawing: " (sd-cfg cfg "block")))
-                    (sd-log-end "failed" (list (cons "reason" "block_missing")))
-                    (setq done T))
-                   ((sd-layer-locked-p (if (= (sd-cfg cfg "layer") "") (getvar "CLAYER") (sd-cfg cfg "layer")))
-                    (princ "\nThe insert layer is locked: unlock it or pick a block on another layer.")
-                    (sd-log-end "failed" (list (cons "reason" "layer_locked")))
-                    (setq done T))
-                   (T
-                    (ct-undo-begin)
-                    (setq res (sd-apply-plan plan cfg))
-                    (ct-undo-end)
-                    (sd-log-event "INFO" "sd_replace"
-                      (list (cons "erased" (cdr (assoc "erased" res)))
-                            (cons "failed" (cdr (assoc "erase_failed" res)))))
-                    (sd-log-event (if (> (cdr (assoc "insert_failed" res)) 0) "WARN" "INFO") "sd_insert"
-                      (list (cons "count"   (cdr (assoc "inserted" res)))
-                            (cons "failed"  (cdr (assoc "insert_failed" res)))
-                            (cons "planned" nTot)))
-                    (princ (strcat "\nSimpleDistribution: " (itoa (cdr (assoc "inserted" res)))
-                                   " x " (sd-cfg cfg "block") " on " (itoa (length plan)) " line(s)"
-                                   (if (> (cdr (assoc "erased" res)) 0)
-                                     (strcat ", replaced " (itoa (cdr (assoc "erased" res))) " old") "")
-                                   (if (> (cdr (assoc "erase_failed" res)) 0)
-                                     (strcat ", " (itoa (cdr (assoc "erase_failed" res))) " old on locked layers kept") "")
-                                   (if (> (cdr (assoc "insert_failed" res)) 0)
-                                     (strcat ", " (itoa (cdr (assoc "insert_failed" res))) " failed") "")
-                                   "."))
-                    (sd-log-end "applied" (list (cons "inserted" (cdr (assoc "inserted" res)))))
-                    (setq done T)))))))))
+          (T (sd-run-pass cfg)))
       )
       (setvar "CMDECHO" oldEcho)
     )

@@ -75,6 +75,19 @@ COMMON_SETUP = [
     '(zwt-rm-hvt "Office#1" gpm pipe extra sep)))',
     # a field of the first room record of the rm-mig-run result zwt-rm-res
     '(defun zwt-rm-mrec (key) (ct-room-get (car (ct-room-get zwt-rm-res "rooms")) key))',
+    # ZWTRMPICK: test-only command = the ROOMS pick loop (rm-pick-loop) inside a
+    # ROOMS log run, with the c:ROOMS locals it uses bound here; the counts
+    # (created updated undone) go to zwt-rm-counts
+    # (CMDECHO 0 like c:ROOMS; *error* lets the preview go and closes the log run)
+    '(defun c:ZWTRMPICK (/ *error* oldEcho keepLoop pickMode updMode previewEnt previewOwned lastAction '
+    'createdCnt updatedCnt undoneCnt) '
+    '(defun *error* (msg) (if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned)) '
+    '(if oldEcho (setvar "CMDECHO" oldEcho)) (rm-log-end "cancelled" nil) (princ)) '
+    '(setq oldEcho (getvar "CMDECHO") pickMode "point" createdCnt 0 updatedCnt 0 undoneCnt 0 keepLoop T) '
+    '(setvar "CMDECHO" 0) (rm-log-begin "ROOMS" nil) (rm-pick-loop) '
+    '(if previewEnt (ct-bndry-clear-preview previewEnt *rm-bndry-layer* previewOwned)) '
+    '(setq zwt-rm-counts (list createdCnt updatedCnt undoneCnt)) (rm-log-end "done" nil) '
+    '(setvar "CMDECHO" oldEcho) (princ))',
     # --- the harness source (must be the last entity the setup makes)
     '(entmake (quote ((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))',
 ]
@@ -645,6 +658,25 @@ CASES += [
                   + chk("bad_ignored", '(and (= *rm-hazard* "Ordinary") (equal *rm-height* 250.0 1e-9))')
                   + chk("missing_kept", '(= *rm-floor* "B1")')
                   + CLEAR_DLG
+                  + CLEAN),
+        "expect": {},
+    },
+    # Cmd at the ROOMS pick prompt (rm-pick-loop through ZWTRMPICK): a room is
+    # picked, Cmd draws a LINE (U refused: it would undo the LINE), back at the
+    # prompt the one-step Undo still removes the room, Enter ends the loop
+    {
+        "id": "pick_cmd",
+        "doc": "ROOMS pick loop: pick a room, Cmd LINE (U refused), back, Undo still removes the room and its tag",
+        # last: an untouched LINE as the harness source (CLEAN erases the rectangle)
+        "setup": ["(setq zwt-rm-r (zwt-rm-mkdet 0.0 0.0 5000.0 4000.0) zwt-rm-e (caddr zwt-rm-r))",
+                  '(entmake (quote ((0 . "LINE") (8 . "0") (10 0.0 -1000.0 0.0) (11 1.0 -1000.0 0.0))))'],
+        "input": ("ZWTRMPICK\n2500,2000\nCmd\n_.LINE\n6000,0\n7000,0\n\nU\n\nUndo\n\n"
+                  + chk("counts_1_0_1", "(equal zwt-rm-counts (list 1 0 1))")
+                  # the pick traced its own outline (zwt-rm-e has no room data, so it isn't
+                  # reused); Undo erased it, so no room outline may be left
+                  + chk("no_room_left", "(null (ssget \"_X\" (quote ((-3 (\"ROOM_DATA\"))))))")
+                  + chk("no_view_left", "(null (ssget \"_X\" (quote ((-3 (\"ROOMVIEW_DATA\"))))))")
+                  + chk("line_kept", "(ssget \"_X\" (quote ((0 . \"LINE\") (10 6000.0 0.0 0.0))))")
                   + CLEAN),
         "expect": {},
     },
