@@ -54,6 +54,38 @@
   (list erased failed)
 )
 
+;; Unsize... (CHWNET dialog): erase the size tags of service svc after a Yes/No
+;; with the count. Pipes are never changed (sizing only writes tags). One undo step.
+(defun cn-unsize (svc / n kw res name)
+  (setq name (if (= svc "S") "supply" "return")
+        n    (length (cn-old-tags svc)))
+  (if (= n 0)
+    (princ (strcat "\nNo " name " size tags to remove."))
+    (progn
+      (initget "Yes No")
+      ;; Esc counts as No (back to the dialog), not as a CHWNET abort
+      (setq kw (vl-catch-all-apply 'getkword
+                 (list (strcat "\nErase " (itoa n) " " name " size tag(s)? [Yes/No] <No>: "))))
+      (if (vl-catch-all-error-p kw) (setq kw nil))
+      (if (= kw "Yes")
+        (progn
+          (ct-undo-begin)
+          (setq res (cn-erase-tags svc))
+          (ct-undo-end)
+          (princ (strcat "\n" (itoa (car res)) " " name " size tag(s) erased"
+                         (if (> (cadr res) 0)
+                           (strcat "; " (itoa (cadr res)) " could not be erased (locked layer?).")
+                           ".")))
+          (cn-log-event (if (> (cadr res) 0) "WARN" "INFO") "UNSIZE"
+            (list (cons "svc" svc) (cons "erased" (car res)) (cons "failed" (cadr res))))
+        )
+        (princ "\nUnsize cancelled.")
+      )
+    )
+  )
+  (princ)
+)
+
 ;; Readable text angle and insertion point (attach 8, just above the pipe)
 (defun cn-tag-pose (pA pB / ang mid)
   (setq ang (angle pA pB))

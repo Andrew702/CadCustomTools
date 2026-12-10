@@ -12,6 +12,7 @@ chwnet_dlg : dialog {
     : popup_list { key = "tag_layer";  label = "Pipe size tags:"; width = 40; }
     : popup_list { key = "vtag_layer"; label = "BTU meter boxes:"; width = 40; }
     : popup_list { key = "mark_layer"; label = "Markers:";        width = 40; }
+    : toggle { key = "mark_vis"; label = "Show markers (turns the marker layer on / off)"; }
   }
 
   : boxed_column {
@@ -67,7 +68,12 @@ chwnet_dlg : dialog {
   : row {
     : button { key = "branches";  label = "Branches...";   }
     : button { key = "terminals"; label = "Terminals...";  }
+    : button { key = "unsize";    label = "Unsize..."; }
+  }
+
+  : row {
     : button { key = "run";       label = "Size + Tag"; is_default = true; }
+    : button { key = "apply";     label = "Apply"; }
     : button { key = "cancel";    label = "Cancel"; is_cancel = true; }
   }
 }

@@ -194,7 +194,8 @@
             branches 0
             outcome  "cancelled")
       (setvar "CMDECHO" 0)
-      (cn-log-begin "CHWNET" nil)
+      (cn-dlg-settings-load)   ; this drawing's saved dialog settings
+      (cn-log-begin "CHWNET" (list (cons "dlg_loaded" *cn-dlg-loaded*)))
       (while keepLoop
         (setq rc (cn-show-dialog))
         (cn-log-event "INFO" "DIALOG_CLOSE"
@@ -202,6 +203,7 @@
                 (cons "s_layer" *cn-s-layer*) (cons "r_layer" *cn-r-layer*)
                 (cons "tag_layer" *cn-tag-layer*)
                 (cons "vtag_layer" *cn-vtag-layer*) (cons "mark_layer" *cn-mark-layer*)
+                (cons "mark_vis" (cn-log-bool (= *cn-mark-vis* "1")))
                 (cons "gap_tol" *cn-gap-tol*) (cons "match_rad" *cn-match-rad*)
                 (cons "height" *cn-height*) (cons "prec" *cn-prec*)
                 (cons "pipe_unit" *cn-pipe-unit*) (cons "pipe_min_idx" *cn-pipe-min-idx*)
@@ -214,6 +216,7 @@
           ;; cn-branch-loop keeps branches (this command's local) up to date
           ((= rc 3) (setq br (cn-branch-loop)))
           ((= rc 4) (cn-clear-terminals))
+          ((= rc 5) (cn-unsize *cn-tag-svc*))
           ((= rc 1) (setq keepLoop nil outcome "run"))
           (T        (setq keepLoop nil))
         )
@@ -525,8 +528,10 @@
     (progn
       (setq oldEcho (getvar "CMDECHO"))
       (setvar "CMDECHO" 0)
+      (cn-dlg-settings-load)   ; same layers / sizing as the drawing's CHWNET
       (cn-log-begin "CHWNETEXPORT"
-        (list (cons "s_layer" *cn-s-layer*) (cons "r_layer" *cn-r-layer*)
+        (list (cons "dlg_loaded" *cn-dlg-loaded*)
+              (cons "s_layer" *cn-s-layer*) (cons "r_layer" *cn-r-layer*)
               (cons "pipe_unit" *cn-pipe-unit*) (cons "pipe_min_idx" *cn-pipe-min-idx*)))
       (cond
         ((null (cn-get-terminals))

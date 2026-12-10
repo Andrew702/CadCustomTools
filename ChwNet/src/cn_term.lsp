@@ -83,9 +83,32 @@
                 (list (vla-get-Layers (vla-get-ActiveDocument (vlax-get-acad-object))) nm)))
       (if (not (vl-catch-all-error-p o))
         (vl-catch-all-apply 'vla-put-Plottable (list o :vlax-false)))
+      (if (= (cn-mark-vis-load) "0")   ; this drawing's setting, not another one's
+        (vl-catch-all-apply 'vla-put-LayerOn (list o :vlax-false)))
     )
   )
   nm
+)
+
+;; Turn the layer lname on (vis "1") or off (vis "0"); a missing layer is skipped.
+;; Off, not frozen: cn-mark-erase must still find the markers.
+(defun cn-layer-vis (lname vis / o)
+  (if (and lname (/= lname "") (tblsearch "LAYER" lname))
+    (progn
+      (setq o (vl-catch-all-apply 'vla-Item
+                (list (vla-get-Layers (vla-get-ActiveDocument (vlax-get-acad-object))) lname)))
+      (if (not (vl-catch-all-error-p o))
+        (vl-catch-all-apply 'vla-put-LayerOn (list o (if (= vis "1") :vlax-true :vlax-false))))
+    )
+  )
+  (princ)
+)
+
+;; "1" / "0" = layer lname is on / off; nil when it doesn't exist
+(defun cn-layer-on (lname / ed)
+  (if (and lname (/= lname "") (setq ed (tblsearch "LAYER" lname)))
+    (if (minusp (cdr (assoc 62 ed))) "0" "1")   ; negative color = layer off
+  )
 )
 
 ;; Marker size: the pipe tag height (100 when unset)

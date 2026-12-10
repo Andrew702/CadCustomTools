@@ -1,7 +1,8 @@
 ;;; ==========================================================================
 ;;; ChwNet/src/cn_dialog.lsp - CHWNET settings dialog
 ;;; ==========================================================================
-;;; rc: 1 = Size + Tag, 2 = Terminals..., 3 = Branches..., 4 = Clear terminals..., 0 = Cancel
+;;; rc: 1 = Size + Tag, 2 = Terminals..., 3 = Branches..., 4 = Clear terminals..., 5 = Unsize..., 0 = Cancel
+;;; (Apply saves the values and keeps the dialog open: no rc)
 
 (defun cn-dlg-fail (field value msg)
   (set_tile "error" msg)
@@ -43,7 +44,17 @@
       "No sizes in blocks/box_sizes.csv"))
 )
 
-(defun cn-dlg-validate-and-save (/ gStr mStr hStr pStr sIdx rIdx f0Str uStr brow)
+;; Markers popup changed: the box shows the picked layer's on / off state
+;; (the saved setting when that layer doesn't exist yet)
+(defun cn-dlg-on-mark (/ nm)
+  (setq nm (nth (atoi (get_tile "mark_layer")) *cn-dlg-tlayers*))
+  (set_tile "mark_vis"
+    (cond ((cn-layer-on nm))
+          ((= (cn-ldata-get "mark_vis") "0") "0")
+          (T "1")))
+)
+
+(defun cn-dlg-validate-and-save (/ gStr mStr hStr pStr sIdx rIdx f0Str uStr brow oldLay oldVis newLay newVis)
   (set_tile "error" "")
   (setq gStr (vl-string-trim " \t" (get_tile "gap_tol"))
         mStr (vl-string-trim " \t" (get_tile "match_rad"))
@@ -78,7 +89,20 @@
      (cn-dlg-fail "mark_layer" (nth (atoi (get_tile "mark_layer")) *cn-dlg-tlayers*)
                   "The marker layer must not be a pipe layer."))
     (T
-     (setq *cn-mark-layer*   (nth (atoi (get_tile "mark_layer")) *cn-dlg-tlayers*))
+     ;; marker layer + visibility: a layer left behind is turned back on
+     ;; only touched when the check box or the popup changed, so a layer the
+     ;; user switched with LAYER is left alone by the other buttons
+     (setq oldLay (or *cn-mark-layer* "")
+           oldVis *cn-mark-vis*
+           newLay (nth (atoi (get_tile "mark_layer")) *cn-dlg-tlayers*)
+           newVis (get_tile "mark_vis"))
+     (if (/= (strcase oldLay) (strcase newLay))
+       (progn (if (= oldVis "0") (cn-layer-vis oldLay "1"))
+              (cn-layer-vis newLay newVis))
+       (if (/= oldVis newVis) (cn-layer-vis newLay newVis)))
+     (setq *cn-mark-layer* newLay
+           *cn-mark-vis*   newVis)
+     (cn-ldata-put "mark_vis" *cn-mark-vis*)
      (setq *cn-vtag-layer*   (nth (atoi (get_tile "vtag_layer")) *cn-dlg-tlayers*)
            *cn-fit-start*    (atof f0Str)
            *cn-u-width*      (atof uStr))
@@ -95,6 +119,12 @@
            *cn-pipe-min-idx* (atoi (get_tile "min_pipe"))
            *cn-tag-svc*      (if (= (get_tile "tag_svc_r") "1") "R" "S")
            *cn-tag-tiein*    (get_tile "tag_tiein"))
+     ;; kept in the drawing (cn_state.lsp); a refused write is reported, the
+     ;; values still apply to this session
+     (if (not (setq *cn-dlg-saved* (cn-dlg-settings-save)))
+       (progn
+         (princ "\nWarning: the ChwNet settings could not be saved in this drawing (read-only?).")
+         (cn-log-event "WARN" "DIALOG_SAVE_FAIL" nil)))
      T)
   )
 )
@@ -133,6 +163,11 @@
           (ct-dlg-fill-list "vtag_layer" *cn-dlg-tlayers*)
           (ct-dlg-fill-list "mark_layer" *cn-dlg-tlayers*)
           (set_tile "mark_layer" (itoa (ct-dlg-list-index *cn-mark-layer* *cn-dlg-tlayers*)))
+          ;; the box shows the marker layer as it is (LAYER may have switched it);
+          ;; the saved setting only applies to a layer not created yet
+          (cn-mark-vis-load)
+          (setq *cn-mark-vis* (cond ((cn-layer-on *cn-mark-layer*)) (T *cn-mark-vis*)))
+          (set_tile "mark_vis" *cn-mark-vis*)
           (ct-dlg-fill-list "min_pipe"  (ct-pipe-size-labels *cn-pipe-unit*))
           (set_tile "s_layer"   (itoa (ct-dlg-list-index *cn-s-layer* *cn-dlg-layers*)))
           (set_tile "r_layer"   (itoa (ct-dlg-list-index *cn-r-layer* *cn-dlg-layers*)))
@@ -161,6 +196,11 @@
           (action_tile "terminals" "(if (cn-dlg-validate-and-save) (done_dialog 2))")
           (action_tile "branches"  "(if (cn-dlg-validate-and-save) (done_dialog 3))")
           (action_tile "clear_terms" "(if (cn-dlg-validate-and-save) (done_dialog 4))")
+          (action_tile "unsize"    "(if (cn-dlg-validate-and-save) (done_dialog 5))")
+          ;; Apply: save the values (and the marker layer on / off), dialog stays open
+          (action_tile "apply"
+            "(if (cn-dlg-validate-and-save) (set_tile \"error\" (if *cn-dlg-saved* \"Settings applied and saved in the drawing.\" \"Settings applied, but the drawing refused to save them.\")))")
+          (action_tile "mark_layer" "(cn-dlg-on-mark)")
           (action_tile "run"       "(if (cn-dlg-validate-and-save) (done_dialog 1))")
           (action_tile "cancel"    "(done_dialog 0)")
 
