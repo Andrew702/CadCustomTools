@@ -92,7 +92,7 @@
      ;; marker layer + visibility: a layer left behind is turned back on
      ;; only touched when the check box or the popup changed, so a layer the
      ;; user switched with LAYER is left alone by the other buttons
-     (setq oldLay (or *cn-mark-layer* "")
+     (setq oldLay (if *cn-mark-layer* *cn-mark-layer* "")   ; not (or ...): it returns T
            oldVis *cn-mark-vis*
            newLay (nth (atoi (get_tile "mark_layer")) *cn-dlg-tlayers*)
            newVis (get_tile "mark_vis"))
