@@ -165,6 +165,8 @@
      (setq reason "locked" text "the tag or the outline is on a locked layer"))
     ((and existing (null old))
      (setq reason "room_unreadable" text "the outline is a Rooms room whose data can't be read"))
+    ((and existing (ct-room-synced-p old))
+     (setq reason "synced" text "the outline is a room synced from the master drawing (ROOMSSYNC)"))
     ((and existing (or (/= (nth 0 hv) (ct-room-get old "name")) (/= (nth 1 hv) (ct-room-get old "type"))))
      (setq reason "room_conflict"
            text   (strcat "the outline is already room " (ct-room-get old "name") " ("

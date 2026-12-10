@@ -279,6 +279,9 @@
        (list (cons "bndry_handle" (rm-log-handle b)) (cons "success" (rm-log-bool nil))
              (cons "reason" "bad_data")))
      nil)
+    ((rm-synced-refuse b data "ROOMSEDIT")
+     (princ "\nIts tags can still be added or removed with ROOMSTAG, and their options changed with ROOMSMASS.")
+     nil)
     (T
      (redraw b 3)
      (setq *rm-edit-bndry* b

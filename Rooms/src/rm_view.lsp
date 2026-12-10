@@ -187,6 +187,10 @@
     ((ct-bndry-locked-p b)
      (princ "\nThe room's boundary is on a locked layer. Unlock it to add tags.")
      nil)
+    ((and key (null (ct-room-get data key)) (ct-room-synced-p data))
+     (princ (strcat "\n" (ct-room-full-name data) " has no " vtype " data. It comes from " (rm-sync-master-name)
+                    ": add the " vtype " section there (ROOMSEDIT), then run ROOMSSYNC here."))
+     nil)
     (T
      (if (and key (null (ct-room-get data key)))
        (progn

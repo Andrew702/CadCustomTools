@@ -1,7 +1,7 @@
 ;;; ==========================================================================
 ;;; Rooms/Rooms.lsp - Entry Point & Module Loader for Rooms V2.0 (ZWCAD)
 ;;; One room object per boundary (ROOM_DATA) with AREA / HVAC / FF tag views
-;;; Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSMASS, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, ROOMSMIGRATE, RMDEBUG
+;;; Commands: ROOMS, ROOMSTAG, ROOMSEDIT, ROOMSMASS, ROOMSREFRESH, ROOMSCHECK, ROOMSDELETE, ROOMSEXPORT, ROOMSMIGRATE, ROOMSSYNC, RMDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -97,7 +97,8 @@
                       "src/rm_check.lsp"
                       "src/rm_export.lsp"
                       "src/rm_mtext.lsp"
-                      "src/rm_migrate.lsp")
+                      "src/rm_migrate.lsp"
+                      "src/rm_sync.lsp")
       )
       (foreach m (if ok modules nil)
         (setq modPath (strcat *rm-root-dir* m))
@@ -226,6 +227,7 @@
       (cond
         ((null data)
          (princ "\nThis room's data is unreadable (ROOMSCHECK). Nothing updated."))
+        ((rm-synced-refuse oldB data "ROOMS_UPDATE") nil)
         ((and (not (equal newB oldB)) (rm-refuse-bndry newB)) nil)
         ((ct-bndry-locked-p oldB)
          (princ "\nThe room's boundary is on a locked layer. Unlock it to update the room."))
@@ -624,6 +626,28 @@
 )
 
 ;; --------------------------------------------------------------------------
+;; COMMAND: ROOMSSYNC (copy rooms from a master rooms DWG; src/rm_sync.lsp)
+;; --------------------------------------------------------------------------
+(defun c:ROOMSSYNC (/ *error* res)
+  (defun *error* (msg)
+    (if rm-sync-cleanup (rm-sync-cleanup))
+    (if ct-undo-end (ct-undo-end))
+    (if rm-log-error (if (rm-cancel-msg-p msg) (rm-log-end "cancelled" nil) (rm-log-error msg)))
+    (if (not (rm-cancel-msg-p msg)) (princ (strcat "\nError: " msg)))
+    (princ)
+  )
+  (if (rm-start)
+    (progn
+      (rm-log-begin "ROOMSSYNC" nil)
+      (setq res (rm-sync-run))
+      (rm-sync-cleanup)
+      (rm-log-end (car res) (cadr res))
+    )
+  )
+  (princ)
+)
+
+;; --------------------------------------------------------------------------
 ;; COMMAND: ROOMSCHECK (report stale or broken rooms and tags)
 ;; --------------------------------------------------------------------------
 (defun c:ROOMSCHECK (/ *error* n)
@@ -681,7 +705,7 @@
 ;; --------------------------------------------------------------------------
 ;; COMMAND: ROOMSDELETE (delete rooms with their tags)
 ;; --------------------------------------------------------------------------
-(defun c:ROOMSDELETE (/ *error* ss rooms nTags kw deleted)
+(defun c:ROOMSDELETE (/ *error* ss rooms nTags kw deleted picked)
   (defun *error* (msg)
     (if ct-undo-end (ct-undo-end))
     (if rm-log-error
@@ -694,11 +718,14 @@
       (setq deleted 0 nTags 0)
       (rm-log-begin "ROOMSDELETE" nil)
       (princ "\nSelect rooms to delete (tags or boundaries): ")
-      (setq ss    (ssget)
-            rooms (rm-ss-rooms ss))
+      (setq ss     (ssget)
+            picked (rm-ss-rooms ss)
+            rooms  (vl-remove-if '(lambda (b) (rm-synced-refuse b (ct-room-data b) "ROOMSDELETE")) picked))
       (foreach b rooms (setq nTags (+ nTags (length (ct-bndry-tags b)))))
       (if (null rooms)
-        (princ "\nNo rooms selected.")
+        (princ (if picked
+                 "\nNo rooms to delete (a synced room is deleted by ROOMSSYNC once it leaves the master)."
+                 "\nNo rooms selected."))
         (progn
           (initget "Yes No")
           (setq kw (getkword (strcat "\nDelete " (itoa (length rooms)) " room(s) and " (itoa nTags)
@@ -712,7 +739,8 @@
             (princ "\nNothing deleted."))
         )
       )
-      (rm-log-end "done" (list (cons "selected" (length rooms)) (cons "deleted" deleted)))
+      (rm-log-end "done" (list (cons "selected" (length picked)) (cons "synced_refused" (- (length picked) (length rooms)))
+                               (cons "deleted" deleted)))
     )
   )
   (princ)

@@ -8,9 +8,13 @@
 ;;; FloorModel all read it the same way. Plan: docs/plans/rooms-v2-plan.md.
 ;;;
 ;;; ROOM_DATA (sections in this order; a section that is present = enabled):
-;;;   header: (1070 . 3) (1000 . name) (1000 . type) (1000 . floor)
-;;;           (1040 . rawArea) (1040 . areaM2)        floor "" = unassigned
-;;;           version 2 (no floor item) is still read, with floor ""
+;;;   header: (1070 . 4) (1000 . name) (1000 . type) (1000 . floor)
+;;;           (1040 . rawArea) (1040 . areaM2) (1000 . id) (1070 . synced)
+;;;           floor "" = unassigned; id = the room's GUID, stable across
+;;;           drawings (ROOMSSYNC matches copies by it), "" = none yet;
+;;;           synced 1 = a read-only copy of a room from a master DWG.
+;;;           Version 3 (no id / synced) and 2 (no floor either) are still
+;;;           read, with id "", synced nil and floor "".
 ;;;   HVAC:   (1000 . "HVAC") (1070 . chwEn) (1040 . tonFactor) (1040 . gpm)
 ;;;           (1070 . gpmManual) (1070 . pipeEn) (1000 . pipeUnit)
 ;;;           (1070 . pipeMinIdx) (1000 . pipeSize)
@@ -27,7 +31,7 @@
 ;;;
 ;;; Parsed room data is an alist:
 ;;;   ("name" . s) ("type" . s) ("floor" . s) ("raw_area" . r) ("area" . r)
-;;;   ("hvac" . alist-or-nil) ("ff" . alist-or-nil)
+;;;   ("hvac" . alist-or-nil) ("ff" . alist-or-nil) ("id" . s) ("synced" . T/nil)
 ;;;   hvac: ("chw_en" . T/nil) ("ton_factor" . r) ("gpm" . r) ("gpm_manual" . T/nil)
 ;;;         ("pipe_en" . T/nil) ("pipe_unit" . s) ("pipe_min_idx" . i)
 ;;;         ("pipe_size" . s) ("walls" . (heightM a0..a7) or nil)
@@ -57,6 +61,34 @@
   (if (= f "") (ct-room-get data "name") (strcat f "-" (ct-room-get data "name")))
 )
 
+;; Room ID of room data ("" when it has none yet)
+(defun ct-room-id (data / id)
+  (setq id (ct-room-get data "id"))
+  (if (= (type id) 'STR) id "")
+)
+
+;; T when room data is a read-only copy synced from a master DWG (ROOMSSYNC)
+(defun ct-room-synced-p (data) (if (ct-room-get data "synced") T nil))
+
+;; A new room ID: a GUID from Scriptlet.TypeLib ("{XXXXXXXX-...}", 38 chars).
+;; When that COM object is unavailable: "R" + date/time + millisecond timer +
+;; a session counter, unique enough within one machine.
+(defun ct-room-new-id (/ tl g ms)
+  (setq tl (vl-catch-all-apply 'vlax-create-object (list "Scriptlet.TypeLib")))
+  (if (and tl (not (vl-catch-all-error-p tl)))
+    (progn
+      (setq g (vl-catch-all-apply 'vlax-get-property (list tl "Guid")))
+      (vl-catch-all-apply 'vlax-release-object (list tl))))
+  (if (and (= (type g) 'STR) (>= (strlen g) 38))
+    (substr g 1 38)
+    (progn
+      (setq *ct-room-id-n* (1+ (if *ct-room-id-n* *ct-room-id-n* 0)))
+      (setq ms (getvar "MILLISECS"))
+      (strcat "R" (rtos (getvar "CDATE") 2 8) "-" (if (numberp ms) (itoa ms) "0")
+              "-" (itoa *ct-room-id-n*)))
+  )
+)
+
 ;; Copy of alist data with key set to val (added at the end when missing)
 (defun ct-room-put (data key val / pair)
   (if (setq pair (assoc key data))
@@ -84,19 +116,28 @@
 
 ;; Parse ROOM_DATA items into room data, or nil when the header or a present
 ;; section is malformed (unknown version, wrong types, too short)
-(defun ct-room-parse (items / rest hv ff walls ok n floor)
+(defun ct-room-parse (items / rest hv ff walls ok n floor id synced)
+  ;; header length: v2 5, v3 adds the floor (6), v4 adds id + synced (8);
+  ;; rawArea / areaM2 sit at 3 / 4 in v2, at 4 / 5 in v3 and v4
   (setq ok T
-        n  (if (equal (car items) '(1070 . 3)) 6 5))  ; header length; v3 adds the floor
+        n  (cond ((equal (car items) '(1070 . 4)) 8)
+                 ((equal (car items) '(1070 . 3)) 6)
+                 (T 5)))
   (if (and (>= (length items) n)
            (or (equal (car items) '(1070 . 2))
-               (and (= n 6) (ct-room-item-p (nth 3 items) 1000 'STR)))
+               (and (>= n 6) (ct-room-item-p (nth 3 items) 1000 'STR)))
+           (or (< n 8)
+               (and (ct-room-item-p (nth 6 items) 1000 'STR)
+                    (ct-room-item-p (nth 7 items) 1070 'INT)))
            (ct-room-item-p (nth 1 items) 1000 'STR)
            (ct-room-item-p (nth 2 items) 1000 'STR)
-           (ct-room-item-p (nth (- n 2) items) 1040 'NUM)
-           (ct-room-item-p (nth (- n 1) items) 1040 'NUM))
+           (ct-room-item-p (nth (if (= n 5) 3 4) items) 1040 'NUM)
+           (ct-room-item-p (nth (if (= n 5) 4 5) items) 1040 'NUM))
     (progn
-      (setq floor (if (= n 6) (cdr (nth 3 items)) "")
-            rest  (ct-room-drop items n))
+      (setq floor  (if (>= n 6) (cdr (nth 3 items)) "")
+            id     (if (= n 8) (cdr (nth 6 items)) "")
+            synced (and (= n 8) (= (cdr (nth 7 items)) 1))
+            rest   (ct-room-drop items n))
       ;; HVAC section: marker + 8 items, then an optional WALLS block
       (if (equal (car rest) '(1000 . "HVAC"))
         (if (and (>= (length rest) 9)
@@ -157,10 +198,12 @@
         (list (cons "name"     (cdr (nth 1 items)))
               (cons "type"     (cdr (nth 2 items)))
               (cons "floor"    floor)
-              (cons "raw_area" (float (cdr (nth (- n 2) items))))
-              (cons "area"     (float (cdr (nth (- n 1) items))))
+              (cons "raw_area" (float (cdr (nth (if (= n 5) 3 4) items))))
+              (cons "area"     (float (cdr (nth (if (= n 5) 4 5) items))))
               (cons "hvac"     hv)
-              (cons "ff"       ff))
+              (cons "ff"       ff)
+              (cons "id"       id)
+              (cons "synced"   synced))
         nil
       )
     )
@@ -183,12 +226,14 @@
         walls (ct-room-get hv "walls"))
   (append
     (list *ct-room-app*
-          '(1070 . 3)
+          '(1070 . 4)
           (cons 1000 (ct-room-get data "name"))
           (cons 1000 (ct-room-get data "type"))
           (cons 1000 (ct-room-floor data))
           (cons 1040 (float (ct-room-get data "raw_area")))
-          (cons 1040 (float (ct-room-get data "area"))))
+          (cons 1040 (float (ct-room-get data "area")))
+          (cons 1000 (ct-room-id data))
+          (cons 1070 (if (ct-room-get data "synced") 1 0)))
     (if hv
       (append
         (list '(1000 . "HVAC")
@@ -231,9 +276,26 @@
 )
 
 ;; Write room data onto boundary b (other XDATA apps kept). Returns T on success.
+;; The room ID and synced flag (see ct-room-write-data):
+;;   data without an "id" key  -> b's current ID is kept, a new one when b has none
+;;   "id" ""                   -> a new ID (how a duplicate ID is re-issued)
+;;   "id" "<guid>"             -> written as given (ROOMSSYNC, undo)
+;;   data without "synced"     -> b's current flag is kept
 (defun ct-room-write (b data)
   (regapp *ct-room-app*)
-  (if (and b (entget b) (ct-replace-xdata-app b (ct-room-xdata data))) T nil)
+  (if (and b (entget b) (ct-replace-xdata-app b (ct-room-xdata (ct-room-write-data b data)))) T nil)
+)
+
+;; data with its "id" and "synced" resolved against boundary b (ct-room-write)
+(defun ct-room-write-data (b data / old)
+  (setq old (ct-room-data b))
+  (if (not (assoc "id" data))
+    (setq data (ct-room-put data "id" (if old (ct-room-id old) ""))))
+  (if (= (ct-room-id data) "")
+    (setq data (ct-room-put data "id" (ct-room-new-id))))
+  (if (not (assoc "synced" data))
+    (setq data (ct-room-put data "synced" (if old (ct-room-get old "synced") nil))))
+  data
 )
 
 ;; Remove ROOM_DATA from b (the outline itself stays). Returns T on success.
@@ -348,6 +410,99 @@
      (ct-room-get hv "gpm"))
     (T 0.0)
   )
+)
+
+;; --------------------------------------------------------------------------
+;; Room sync state (Rooms ROOMSSYNC, read by ChwNet's stale warning too):
+;; ldata "CT_ROOMS" "sync" = (("rel" . path relative to this DWG) ("abs" . path)
+;; ("floors" . list) ("source" . "file"/"open") ("master_time" . vl-file-systime)
+;; ("synced_at" . CDATE)). Paths: plan docs/plans/rooms-sync-plan.md.
+;; --------------------------------------------------------------------------
+
+;; Path split on \ and / into its parts ("" parts dropped)
+(defun ct-sync-path-parts (p / out cur c)
+  (setq cur "")
+  (foreach c (vl-string->list p)
+    (if (member c '(92 47))
+      (progn (if (/= cur "") (setq out (cons cur out))) (setq cur ""))
+      (setq cur (strcat cur (chr c))))
+  )
+  (if (/= cur "") (setq out (cons cur out)))
+  (reverse out)
+)
+
+;; Number of leading parts that make path p's root: 2 for a UNC path
+;; (\\server\share), else 1 (the drive)
+(defun ct-sync-root-n (p)
+  (if (and (> (strlen p) 1) (wcmatch p "\\\\*,//*")) 2 1)
+)
+
+;; Master path p relative to folder dir ("..\\x\\m.dwg"), or "" when they are
+;; on different drives / UNC shares (different roots)
+(defun ct-sync-rel-path (dir p / a b out n)
+  (setq a (ct-sync-path-parts dir)
+        b (ct-sync-path-parts p)
+        n (ct-sync-root-n dir))
+  (if (and (= n (ct-sync-root-n p)) (> (length a) (1- n)) (> (length b) n)
+           (equal (mapcar 'strcase (ct-room-firstn a n)) (mapcar 'strcase (ct-room-firstn b n))))
+    (progn
+      (while (and a (cdr b) (= (strcase (car a)) (strcase (car b))))
+        (setq a (cdr a) b (cdr b)))
+      (foreach x a (setq out (cons ".." out)))
+      (setq out (append (reverse out) b))
+      (vl-string-right-trim "\\" (apply 'strcat (mapcar '(lambda (x) (strcat x "\\")) out)))
+    )
+    ""
+  )
+)
+
+;; Folder dir joined with relative path rel, ".." resolved; a UNC dir keeps
+;; its leading \\. nil when rel climbs above dir's root (drive, \\server\share).
+(defun ct-sync-join (dir rel / parts unc n ok)
+  (setq unc   (= (ct-sync-root-n dir) 2)
+        n     (ct-sync-root-n dir)
+        parts (reverse (ct-sync-path-parts dir))
+        ok    T)
+  (foreach x (ct-sync-path-parts rel)
+    (cond ((= x "..") (if (> (length parts) n) (setq parts (cdr parts)) (setq ok nil)))
+          ((= x ".") nil)
+          (T (setq parts (cons x parts)))))
+  (if ok
+    (strcat (if unc "\\\\" "")
+            (vl-string-right-trim "\\" (apply 'strcat (mapcar '(lambda (x) (strcat x "\\")) (reverse parts))))))
+)
+
+;; This drawing's ROOMSSYNC state alist (ldata CT_ROOMS "sync", written by
+;; Rooms rm-sync-save-state), or nil before the first sync
+(defun ct-sync-state (/ v)
+  (setq v (vl-catch-all-apply 'vlax-ldata-get (list "CT_ROOMS" "sync")))
+  (if (and (listp v) (assoc "abs" v)) v nil)
+)
+
+;; Master path from the sync state: relative to this drawing first (survives
+;; moving the project folder), then absolute. nil when neither file exists.
+(defun ct-sync-master-path (st / rel p)
+  (setq rel (ct-room-get st "rel"))
+  (cond
+    ((and (= (type rel) 'STR) (/= rel "") (= (getvar "DWGTITLED") 1)
+          (setq p (ct-sync-join (getvar "DWGPREFIX") rel))
+          (findfile p))
+     p)
+    ((and (= (type (setq p (ct-room-get st "abs"))) 'STR) (findfile p)) p)
+    (T nil)
+  )
+)
+
+;; Master DWG path when this drawing's synced rooms may be out of date: the
+;; master file was saved after the last ROOMSSYNC (its file time differs from
+;; the one recorded then). nil when not stale, never synced, or the master
+;; can't be found (Rooms ROOMSSYNC reports that).
+(defun ct-sync-stale (/ st p t0 t1)
+  (setq st (ct-sync-state)
+        p  (if st (ct-sync-master-path st))
+        t0 (if st (ct-room-get st "master_time"))
+        t1 (if p (vl-file-systime p)))
+  (if (and p t0 t1 (not (equal t0 t1))) p nil)
 )
 
 (princ)

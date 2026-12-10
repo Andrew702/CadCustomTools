@@ -155,7 +155,7 @@
   )
 )
 
-(defun c:CHWNET (/ *error* oldEcho keepLoop rc tf flows rootS rootR resS resR outcome
+(defun c:CHWNET (/ *error* oldEcho keepLoop rc tf flows rootS rootR resS resR outcome stale
                    br branches other cleared tres)
   (defun *error* (msg)
     (if *cn-dlg-id* (progn (unload_dialog *cn-dlg-id*) (setq *cn-dlg-id* nil)))
@@ -199,6 +199,12 @@
       (setvar "CMDECHO" 0)
       (cn-dlg-settings-load)   ; this drawing's saved dialog settings
       (cn-log-begin "CHWNET" (list (cons "dlg_loaded" *cn-dlg-loaded*)))
+      ;; rooms synced from a master DWG (Rooms ROOMSSYNC) that was saved since
+      (if (setq stale (ct-sync-stale))
+        (progn
+          (princ (strcat "\nWarning: the master rooms drawing " (vl-filename-base stale)
+                         ".dwg was saved after the last ROOMSSYNC; room flows may be out of date. Run ROOMSSYNC first."))
+          (cn-log-event "WARN" "ROOMS_STALE" (list (cons "master" stale)))))
       (while keepLoop
         (setq rc (cn-show-dialog))
         (cn-log-event "INFO" "DIALOG_CLOSE"

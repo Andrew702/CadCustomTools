@@ -49,14 +49,35 @@ COMMON_SETUP = [
     '(if ss (repeat (sslength ss) (entdel (ssname ss i)) (setq i (1+ i)))) '
     '(vl-catch-all-apply (quote sssetfirst) (list nil nil)) (princ))',
     '(foreach a (quote ("ROOM_DATA" "ROOMVIEW_DATA" "TAGBNDRY_DATA" "BNDRYTAGS_DATA")) (regapp a))',
+    # room data d as ct-room-parse returns it: "id" ("" when missing) and "synced" at the end
+    '(defun zwt-rm-v4 (d) (ct-room-put (ct-room-put d "id" (ct-room-id d)) "synced" (ct-room-get d "synced")))',
     # --- session globals: nothing may prompt
     '(setq *rm-wall-en* "0" *rm-rtype* "Office" *rm-show-area-v* "1" *rm-show-hvac-v* "0" *rm-show-ff-v* "0")',
     '(setq *rm-chw-en* "1" *rm-ton-factor* 15.0 *rm-pipe-en* "1" *rm-pipe-unit* "mm" *rm-pipe-min-idx* 0)',
     '(setq *rm-hazard* "Light" *rm-cov-area* 18.6 *rm-custom-sched* "Ordinary" *rm-ff-pipe-unit* "inch")',
     '(setq *rm-multiline* "0" *rm-extra* "" *rm-show-area* "1" *rm-height* 250.0)',
     '(setq *rm-floor* "" *rm-show-floor* "0")',
-    # clear every start number this drawing holds
+    # clear every start number this drawing holds, and the ROOMSSYNC state
     '(vl-catch-all-apply (quote vlax-ldata-delete) (list "CT_ROOMS" "start_nums"))',
+    '(vl-catch-all-apply (quote vlax-ldata-delete) (list "CT_ROOMS" "sync"))',
+    # --- ROOMSSYNC fixtures: master DWGs are written with -WBLOCK * from the test drawing
+    '(defun zwt-rm-wblock (p / fd) (if (findfile p) (vl-file-delete p)) (setq fd (getvar "FILEDIA")) '
+    '(setvar "FILEDIA" 0) (command "_.-WBLOCK" p "*") (setvar "FILEDIA" fd) (findfile p))',
+    # room at x, w wide x 4000, on floor, with room ID id and an AREA tag; returns its boundary
+    '(defun zwt-rm-mk (x w floor id / r) (setq *rm-floor* floor) '
+    '(setq r (rm-new-room (zwt-rm-mkdet x 0.0 w 4000.0) nil)) '
+    '(ct-room-write (cadr r) (ct-room-put (ct-room-data (cadr r)) "id" id)) (cadr r))',
+    # sync master p (floors list) without prompts; returns rm-sync-apply's result
+    '(defun zwt-rm-sync (p floors first ad dl / src rd res) (setq src (rm-sync-open p) rd (rm-sync-read src) '
+    'res (rm-sync-apply src rd floors first ad dl)) (setq rd nil) (rm-sync-close src) '
+    '(if (listp res) (rm-sync-save-state p floors (cadr src))) res)',
+    # closed LWPOLYLINE through pts ((x y) ...): returns the detRes of rm-new-room
+    '(defun zwt-rm-mkpts (pts / e) (entmake (append (list (quote (0 . "LWPOLYLINE")) (quote (100 . "AcDbEntity")) '
+    '(quote (8 . "0")) (quote (100 . "AcDbPolyline")) (cons 90 (length pts)) (quote (70 . 1))) '
+    '(mapcar (quote (lambda (p) (cons 10 p))) pts))) (setq e (entlast)) '
+    '(list (rm-bndry-raw-area e) (list (car (car pts)) (cadr (car pts)) 0.0) e))',
+    # room boundary here with room ID id, or nil
+    '(defun zwt-rm-by-id (id) (vl-some (quote (lambda (b) (if (= (ct-room-id (ct-room-data b)) id) b))) (ct-room-all T)))',
     '(setq *rm-layer-area* "<Current>" *rm-layer-hvac* "<Current>" *rm-layer-ff* "<Current>" *rm-bndry-layer* "<Current>")',
     '(setq *rm-factor* 1e-6 *rm-bias* 0.0 *rm-round-mode* "nearest" *rm-prec* 2)',
     # --- ROOMSMIGRATE fixtures: old HvacRoom tags (ROOMTAG_DATA)
@@ -128,7 +149,7 @@ CASES = [
         "doc": "ct-room-parse of ct-room-xdata equals the room data; parsed area 20.0",
         "setup": [],
         "input": (step("build", "(setq zwt-rm-d %s)" % WALLS_DATA)
-                  + chk("roundtrip_equal", "(equal %s zwt-rm-d 1e-9)" % ROUND)
+                  + chk("roundtrip_equal", "(equal %s (zwt-rm-v4 zwt-rm-d) 1e-9)" % ROUND)
                   + chk("parsed_area_20", '(equal (ct-room-get %s "area") 20.0 1e-9)' % ROUND)
                   + CLEAN),
         "expect": {},
@@ -139,7 +160,7 @@ CASES = [
         "setup": [],
         "input": (step("build", '(setq zwt-rm-d (list (cons "name" "HVAC") (cons "type" "Office") '
                                 '(cons "floor" "") (cons "raw_area" 20e6) (cons "area" 20.0) (cons "hvac" nil) (cons "ff" nil)))')
-                  + chk("roundtrip_equal", "(equal %s zwt-rm-d 1e-9)" % ROUND)
+                  + chk("roundtrip_equal", "(equal %s (zwt-rm-v4 zwt-rm-d) 1e-9)" % ROUND)
                   + chk("name_hvac", '(= (ct-room-get %s "name") "HVAC")' % ROUND)
                   + chk("hvac_nil", '(null (ct-room-get %s "hvac"))' % ROUND)
                   + chk("ff_nil", '(null (ct-room-get %s "ff"))' % ROUND)
@@ -275,7 +296,7 @@ CASES = [
         "setup": [],
         "input": (HVAC_FF_ON + MAKE_ROOM
                   + step("stretch", "(zwt-rm-stretch zwt-rm-e 0.0 0.0 10000.0 4000.0)")
-                  + step("refresh", "(setq zwt-rm-res (rm-refresh-room zwt-rm-e))")
+                  + step("refresh", "(setq zwt-rm-res (rm-refresh-room zwt-rm-e nil))")
                   + chk("result_updated", '(= zwt-rm-res "updated")')
                   + chk("area_40", '(equal (ct-room-get (ct-room-data zwt-rm-e) "area") 40.0 1e-9)')
                   + chk("views_kept", "(= (length (ct-room-views zwt-rm-e)) 3)")
@@ -291,7 +312,7 @@ CASES = [
                   + chk("clean_before", "(= (rm-check-all) 0)")
                   + step("stretch", "(zwt-rm-stretch zwt-rm-e 0.0 0.0 10000.0 4000.0)")
                   + chk("stale_found", "(>= (rm-check-all) 1)")
-                  + step("refresh", "(setq zwt-rm-res (rm-refresh-room zwt-rm-e))")
+                  + step("refresh", "(setq zwt-rm-res (rm-refresh-room zwt-rm-e nil))")
                   + chk("clean_after", "(= (rm-check-all) 0)")
                   + CLEAN),
         "expect": {},
@@ -485,11 +506,11 @@ def area_text(var):
 CASES += [
     {
         "id": "floor_roundtrip",
-        "doc": "floor GF round-trips (ROOM_DATA v3); a v2 header parses with floor \"\"; view showFloor round-trips",
+        "doc": "floor GF round-trips (ROOM_DATA v4); a v2 header parses with floor \"\"; view showFloor round-trips",
         "setup": [],
         "input": (step("build", '(setq zwt-rm-d (ct-room-put %s "floor" "GF"))' % NEW_DATA)
-                  + chk("roundtrip_equal", "(equal %s zwt-rm-d 1e-9)" % ROUND)
-                  + chk("version_3", "(equal (cadr (ct-room-xdata zwt-rm-d)) (quote (1070 . 3)))")
+                  + chk("roundtrip_equal", "(equal %s (zwt-rm-v4 zwt-rm-d) 1e-9)" % ROUND)
+                  + chk("version_4", "(equal (cadr (ct-room-xdata zwt-rm-d)) (quote (1070 . 4)))")
                   + chk("v2_floor_empty", '(= (ct-room-floor (ct-room-parse (quote ((1070 . 2) (1000 . "A#1") '
                                           '(1000 . "A") (1040 . 5.0) (1040 . 5.0))))) "")')
                   + chk("v2_area", '(equal (ct-room-get (ct-room-parse (quote ((1070 . 2) (1000 . "A#1") '
@@ -681,3 +702,309 @@ CASES += [
         "expect": {},
     },
 ]
+
+# --------------------------------------------------------------------------
+# Room IDs (ROOM_DATA v4, docs/plans/rooms-sync-plan.md step 2)
+# --------------------------------------------------------------------------
+
+# ROOM_DATA v3 (no id) of a 20 m2 Office#9 with no sections
+V3_XDATA = ('(list "ROOM_DATA" (cons 1070 3) (cons 1000 "Office#9") (cons 1000 "Office") (cons 1000 "") '
+            '(cons 1040 20e6) (cons 1040 20.0))')
+ID_OF = '(ct-room-id (ct-room-data %s))'
+
+CASES += [
+    {
+        "id": "room_id_new",
+        "doc": "a new room gets a 38-char GUID id, not synced; a write without an id key keeps it; v4 round-trips id + synced",
+        "setup": [],
+        "input": (MAKE_ROOM
+                  + step("id", "(setq zwt-rm-id %s)" % (ID_OF % "zwt-rm-e"))
+                  + chk("guid_38", '(and (= (strlen zwt-rm-id) 38) (= (substr zwt-rm-id 1 1) "{"))')
+                  + chk("not_synced", "(not (ct-room-synced-p (ct-room-data zwt-rm-e)))")
+                  + step("rewrite", "(ct-room-write zwt-rm-e %s)" % NEW_DATA)
+                  + chk("id_kept", "(= %s zwt-rm-id)" % (ID_OF % "zwt-rm-e"))
+                  + step("build", '(setq zwt-rm-d (ct-room-put (ct-room-put %s "id" "{X}") "synced" T))' % NEW_DATA)
+                  + chk("v4_roundtrip", "(equal %s zwt-rm-d 1e-9)" % ROUND)
+                  + chk("v3_parses_no_id", '(= (ct-room-id (ct-room-parse (cdr %s))) "")' % V3_XDATA)
+                  + chk("given_id_written", '(and (ct-room-write zwt-rm-e (ct-room-put %s "id" "{GIVEN}")) '
+                                            '(= %s "{GIVEN}"))' % (NEW_DATA, ID_OF % "zwt-rm-e"))
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "room_id_v3_refresh",
+        "doc": "a v3 room (no id): ROOMSCHECK reports missing_id, rm-refresh-room gives it an id and the check is clean",
+        "setup": [],
+        "input": (step("fixture", "(setq zwt-rm-r (zwt-rm-mkdet 0.0 0.0 5000.0 4000.0) zwt-rm-e (caddr zwt-rm-r))")
+                  + step("v3", "(ct-replace-xdata-app zwt-rm-e %s)" % V3_XDATA)
+                  + chk("no_id", '(= %s "")' % (ID_OF % "zwt-rm-e"))
+                  + chk("missing_found", "(= (rm-check-all) 1)")
+                  + step("refresh", "(setq zwt-rm-res (rm-refresh-room zwt-rm-e nil))")
+                  + chk("result_updated", '(= zwt-rm-res "updated")')
+                  + chk("id_given", '(= (strlen %s) 38)' % (ID_OF % "zwt-rm-e"))
+                  + chk("version_4", "(equal (car (ct-xdata-items zwt-rm-e \"ROOM_DATA\")) (quote (1070 . 4)))")
+                  + chk("clean_after", "(= (rm-check-all) 0)")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "room_id_duplicate",
+        "doc": "a COPY of a synced room boundary has the same id: duplicate_id on the copy; refresh re-issues the copy's id "
+               "and makes it local; the original keeps its id and stays synced",
+        "setup": [],
+        "input": (MAKE_ROOM
+                  + step("synced", '(ct-room-write zwt-rm-e (ct-room-put (ct-room-data zwt-rm-e) "synced" T))')
+                  + step("id", "(setq zwt-rm-id %s)" % (ID_OF % "zwt-rm-e"))
+                  + step("copy", "(setq zwt-rm-c (vlax-vla-object->ename (vla-copy (vlax-ename->vla-object zwt-rm-e))))")
+                  + chk("copy_same_id", "(= %s zwt-rm-id)" % (ID_OF % "zwt-rm-c"))
+                  + chk("dups_is_copy", "(equal (rm-id-dups (ct-room-all T)) (list zwt-rm-c))")
+                  + chk("dup_found", "(>= (rm-check-all) 1)")
+                  + step("refresh", "(rm-refresh-room zwt-rm-c (rm-id-dups (ct-room-all T)))")
+                  + chk("copy_new_id", "(and (/= %s zwt-rm-id) (= (strlen %s) 38))" % (ID_OF % "zwt-rm-c", ID_OF % "zwt-rm-c"))
+                  + chk("copy_local", "(not (ct-room-synced-p (ct-room-data zwt-rm-c)))")
+                  + chk("orig_kept", "(= %s zwt-rm-id)" % (ID_OF % "zwt-rm-e"))
+                  + chk("orig_synced", "(ct-room-synced-p (ct-room-data zwt-rm-e))")
+                  + chk("no_dups", "(null (rm-id-dups (ct-room-all T)))")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "room_id_dup_after_move",
+        "doc": "room COPYed, then moved onto a newer outline (UPdate, rm-room-move): the moved room with tags keeps the id, "
+               "the older tagless copy is the duplicate",
+        "setup": [],
+        "input": (MAKE_ROOM
+                  + step("id", "(setq zwt-rm-id %s)" % (ID_OF % "zwt-rm-e"))
+                  + step("copy", "(setq zwt-rm-c (vlax-vla-object->ename (vla-copy (vlax-ename->vla-object zwt-rm-e))))")
+                  + step("new_outline", "(setq zwt-rm-n (caddr (zwt-rm-mkdet 0.0 0.0 6000.0 4000.0)))")
+                  + chk("moved", "(rm-room-move zwt-rm-e zwt-rm-n (ct-room-data zwt-rm-e))")
+                  + chk("moved_keeps_id", "(= %s zwt-rm-id)" % (ID_OF % "zwt-rm-n"))
+                  + chk("dups_is_copy", "(equal (rm-id-dups (ct-room-all T)) (list zwt-rm-c))")
+                  + CLEAN),
+        "expect": {},
+    },
+]
+
+# --------------------------------------------------------------------------
+# ROOMSSYNC (docs/plans/rooms-sync-plan.md step 3). Masters are built in the
+# test drawing with fixed room IDs, written with -WBLOCK * to the temp folder,
+# then erased (zwt-rm-clean) so the drawing plays the discipline drawing.
+# --------------------------------------------------------------------------
+
+CNT = '(ct-room-get zwt-rm-res "%s")'
+
+
+def master_path(name):
+    """LISP expression: temp path of master DWG name (one file per case, so a file
+    still locked by an earlier read is never rewritten)."""
+    return '(strcat (getvar "TEMPPREFIX") "zwt_rm_%s.dwg")' % name
+
+
+def master1(path):
+    """Master 1 at path: A, B on GF (5000 wide = 20 m2), C on 1F."""
+    return (step("m1_rooms", '(progn (zwt-rm-mk 0.0 5000.0 "GF" "{A}") (zwt-rm-mk 6000.0 5000.0 "GF" "{B}") '
+                             '(zwt-rm-mk 12000.0 5000.0 "1F" "{C}"))')
+            + chk("m1_written", "(zwt-rm-wblock %s)" % path)
+            + step("m1_clean", "(zwt-rm-clean)"))
+
+
+def master2(path):
+    """Master 2 at path: A becomes an L of 6 vertices (25 m2), B unchanged, C gone."""
+    return (step("m2_a", '(progn (setq *rm-floor* "GF") (setq zwt-m2-r (rm-new-room (zwt-rm-mkpts (list (list 0.0 0.0) '
+                         '(list 7500.0 0.0) (list 7500.0 4000.0) (list 2500.0 4000.0) (list 2500.0 2000.0) (list 0.0 2000.0))) nil)) '
+                         '(ct-room-write (cadr zwt-m2-r) (ct-room-put (ct-room-data (cadr zwt-m2-r)) "id" "{A}")))')
+            + step("m2_b", '(zwt-rm-mk 6000.0 5000.0 "GF" "{B}")')
+            + chk("m2_written", "(zwt-rm-wblock %s)" % path)
+            + step("m2_clean", "(zwt-rm-clean)"))
+
+# master files of sync_update_delete (the other cases use master_path(<case>) inline)
+MA = master_path("upd1")
+MB = master_path("upd2")
+
+CASES += [
+    {
+        "id": "sync_paths",
+        "doc": "ct-sync-rel-path / ct-sync-join: sibling folder, same folder, UNC share, other drive",
+        "setup": [],
+        "input": (chk("rel_sibling", r'(= (ct-sync-rel-path "C:\\p\\hvac\\" "C:\\p\\rooms\\m.dwg") "..\\rooms\\m.dwg")')
+                  + chk("rel_same", r'(= (ct-sync-rel-path "C:\\p\\" "c:\\P\\m.dwg") "m.dwg")')
+                  + chk("rel_other_drive", r'(= (ct-sync-rel-path "C:\\p\\" "D:\\p\\m.dwg") "")')
+                  + chk("join_up", r'(= (strcase (ct-sync-join "C:\\p\\hvac\\" "..\\rooms\\m.dwg")) "C:\\P\\ROOMS\\M.DWG")')
+                  + chk("join_unc", r'(= (ct-sync-join "\\\\PC\\S\\a\\" "..\\b\\m.dwg") "\\\\PC\\S\\b\\m.dwg")')
+                  + chk("rel_unc", r'(= (ct-sync-rel-path "\\\\PC\\S\\a\\" "\\\\PC\\S\\b\\m.dwg") "..\\b\\m.dwg")')),
+        "expect": {},
+    },
+    {
+        "id": "sync_create",
+        "doc": "first sync of floor GF: copies of A and B made (synced, same ID / area, no tags, made mark, "
+               "no master tag links); C (1F) not copied; state saved; a second sync changes nothing",
+        "setup": [],
+        "input": (master1(master_path("create"))
+                  + step("sync", '(setq zwt-rm-res (zwt-rm-sync %s (list "GF") T "no" "no"))' % master_path("create"))
+                  + chk("created_2", "(= %s 2)" % (CNT % "created"))
+                  + step("ab", '(setq zwt-a-e (zwt-rm-by-id "{A}") zwt-b-e (zwt-rm-by-id "{B}"))')
+                  + chk("a_b_here", "(and zwt-a-e zwt-b-e)")
+                  + chk("c_not_here", '(null (zwt-rm-by-id "{C}"))')
+                  + chk("a_synced", "(ct-room-synced-p (ct-room-data zwt-a-e))")
+                  + chk("a_area_20", '(equal (ct-room-get (ct-room-data zwt-a-e) "area") 20.0 1e-9)')
+                  + chk("a_no_tags", "(null (ct-room-views zwt-a-e))")
+                  + chk("a_made", "(ct-bndry-made-p zwt-a-e)")
+                  + chk("a_no_master_links", '(null (assoc 1005 (ct-xdata-items zwt-a-e "BNDRYTAGS_DATA")))')
+                  + chk("state_floors", '(equal (ct-room-get (ct-sync-state) "floors") (list "GF"))')
+                  + chk("state_path", '(= (strcase (ct-sync-master-path (ct-sync-state))) (strcase %s))' % master_path("create"))
+                  + step("again", '(setq zwt-rm-res (zwt-rm-sync %s (list "GF") nil "no" "no"))' % master_path("create"))
+                  + chk("again_unchanged_2", "(and (= %s 2) (= %s 0) (= %s 0))"
+                        % (CNT % "unchanged", CNT % "created", CNT % "updated"))
+                  + chk("still_2_rooms", "(= (length (ct-room-all T)) 2)")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "sync_update_delete",
+        "doc": "copy of A with a local AREA tag: master 2 turns A into a 6-vertex L (25 m2) -> updated in place (same "
+               "handle, 6 vertices, tag text rewritten, tag still linked, tag now outside listed); C gone from the "
+               "master: kept on No, deleted on Yes",
+        "setup": [],
+        "input": (master1(MA) + master2(MB)
+                  + step("sync1", '(setq zwt-rm-res (zwt-rm-sync %s (list "GF" "1F") T "no" "no"))' % MA)
+                  + chk("created_3", "(= %s 3)" % (CNT % "created"))
+                  + step("a", '(setq zwt-a-e (zwt-rm-by-id "{A}") zwt-a-h (cdr (assoc 5 (entget zwt-a-e))))')
+                  + step("tag", '(setq zwt-a-t (car (rm-views-place zwt-a-e (ct-room-data zwt-a-e) '
+                                '(list 1000.0 3000.0 0.0) (list "AREA"))))')
+                  + chk("tag_linked", "(equal (ct-room-of zwt-a-t) zwt-a-e)")
+                  + step("sync2_no", '(setq zwt-rm-res (zwt-rm-sync %s (list "GF" "1F") nil "no" "no"))' % MB)
+                  + chk("updated_1", "(and (= %s 1) (= %s 1) (= %s 1))"
+                        % (CNT % "updated", CNT % "unchanged", CNT % "kept"))
+                  + chk("same_handle", '(= (cdr (assoc 5 (entget (zwt-rm-by-id "{A}")))) zwt-a-h)')
+                  + chk("six_vertices", "(= (cdr (assoc 90 (entget zwt-a-e))) 6)")
+                  + chk("area_25", '(equal (ct-room-get (ct-room-data zwt-a-e) "area") 25.0 1e-9)')
+                  + chk("tag_still_linked", "(equal (ct-room-of zwt-a-t) zwt-a-e)")
+                  + chk("tag_text_25", '(vl-string-search "25" (ct-tag-raw-text zwt-a-t))')
+                  + chk("tag_outside_1", "(= %s 1)" % (CNT % "tags_outside"))
+                  + chk("c_kept", '(zwt-rm-by-id "{C}")')
+                  + step("sync2_yes", '(setq zwt-rm-res (zwt-rm-sync %s (list "GF" "1F") nil "no" "yes"))' % MB)
+                  + chk("deleted_1", "(= %s 1)" % (CNT % "deleted"))
+                  + chk("c_gone", '(null (zwt-rm-by-id "{C}"))')
+                  + chk("two_left", "(= (length (ct-room-all T)) 2)")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "sync_adopt",
+        "doc": "first sync with a local GF Office#1 (same floor + name as master A, own tag): adopted on Yes, keeps its "
+               "handle and tag, gets A's ID and synced flag; no extra copy of A",
+        "setup": [],
+        "input": (master1(master_path("adopt"))
+                  + step("local", '(progn (setq *rm-floor* "GF") '
+                                  '(setq zwt-l-e (cadr (rm-new-room (zwt-rm-mkdet 0.0 10000.0 5000.0 4000.0) nil))))')
+                  + chk("local_name", '(= (ct-room-full-name (ct-room-data zwt-l-e)) "GF-Office#1")')
+                  + step("sync", '(setq zwt-rm-res (zwt-rm-sync %s (list "GF") T "yes" "no"))' % master_path("adopt"))
+                  + chk("adopted_1", "(and (= %s 1) (= %s 1))" % (CNT % "adopted", CNT % "created"))
+                  + chk("local_is_a", '(equal (zwt-rm-by-id "{A}") zwt-l-e)')
+                  + chk("local_synced", "(ct-room-synced-p (ct-room-data zwt-l-e))")
+                  + chk("local_tag_kept", "(= (length (ct-room-views zwt-l-e)) 1)")
+                  + chk("two_rooms", "(= (length (ct-room-all T)) 2)")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "sync_master_no_id",
+        "doc": "a master room without an ID (ROOM_DATA v3): rm-sync-apply returns master_no_id and copies nothing",
+        "setup": [],
+        "input": (step("v3", "(ct-replace-xdata-app (caddr (zwt-rm-mkdet 0.0 0.0 5000.0 4000.0)) %s)" % V3_XDATA)
+                  + chk("m_written", "(zwt-rm-wblock %s)" % master_path("noid"))
+                  + step("clean", "(zwt-rm-clean)")
+                  + step("sync", '(setq zwt-rm-res (zwt-rm-sync %s (list "") T "no" "no"))' % master_path("noid"))
+                  + chk("no_id_result", '(= zwt-rm-res "master_no_id")')
+                  + chk("nothing_copied", "(null (ct-room-all T))")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "sync_cmd",
+        "doc": "ROOMSSYNC command with a saved state: Enter at [Master/Floors/Sync] syncs GF from master 1",
+        "setup": [],
+        "input": (master1(master_path("cmd"))
+                  + step("state", '(rm-sync-save-state %s (list "GF") "file")' % master_path("cmd"))
+                  + "ROOMSSYNC\n\n"
+                  + chk("a_b_here", '(and (zwt-rm-by-id "{A}") (zwt-rm-by-id "{B}") (null (zwt-rm-by-id "{C}")))')
+                  + chk("no_tmp_left", "(= (length (ct-room-all T)) 2)")
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "sync_id_clash",
+        "doc": "a local room (not synced) already has master room A's ID and adoption is declined: A is skipped and "
+               "listed, the local room is untouched, B is created",
+        "setup": [],
+        "input": (master1(master_path("clash"))
+                  + step("local", '(setq zwt-l-e (zwt-rm-mk 0.0 5000.0 "B1" "{A}"))')
+                  + step("sync", '(setq zwt-rm-res (zwt-rm-sync %s (list "GF") T "no" "no"))' % master_path("clash"))
+                  + chk("skipped_1", "(and (= %s 1) (= %s 1))" % (CNT % "skipped", CNT % "created"))
+                  + chk("local_untouched", '(and (not (ct-room-synced-p (ct-room-data zwt-l-e))) '
+                                           '(= (ct-room-floor (ct-room-data zwt-l-e)) "B1"))')
+                  + chk("one_with_a", '(= 1 (length (vl-remove-if-not (quote (lambda (b) (= (ct-room-id (ct-room-data b)) "{A}"))) '
+                                      '(ct-room-all T))))')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "sync_locked_layer",
+        "doc": "the synced copies' layer is locked: a resync from master 2 still updates A (unlocked for the sync) and "
+               "the layer is locked again afterwards",
+        "setup": [],
+        "input": (master1(master_path("lock1")) + master2(master_path("lock2"))
+                  + step("sync1", '(zwt-rm-sync %s (list "GF") T "no" "no")' % master_path("lock1"))
+                  + step("lock", '(progn (command "_.-LAYER" "_N" "ZWT_RM_LOCK" "") '
+                                 '(foreach b (ct-room-all T) (entmod (subst (cons 8 "ZWT_RM_LOCK") (assoc 8 (entget b)) (entget b)))) '
+                                 '(command "_.-LAYER" "_LO" "ZWT_RM_LOCK" ""))')
+                  + chk("locked_before", '(= 4 (logand 4 (cdr (assoc 70 (tblsearch "LAYER" "ZWT_RM_LOCK")))))')
+                  + step("sync2", '(setq zwt-rm-res (zwt-rm-sync %s (list "GF") nil "no" "no"))' % master_path("lock2"))
+                  + chk("updated_a", "(and (= %s 2) (= %s 0))" % (CNT % "updated", CNT % "failed"))
+                  + chk("area_25", '(equal (ct-room-get (ct-room-data (zwt-rm-by-id "{A}")) "area") 25.0 1e-9)')
+                  + chk("locked_after", '(= 4 (logand 4 (cdr (assoc 70 (tblsearch "LAYER" "ZWT_RM_LOCK")))))')
+                  + step("unlock", '(command "_.-LAYER" "_U" "ZWT_RM_LOCK" "")')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "sync_guards",
+        "doc": "a synced copy is read-only: ROOMSEDIT refused, ROOMSMASS data change skipped (tag change allowed), "
+               "ROOMSTAG refuses a missing HVAC section, ROOMSREFRESH and ROOMSCHECK keep the master's area after a "
+               "stretch",
+        "setup": [],
+        "input": (master1(master_path("guard"))
+                  + step("sync", '(zwt-rm-sync %s (list "GF") T "no" "no")' % master_path("guard"))
+                  + step("a", '(setq zwt-a-e (zwt-rm-by-id "{A}") zwt-a-d (ct-room-data zwt-a-e))')
+                  + chk("refuse_helper", '(rm-synced-refuse zwt-a-e zwt-a-d "TEST")')
+                  + chk("edit_refused", "(null (rm-edit-room zwt-a-e))")
+                  + chk("mass_data_skipped", '(equal (cadr (rm-mass-apply zwt-a-e (list (cons "floor" "B1")))) "synced")')
+                  + chk("mass_tag_ok", '(= (car (rm-mass-apply zwt-a-e (list (cons "tags" (list T nil nil))))) "changed")')
+                  + chk("tag_added", "(= (length (ct-room-views zwt-a-e)) 1)")
+                  + chk("hvac_tag_refused", '(null (rm-tag-add zwt-a-e "HVAC"))')
+                  + chk("no_hvac_section", '(null (ct-room-get (ct-room-data zwt-a-e) "hvac"))')
+                  + step("stretch", "(zwt-rm-stretch zwt-a-e 0.0 0.0 10000.0 4000.0)")
+                  + chk("refresh_unchanged", '(= (rm-refresh-room zwt-a-e nil) "unchanged")')
+                  + chk("area_still_20", '(equal (ct-room-get (ct-room-data zwt-a-e) "area") 20.0 1e-9)')
+                  + chk("check_clean", "(= (rm-check-all) 0)")
+                  + chk("data_same", '(equal (ct-room-data zwt-a-e) zwt-a-d 1e-9)')
+                  + CLEAN),
+        "expect": {},
+    },
+    {
+        "id": "sync_stale",
+        "doc": "ct-sync-stale: nil right after a sync; the path once the master's recorded file time differs; "
+               "ROOMSCHECK then reports stale_sync",
+        "setup": [],
+        "input": (master1(master_path("stale"))
+                  + step("sync", '(zwt-rm-sync %s (list "GF") T "no" "no")' % master_path("stale"))
+                  + chk("fresh", "(null (ct-sync-stale))")
+                  + chk("check_fresh", "(= (rm-check-all) 0)")
+                  + step("age", '(rm-ldata-put "sync" (ct-room-put (ct-sync-state) "master_time" (list 2000 1 6 1 0 0 0 0)))')
+                  + chk("stale_path", '(= (strcase (ct-sync-stale)) (strcase %s))' % master_path("stale"))
+                  + chk("check_stale", "(= (rm-check-all) 1)")
+                  + CLEAN),
+        "expect": {},
+    },
+]
+

@@ -119,9 +119,16 @@
            new  (car res))
      (foreach tg (ct-room-views b)
        (if (and (setq vd (ct-view-data tg)) (not (equal vd (rm-mass-vd vd spec)))) (setq optChanged T)))
+     ;; a synced copy (ROOMSSYNC) takes tag changes only: its data comes from
+     ;; the master. rm-mass-data recalculates with this drawing's settings, so
+     ;; "no data change" means new = data recalculated here; the master's data
+     ;; is then kept as it is.
+     (if (and new (ct-room-synced-p data) (equal new (rm-room-calc data) 1e-9))
+       (setq new data))
      (cond
        ((null new) (list "skipped" (cadr res) 0 0 data))
        ((and (equal new data 1e-9) (equal cur want) (not optChanged)) (list "unchanged" nil 0 0 data))
+       ((and (ct-room-synced-p data) (not (equal new data 1e-9))) (list "skipped" "synced" 0 0 data))
        ((vl-some 'ct-bndry-locked-p (ct-room-views b)) (list "skipped" "locked" 0 0 data))
        ((not (ct-room-write b new)) (list "failed" "write_failed" 0 0 data))
        (T
