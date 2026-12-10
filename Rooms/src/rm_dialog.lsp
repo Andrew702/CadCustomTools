@@ -433,6 +433,8 @@
           (action_tile "cov_area"  "(rm-dlg-on-cov)")
           (action_tile "set_north" "(if (rm-dlg-validate-and-save) (done_dialog 4))")
           (action_tile "pick"      "(if (rm-dlg-validate-and-save) (done_dialog 1))")
+          ;; Apply: check and save the settings in the drawing, dialog stays open
+          (action_tile "apply"     "(if (rm-dlg-validate-and-save) (set_tile \"error\" \"Settings applied and saved in the drawing.\"))")
           (action_tile "export"    "(done_dialog 2)")
           (action_tile "cancel"    "(done_dialog 0)")
 

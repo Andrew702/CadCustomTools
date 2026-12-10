@@ -58,7 +58,7 @@ Rooms V2.0: one room object per closed boundary, shown through up to three tags.
 
 ## Settings saved in the drawing
 
-Every `ROOMS` dialog setting is saved in the drawing (under `CT_ROOMS`) when you press Pick Rooms or Set North; Cancel and Export CSV save nothing. Each Rooms command loads the active drawing's settings, so switching drawings switches the defaults: room type, floor, font size, which tags to show, tag options, HVAC and FF defaults, wall height and min edge, layers, Fast Boundary and Update keeps room name. A drawing with no saved settings (new, or from before this change) starts with the values you last used in this ZWCAD session, and keeps them once you press Pick Rooms.
+Every `ROOMS` dialog setting is saved in the drawing (under `CT_ROOMS`) when you press Pick Rooms, Set North or **Apply** (Apply saves and keeps the dialog open); Cancel and Export CSV save nothing, but settings already applied stay saved. Each Rooms command loads the active drawing's settings, so switching drawings switches the defaults: room type, floor, font size, which tags to show, tag options, HVAC and FF defaults, wall height and min edge, layers, Fast Boundary and Update keeps room name. A drawing with no saved settings (new, or from before this change) starts with the values you last used in this ZWCAD session, and keeps them once you press Pick Rooms.
 
 ## Drawing area settings
 
@@ -68,7 +68,7 @@ Area conversion is one setting per drawing (not per room), saved in the drawing 
 2. **Area Bias**: `scaledArea + bias`.
 3. **Rounding**: to the configured decimals.
 
-If you change these settings and press Pick Rooms or Set North, Rooms asks `Area settings changed. Recalculate all N rooms now? [Yes/No] <Yes>`. Yes refreshes every room in the drawing; No leaves existing rooms with their old areas until `ROOMSREFRESH` (`ROOMSCHECK` lists them as stale).
+If you change these settings and press Pick Rooms or Set North (also after an Apply), Rooms asks `Area settings changed. Recalculate all N rooms now? [Yes/No] <Yes>`. Yes refreshes every room in the drawing; No leaves existing rooms with their old areas until `ROOMSREFRESH` (`ROOMSCHECK` lists them as stale). Apply followed by Cancel doesn't ask: run `ROOMSREFRESH` yourself.
 
 ## Numbering
 

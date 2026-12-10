@@ -291,6 +291,11 @@ rooms_dlg : dialog {
       width = 14;
     }
     : button {
+      key = "apply";
+      label = "Apply";
+      width = 12;
+    }
+    : button {
       key = "cancel";
       label = "Cancel";
       is_cancel = true;
