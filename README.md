@@ -1,8 +1,36 @@
-# CadCustomTools
+# CadCustomTools: MEP design automation for ZWCAD
 
-Collection of custom ZWCAD AutoLISP tools organized by tool subfolder, sharing one runtime in `common/`.
+A suite of AutoLISP tools that automates the slowest, most error-prone parts of HVAC and fire-fighting design in ZWCAD:
+- **Room takeoffs:** tag every room with its area and HVAC data, then export a schedule.
+- **Sizing:** chilled-water pipes and sprinkler counts.
+- **Handoff to HAP:** pass those numbers to Carrier HAP for load calculations.
 
-## Tools
+It's built for day-to-day production drawings, including Xref-based architectural backgrounds, and developed with its own **Claude Code agent kit**.
+
+## Why it exists
+On MEP projects, engineers spend hours re-measuring room areas, typing them into spreadsheets, sizing pipes from tables and drawing the same valve assemblies again. Each manual step is a chance for a mismatch between the drawing, the schedule and the load calculation. These tools keep the drawing as the single source of truth: tags carry their data, and exports and sizing read straight from them.
+
+## Tools at a glance
+
+| Tool | What it does for the engineer |
+|---|---|
+| **HvacRoom** | Tags each room with its area and chilled-water flow (GPM), sizes the branch pipe from the design table, adds exterior wall areas by orientation for Carrier HAP, and exports a room schedule |
+| **ChwNet** | Sizes a whole chilled-water network. Reads single-line supply and return pipes, sums terminal flows back to the riser, tags every run, draws branch tie-ins with valve assemblies, and exports a pipe and fitting BOQ |
+| **FireSprinkler** | Counts the sprinklers each room needs from NFPA 13 hazard classes and picks the pipe size from the NFPA 13 pipe schedule |
+| **HAP_Automation** | Creates Carrier HAP spaces from the exported room schedule, so load calculations start from the drawing's numbers |
+| **RoomTag** | Names and tags rooms with linked boundaries, plus an Excel-compatible export |
+| **SmartFilter · SelectionHistory · CreateSimilar · XrefLock** | Productivity tools that bring Revit-style selection filtering, selection recall, Create Similar and "Select Links" to ZWCAD |
+
+## How it's engineered
+- **Shared runtime (`common/`):** one loader, logger, math, dialog, export and pipe-table layer used by every tool, so sizing and rounding behave the same everywhere.
+- **Observable by design:** every run writes a structured JSONL log, and each tool has a debug command to inspect it.
+- **Automated tests:** a Python harness drives a live ZWCAD session over COM, runs a suite of cases per tool, and checks the drawing it produces.
+- **Validator hook:** `tools/hooks/check_lsp.py` checks bracket balance, duplicated shared code, and that every command is documented, after every edit.
+- **AI agent kit (`.claude/`):** project rules (`AGENTS.md`), one skill per tool plus skills for debugging logs, scaffolding new tools, testing and shipping, and two subagents: a read-only AutoLISP reviewer and a worker that implements delegated plan steps.
+
+---
+
+## Command reference
 
 | Tool | Entry File | Commands | Description |
 | --- | --- | --- | --- |
