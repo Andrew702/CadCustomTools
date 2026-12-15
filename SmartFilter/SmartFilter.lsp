@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; SmartFilter.lsp - Entry Point & Module Loader for SmartFilter (ZWCAD)
-;;; Commands: SF, SMARTFILTER, SFDEBUG
+;;; Commands: SF, SMARTFILTER, SSA, SSASET, SFDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -87,7 +87,8 @@
       (setq modules '("src/sf_log.lsp"
                       "src/sf_types.lsp"
                       "src/sf_collect.lsp"
-                      "src/sf_dialog.lsp")
+                      "src/sf_dialog.lsp"
+                      "src/sf_similar.lsp")
       )
       (foreach m (if ok modules nil)
         (setq modPath (strcat *sf-root-dir* m))
@@ -256,11 +257,158 @@
 )
 
 ;; --------------------------------------------------------------------------
-;; COMMANDS: SF, SMARTFILTER, SFDEBUG
+;; SSA: Select Similar in Area (src/sf_similar.lsp)
+;; --------------------------------------------------------------------------
+
+(defun sf-ssa-run (/ *error* oldEcho refs hadPickfirst props res refKeys area
+                     areaSS outSS selCount)
+  (defun *error* (msg)
+    (if sf-ssa-unzoom (sf-ssa-unzoom))
+    ;; cancelled before a result: give the pre-selected references their grips back
+    (if (and hadPickfirst refs (null outSS))
+      (sssetfirst nil refs)
+    )
+    (if oldEcho (setvar "CMDECHO" oldEcho))
+    (if sf-log-error
+      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+        (sf-log-error msg)
+        (sf-log-end "cancelled" nil)
+      )
+    )
+    (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+      (princ (strcat "\nError: " msg))
+    )
+    (princ)
+  )
+
+  (if (not *sf-loaded*)
+    (setq *sf-loaded* (sf-load-modules))
+  )
+
+  (if (not *sf-loaded*)
+    (princ "\nSmartFilter could not start because required modules failed to load.")
+    (progn
+      (setq oldEcho (getvar "CMDECHO")
+            props   (sf-ssa-get-match)
+            refs    (ssget "_I"))
+      (setvar "CMDECHO" 0)
+      (sf-log-begin "SSA" (list (cons "match" (sf-ssa-props-str props))))
+      (if (and refs (> (sslength refs) 0))
+        (setq hadPickfirst T)
+        (progn
+          (princ (strcat "\nMatching: " (sf-ssa-props-str props) " (SSASET to change)."))
+          (princ "\nSelect reference object(s): ")
+          (setq refs (ssget))
+        )
+      )
+      (sssetfirst nil nil)
+      (if (or (null refs) (= (sslength refs) 0))
+        (progn
+          (princ "\nSSA: No reference objects selected.")
+          (sf-log-end "no_reference" nil)
+        )
+        (progn
+          (setq res     (sf-ssa-ref-keys refs props nil)
+                refKeys (car res))
+          (sf-log-event "INFO" "SSA_REFS"
+            (list
+              (cons "source"    (if hadPickfirst "pickfirst" "prompt"))
+              (cons "ref_count" (sslength refs))
+              (cons "key_count" (length refKeys))
+            )
+          )
+          (setq area   (sf-ssa-get-area)
+                areaSS (cadr area))
+          (sf-log-event "INFO" "SSA_AREA"
+            (list
+              (cons "mode"       (if (car area) (car area) "cancelled"))
+              (cons "boundary"   (if (caddr area) (caddr area) ""))
+              (cons "area_count" (if areaSS (sslength areaSS) 0))
+            )
+          )
+          (cond
+            ((null (car area))
+             (princ "\nSSA: Cancelled.")
+             (sf-log-end "cancelled" nil)
+            )
+            ((null areaSS)
+              (princ "\nSSA: No objects in the area.")
+              (sf-log-end "empty_area" nil)
+            )
+            (T
+              (setq outSS    (sf-ssa-filter areaSS refKeys props)
+                    selCount (if outSS (sslength outSS) 0))
+              (if outSS (sssetfirst nil outSS))
+              (sf-log-event "INFO" "SSA_APPLIED"
+                (list
+                  (cons "match"          (sf-ssa-props-str props))
+                  (cons "area_count"     (sslength areaSS))
+                  (cons "selected_count" selCount)
+                )
+              )
+              (princ (strcat "\nSSA: " (itoa selCount) " of " (itoa (sslength areaSS))
+                             " object(s) in the area are similar (" (sf-ssa-props-str props) ")."))
+              (if (and (> selCount 0) (= (getvar "PICKFIRST") 0))
+                (princ "\nNote: Set PICKFIRST to 1 to keep grips active after SSA.")
+              )
+              (sf-log-end "applied"
+                (list
+                  (cons "area_count"     (sslength areaSS))
+                  (cons "selected_count" selCount)
+                )
+              )
+            )
+          )
+        )
+      )
+      (setvar "CMDECHO" oldEcho)
+    )
+  )
+  (princ)
+)
+
+;; SSASET: match settings dialog
+(defun sf-ssa-settings-run (/ *error* props)
+  (defun *error* (msg)
+    (if sf-ssa-unload-dcl (sf-ssa-unload-dcl))
+    (if sf-log-error
+      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+        (sf-log-error msg)
+        (sf-log-end "cancelled" nil)
+      )
+    )
+    (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+      (princ (strcat "\nError: " msg))
+    )
+    (princ)
+  )
+  (if (not *sf-loaded*)
+    (setq *sf-loaded* (sf-load-modules))
+  )
+  (if (not *sf-loaded*)
+    (princ "\nSmartFilter could not start because required modules failed to load.")
+    (progn
+      (sf-log-begin "SSASET" nil)
+      (if (setq props (sf-ssa-settings-dialog))
+        (progn
+          (princ (strcat "\nSSA now matches: " (sf-ssa-props-str props)))
+          (sf-log-end "saved" nil)
+        )
+        (sf-log-end "cancelled" nil)
+      )
+    )
+  )
+  (princ)
+)
+
+;; --------------------------------------------------------------------------
+;; COMMANDS: SF, SMARTFILTER, SSA, SSASET, SFDEBUG
 ;; --------------------------------------------------------------------------
 
 (defun c:SMARTFILTER () (sf-run))
 (defun c:SF () (sf-run))
+(defun c:SSA () (sf-ssa-run))
+(defun c:SSASET () (sf-ssa-settings-run))
 
 (defun c:SFDEBUG ()
   (if (not *sf-loaded*)
@@ -274,6 +422,6 @@
 )
 
 (if *sf-loaded*
-  (princ "\nSmartFilter loaded. Commands: SF, SMARTFILTER, SFDEBUG")
+  (princ "\nSmartFilter loaded. Commands: SF, SMARTFILTER, SSA, SSASET, SFDEBUG")
 )
 (princ)

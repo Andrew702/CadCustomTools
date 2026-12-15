@@ -90,6 +90,11 @@ Invariants:
 - **`FILTER_APPLIED`**:
   - `0 <= selected_count <= total_count`.
   - Flag warning if `selected_count > 0` and `pickfirst_sysvar == 0` (grips will not persist).
+- **SSA runs** (`cmd == "SSA"`):
+  - `SSA_REFS`: `1 <= key_count <= ref_count`.
+  - `SSA_AREA`: `mode` in window / crossing / boundary / polygon / select / cancelled; `boundary` is a handle only when `mode == "boundary"`. `area_count == 0` ⇒ RUN_END `outcome == "empty_area"`.
+  - `SSA_APPLIED`: `0 <= selected_count <= area_count`; RUN_END `selected_count` equals it. `selected_count == 0` with matching objects visibly in the area points at the match key (check `match`; blocks compare effective names).
+- **`SSA_SETTINGS`** (`cmd == "SSASET"`): `match_after` is non-empty and a comma list of type / layer / color / ltype / lweight.
 
 ### XrefLock (`tool == "XrefLock"`)
 
