@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;; XrefLock.lsp - Entry Point & Module Loader (ZWCAD)
-;;; Commands: XREFLOCK, XRL, XREFLOCKON, XREFLOCKOFF, XLKDEBUG
+;;; Commands: XREFLOCK, XRL, XREFLOCKON, XREFLOCKOFF, REFLOCK, RFL, REFLOCKON, REFLOCKOFF, XLKDEBUG
 ;;; ==========================================================================
 
 (vl-load-com)
@@ -86,6 +86,7 @@
       (setq ok (xlk-load-common))
       (setq modules '("src/xlk_log.lsp"
                       "src/xlk_core.lsp"
+                      "src/xlk_refedit.lsp"
                       "src/xlk_reactor.lsp")
       )
       (foreach m (if ok modules nil)
@@ -191,14 +192,76 @@
   (princ)
 )
 
+(defun xlk-re-print-status ()
+  (princ
+    (if *xlk-re-active*
+      "\nRefLock: ON (during REFEDIT only the objects being edited can be selected)."
+      "\nRefLock: OFF (during REFEDIT every object can be selected)."
+    )
+  )
+)
+
+;; REFLOCK / REFLOCKON / REFLOCKOFF: the REFEDIT working-set lock toggle.
+(defun xlk-re-run-set (mode / *error* activeBefore logged)
+  (defun *error* (msg)
+    (setq *xlk-filtering* nil)
+    (if (and logged xlk-log-error)
+      (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+        (xlk-log-error msg)
+        (xlk-log-end "cancelled" nil)
+      )
+    )
+    (if (and msg (not (wcmatch (strcase msg) "*BREAK,*CANCEL*,*EXIT*")))
+      (princ (strcat "\nError: " msg))
+    )
+    (princ)
+  )
+
+  (if (not (xlk-ensure-ready))
+    (princ "\nRefLock could not start because required modules failed to load.")
+    (progn
+      (setq activeBefore *xlk-re-active*)
+      (xlk-log-begin
+        (cond ((= mode 'ON) "REFLOCKON") ((= mode 'OFF) "REFLOCKOFF") (T "REFLOCK"))
+        (list
+          (cons "mode"    (vl-symbol-name mode))
+          (cons "reflock" (xlk-log-bool *xlk-re-active*))
+          (cons "refedit" (xlk-re-state-name))
+        )
+      )
+      (setq logged T)
+      (cond
+        ((= mode 'TOGGLE) (xlk-re-set-active (not *xlk-re-active*)))
+        ((= mode 'ON)     (xlk-re-set-active T))
+        ((= mode 'OFF)    (xlk-re-set-active nil))
+      )
+      (xlk-re-print-status)
+      (xlk-log-end "done"
+        (list
+          (cons "reflock_before" (xlk-log-bool activeBefore))
+          (cons "reflock_after"  (xlk-log-bool *xlk-re-active*))
+          (cons "refedit"        (xlk-re-state-name))
+          (cons "mark"           *xlk-re-mark*)
+        )
+      )
+    )
+  )
+  (princ)
+)
+
 ;; --------------------------------------------------------------------------
-;; COMMANDS: XREFLOCK, XRL, XREFLOCKON, XREFLOCKOFF, XLKDEBUG
+;; COMMANDS: XREFLOCK, XRL, XREFLOCKON, XREFLOCKOFF,
+;;           REFLOCK, RFL, REFLOCKON, REFLOCKOFF, XLKDEBUG
 ;; --------------------------------------------------------------------------
 
 (defun c:XREFLOCK () (xlk-run-set 'TOGGLE))
 (defun c:XRL () (xlk-run-set 'TOGGLE))
 (defun c:XREFLOCKON () (xlk-run-set 'ON))
 (defun c:XREFLOCKOFF () (xlk-run-set 'OFF))
+(defun c:REFLOCK () (xlk-re-run-set 'TOGGLE))
+(defun c:RFL () (xlk-re-run-set 'TOGGLE))
+(defun c:REFLOCKON () (xlk-re-run-set 'ON))
+(defun c:REFLOCKOFF () (xlk-re-run-set 'OFF))
 
 ;; Toggle / inspect the XrefLock debug logger (XrefLock/logs/xreflock_YYYYMMDD.jsonl)
 (defun c:XLKDEBUG ()
@@ -214,7 +277,9 @@
     (strcat
       "\nXrefLock loaded (Xref selection: "
       (if *xlk-active* "LOCKED" "UNLOCKED")
-      "). Commands: XREFLOCK (XRL), XREFLOCKON, XREFLOCKOFF, XLKDEBUG."
+      "; RefLock: "
+      (if *xlk-re-active* "ON" "OFF")
+      "). Commands: XREFLOCK (XRL), XREFLOCKON, XREFLOCKOFF, REFLOCK (RFL), REFLOCKON, REFLOCKOFF, XLKDEBUG."
     )
   )
 )

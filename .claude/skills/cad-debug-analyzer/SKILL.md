@@ -106,6 +106,12 @@ Invariants:
   - `count_after == count_before - xrefs_removed`, and `xrefs_removed > 0`.
   - It must not appear between a `RUN_END` with `active_after == false` and the next run with `active_after == true` (filtering while unlocked).
 - **`REACTOR_ERROR`**: always flag with `callback` and `message`.
+- **`RUN_START` / `RUN_END`** (`cmd` `REFLOCK` / `REFLOCKON` / `REFLOCKOFF`): `mode == "ON"` ⇒ `reflock_after == true`; `"OFF"` ⇒ `false`; `"TOGGLE"` ⇒ `reflock_after != reflock_before`.
+- **`REFLOCK_MARK`** (reactor stream): `cmd` is `REFEDIT` or `-REFEDIT` and `mark` is a hex handle (or `"0"`).
+- **`REFLOCK_FILTERED`**: `count_after == count_before - dropped`, `dropped > 0`; `mark` equals the last `REFLOCK_MARK.mark`; it must not appear after a `REFLOCK_PAUSED` or `REFLOCK_CLOSED` until the next `REFLOCK_MARK`, nor while the last REFLOCK run left `reflock_after == false`.
+- **`REFLOCK_MARK_KEPT`**: only between a `REFLOCK_MARK` and its `REFLOCK_CLOSED`, with the same `mark` (a second REFEDIT during an open edit).
+- **`REFLOCK_CLOSED`**: follows a `REFLOCK_MARK` with the same `mark`; `layer` is the RefEdit layer (e.g. `0-REFEDIT0`); `cmd` is the closing command or `PICKFIRST`. A `REFLOCK_MARK` with no `REFLOCK_CLOSED` before the next `REFLOCK_MARK` is fine only if that REFEDIT didn't open (cancelled).
+- **`REFLOCK_NO_MARK`** (WARN): REFEDIT was opened by a command RefLock doesn't track (named in `cmd`) or XrefLock was loaded mid-edit; RefLock did nothing for that edit.
 
 ### SelectionHistory (`tool == "SelectionHistory"`)
 
