@@ -21,7 +21,8 @@
 ;;   layer    "" = current layer
 ;;   mode     "max" / "count" / "fixed"
 ;;   spacing  distance between blocks (real)
-;;   count    number of blocks (int)
+;;   count    number of blocks (int): per line, or over all lines when ctotal is "1"
+;;   ctotal   "1" = count mode splits count over all lines by length
 ;;   start    distance from the line start to the first block (real)
 ;;   clear    corner clearance: positions closer to a polyline corner slide away (real, 0 = off)
 ;;   pos      "center" / "side" / "both"
@@ -37,6 +38,7 @@
     (cons "mode"    "max")
     (cons "spacing" 3000.0)
     (cons "count"   3)
+    (cons "ctotal"  "0")
     (cons "start"   1500.0)
     (cons "clear"   300.0)
     (cons "pos"     "center")

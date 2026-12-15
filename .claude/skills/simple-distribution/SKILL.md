@@ -9,7 +9,8 @@ description: Technical documentation and debugging reference for the ZWCAD Simpl
 
 - Run = each selected curve (LINE / LWPOLYLINE / ARC / SPLINE), measured along its whole length with `vlax-curve-*` (arcs and bulges exact). No ChwNet graph.
 - Modes: `max` (N = ceil(L/S)), `count` (N given), both d_i = (i − 0.5)·L/N; `fixed` (d0, d0+S, … while ≤ L).
-- Nothing fits → one block at L/2 (XDATA mode `fallback`, `sd_line` WARN).
+- Total count (`count` mode + `ctotal` "1", mode word `total` via `sd-mode-word`): `sd-make-plan` splits `count` over the non-zero lines by length (`sd-split-total`, largest remainder; leftover ties → longer line, then selection order; Andrew 2026-12-15), then each line lays out its share like `count`. A 0 share (total < lines) gives no positions and no fallback; the line stays in the plan so its old blocks are still replaced. Both sides: the total counts positions.
+- Nothing fits → one block at L/2 (XDATA mode `fallback`, `sd_line` WARN). Not in `total` mode.
 - Corner clearance c: positions within c of a polyline corner (direction turn > 1°) slide to corner ± c, away from it, clamped to 0..L. Line ends are not corners; a closed polyline's start vertex is.
 - Position `center` / `side` / `both`. Side: picked point, side per line by cross product at the nearest point. Side placement: block +Y points away from the line. Centered: angle normalized to (−90°, 90°]. Both: first side = left of drawn direction; 2nd side `rot180` (+Y away), `mirror` (rotation 2·ang − r1, Y scale negative) or `same`. Extra rotation 0/90/180/270 added.
 - Block from the dialog list, or Pick < (effective name, |X scale|, layer). Layer "" = current.
@@ -26,18 +27,18 @@ description: Technical documentation and debugging reference for the ZWCAD Simpl
 | `SimpleDistribution.lsp` | Loader (marker `src/sd_state.lsp`), `sd-pick-block`, `sd-log-cfg`, `sd-run` (SDIST loop: dialog, then `sd-run-pass`), `sd-run-pass (cfg)` (one pass: lines → side point → plan → preview → Accept/Settings/Cancel/CMd → apply; works on sd-run's locals picked / sidePt / skipDlg / done by dynamic scope; `CMd` runs `ct-run-nested`, then `skipDlg` skips the dialog and the settings save, drops erased lines from `picked`, keeps `sidePt`, and re-plans; the zwcad_test command `ZWTSDPASS` calls it), `sd-export-run`, commands. |
 | `src/sd_log.lsp` | Logger wrapper; `RUN_START` env `cmdecho`. |
 | `src/sd_state.lsp` | `sd-ldata-get/put`, `sd-defaults`, `sd-settings-load` (defaults overlaid by stored values of the same type), `sd-settings-save`, `sd-cfg`, `sd-cfg-put`. |
-| `src/sd_calc.lsp` | `sd-curve-len`, `sd-run-dists`, `sd-spacing-used`, `sd-vertex-dists`, `sd-apply-clearance`, `sd-merge-dists`, `sd-closed-p`, `sd-line-dists` → `(dists L nRaw slid fallback spacing merged)`, `sd-side-sign`, `sd-upright`, `sd-poses` → `(point rot xs ys sideCode)`. |
+| `src/sd_calc.lsp` | `sd-curve-len`, `sd-mode-word`, `sd-split-total` (+ `sd-list-inc`), `sd-run-dists`, `sd-spacing-used`, `sd-vertex-dists`, `sd-apply-clearance`, `sd-merge-dists`, `sd-closed-p`, `sd-line-dists` → `(dists L nRaw slid fallback spacing merged)`, `sd-side-sign`, `sd-upright`, `sd-poses` → `(point rot xs ys sideCode)`. |
 | `src/sd_place.lsp` | `*sd-curve-filter*`, `sd-ss-list`, `sd-expand-by-layer`, `sd-make-plan` → items `(ename handle layer L nRaw slid fallback spacing merged poses)`, `sd-preview` (grvecs), `sd-old-inserts`, `sd-erase`, `sd-insert`, `sd-put-xdata`, `sd-apply-plan`. |
 | `src/sd_dialog.lsp` / `.dcl` | `sd-block-names`, `sd-show-dialog cfg` → `(action . cfg)` with action `ok` / `pick` / `cancel`; callbacks use `*sd-dlg-cfg*`, `*sd-dlg-blocks*`. |
 | `src/sd_export.lsp` | `*sd-export-fp*`, `sd-xd-parse`, `sd-export-collect`, `sd-export-csv`. |
 
 ## Settings keys (`sd-defaults`)
 
-`block` "", `scale` 1.0, `layer` "", `mode` "max", `spacing` 3000.0, `count` 3, `start` 1500.0, `clear` 300.0, `pos` "center", `offset` 0.0, `orient2` "rot180", `xrot` 0, `bylayer` "0".
+`block` "", `scale` 1.0, `layer` "", `mode` "max", `spacing` 3000.0, `count` 3, `ctotal` "0", `start` 1500.0, `clear` 300.0, `pos` "center", `offset` 0.0, `orient2` "rot180", `xrot` 0, `bylayer` "0".
 
 ## XDATA `SDIST_DATA` (on each placed INSERT)
 
-`(1000 srcHandle) (1000 blockName) (1000 mode) (1040 lineLength) (1040 spacingUsed) (1070 sideCode)`; mode `max` / `count` / `fixed` / `fallback`; sideCode 0 centered, 1 first side, 2 second side. `sd-xd-parse` rejects anything else.
+`(1000 srcHandle) (1000 blockName) (1000 mode) (1040 lineLength) (1040 spacingUsed) (1070 sideCode)`; mode `max` / `count` / `total` / `fixed` / `fallback`; sideCode 0 centered, 1 first side, 2 second side. `sd-xd-parse` rejects anything else.
 
 ## Commands
 
@@ -62,5 +63,6 @@ RUN_END outcomes: `applied`, `cancelled` (also `reason` `no_side_point`), `empty
 ## Invariants
 
 - `sd_insert.count + sd_insert.failed == sd_insert.planned` == sum of `sd_line.blocks` of the last plan before it (Settings re-plans: only the `sd_line` events after the last `sd_settings` count).
-- `blocks == (n − merged)` for `pos` `center`/`side`, `2·(n − merged)` for `both` (minus positions the curve couldn't resolve). `max`: `n == ceil(length/spacing_setting)`; `spacing == length/n` for max/count.
+- `blocks == (n − merged)` for `pos` `center`/`side`, `2·(n − merged)` for `both` (minus positions the curve couldn't resolve). `max`: `n == ceil(length/spacing_setting)`; `spacing == length/n` for max/count/total (0 when `n == 0`).
+- `total` mode (`sd_settings` `mode` count, `ctotal` "1"): sum of `sd_line.n` == `count`.
 - `fallback` true ⇒ `n == 1`.

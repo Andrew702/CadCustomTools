@@ -41,15 +41,28 @@
   (reverse out)
 )
 
-;; Plan for all lines: list of plan items (zero-length curves are left out)
-(defun sd-make-plan (lines cfg sidePt / out e ld sgn)
+;; Plan for all lines: list of plan items (zero-length curves are left out).
+;; Total count: the count is split over the non-zero lines by length and each
+;; line is planned in mode "total" with its share (a 0 share stays in the
+;; plan with no poses, so its old blocks are still replaced).
+(defun sd-make-plan (lines cfg sidePt / out e ld sgn total shares lcfg)
+  (setq total (= (sd-mode-word cfg) "total"))
+  (if total
+    (setq shares (sd-split-total
+                   (mapcar 'sd-curve-len
+                           (vl-remove-if-not '(lambda (x) (>= (sd-curve-len x) *sd-eps*)) lines))
+                   (sd-cfg cfg "count"))))
   (foreach e lines
-    (if (setq ld (sd-line-dists e cfg))
+    (setq lcfg cfg)
+    (if (and total (>= (sd-curve-len e) *sd-eps*))
+      (setq lcfg   (sd-cfg-put (sd-cfg-put cfg "mode" "total") "count" (car shares))
+            shares (cdr shares)))
+    (if (setq ld (sd-line-dists e lcfg))
       (progn
         (setq sgn (if (and sidePt (= (sd-cfg cfg "pos") "side")) (sd-side-sign e sidePt) 1))
         (setq out (cons (append (list e (cdr (assoc 5 (entget e))) (cdr (assoc 8 (entget e))))
                                 (cdr ld)
-                                (list (sd-poses e (car ld) cfg sgn)))
+                                (list (sd-poses e (car ld) lcfg sgn)))
                         out))
       )
       (sd-log-event "WARN" "sd_line_skipped"
@@ -136,7 +149,7 @@
 (defun sd-apply-plan (plan cfg / blk lay mode erased eFail ins iFail it r e pose)
   (setq blk  (sd-cfg cfg "block")
         lay  (sd-cfg cfg "layer")
-        mode (sd-cfg cfg "mode")
+        mode (sd-mode-word cfg)
         erased 0 eFail 0 ins 0 iFail 0)
   (foreach it plan
     (setq r      (sd-erase (sd-old-inserts (nth 1 it) blk))

@@ -34,10 +34,16 @@ branch line, luminaires on a row line, and so on.
    - **Max spacing (equal)**: the fewest blocks that keep the spacing, spaced equally, half a gap at
      each end. 9000 line, 3000 → blocks at 1500, 4500, 7500.
    - **Count**: N blocks, same half gaps at the ends.
+     With **Count is the total over all lines** on, N is split over all the selected lines by length,
+     so the spacing is about the same everywhere: 20 on three equal lines → 7 + 7 + 6. Leftover blocks
+     go to the lines with the largest share left (on a tie, the longer line). A total below the line
+     count leaves the shortest lines empty (their old blocks are still replaced). With Both sides the
+     total counts positions (20 → 40 blocks). The total is counted before corner clearance: two
+     positions that slide onto the same spot become one, so you can end up with a few blocks fewer.
    - **Fixed spacing**: first block at the start offset, then every spacing while it stays on the line.
    - **Corner clearance**: a block closer than this to a polyline corner slides away to that distance
      (0 = off). Line ends are not corners; a closed polyline's start vertex is.
-   - A line too short for anything gets one block at its middle.
+   - A line too short for anything gets one block at its middle (not with a total count).
    - Two positions that end up on the same spot (closed polylines, sliding near a corner) become one.
 3. **Position**:
    - **Centered**: on the line; the angle is turned so blocks are never upside down.
@@ -60,13 +66,13 @@ and hangers can share a duct. Old blocks on locked layers are kept and reported;
 run when the insert layer itself is locked. Copying a line together
 with its blocks: the copies still point at the original line.
 
-Settings are saved in the drawing. Defaults: max spacing 3000, count 3, start offset 1500, clearance 300,
+Settings are saved in the drawing. Defaults: max spacing 3000, count 3 (per line), start offset 1500, clearance 300,
 scale 1, centered, side offset 0, 2nd side rotated 180, extra rotation 0.
 
 ## SDEXPORT
 
 CSV with two tables: **Totals** (block, layer, count) and **Lines** (line handle, line layer, length,
-mode, spacing used, block, count). A line erased since shows `(deleted)`.
+mode — `max`, `count`, `total`, `fixed` or `fallback` —, spacing used, block, count). A line erased since shows `(deleted)`.
 
 ## Debug Logging
 

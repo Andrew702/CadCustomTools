@@ -152,7 +152,7 @@ Full event list in the `floor-model` skill.
 ### SimpleDistribution (`tool == "SimpleDistribution"`)
 Full event list in the `simple-distribution` skill.
 - SDIST `applied` runs: `sd_insert.count + sd_insert.failed == sd_insert.planned`, and `planned` equals the sum of `sd_line.blocks` logged after the last `sd_selection` (Settings and `CMd` re-plan the same lines; after `CMd` no new `sd_settings` is logged).
-- `sd_line`: `blocks == n - merged` for `pos` center/side, `2*(n - merged)` for both (`pos` from `sd_settings`). Mode `max`: `n == ceil(length / spacing setting)` unless `fallback`; `fallback` true means `n == 1` and the line was too short for the settings. `slid > 0` means positions moved off polyline corners.
+- `sd_line`: `blocks == n - merged` for `pos` center/side, `2*(n - merged)` for both (`pos` from `sd_settings`). Mode `max`: `n == ceil(length / spacing setting)` unless `fallback`; `fallback` true means `n == 1` and the line was too short for the settings. `slid > 0` means positions moved off polyline corners. Total count (`sd_settings` `mode` count and `ctotal` "1"): the sum of `sd_line.n` in one plan equals `count`; lines with `n == 0` (total below the line count) are expected, never `fallback`.
 - `sd_replace.failed > 0`: old inserts on locked layers were kept (the drawing now has both old and new). `sd_insert.failed > 0`: InsertBlock refused (block missing or bad scale).
 - `sd_line_skipped` (`zero_length`): degenerate curves in the selection.
 - `empty_selection` / `nothing_to_place` / `cancelled` with `reason` `no_side_point` have no `sd_insert`.

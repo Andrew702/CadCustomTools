@@ -6,7 +6,10 @@
 ;;;   1. Distances: max spacing equalized (N = ceil(L/S)), count (N given),
 ;;;      both with half gaps at the ends: d_i = (i - 0.5) L / N; or fixed
 ;;;      spacing: d0, d0+S, ... while <= L.
-;;;   2. Nothing fits -> one position at L/2 (fallback, logged).
+;;;      Total count (count mode, ctotal "1", mode word "total"): the count is
+;;;      split over all lines by length (sd-split-total), then each line lays
+;;;      out its share like count mode. A share of 0 gives no positions.
+;;;   2. Nothing fits -> one position at L/2 (fallback, logged; not for "total").
 ;;;   3. Corner clearance c: a position closer than c to a polyline corner
 ;;;      slides to corner +/- c (away from it), clamped to 0..L.
 ;;;   4. Poses: point on the curve (or offset to a side), rotation with the
@@ -21,7 +24,60 @@
   (vlax-curve-getDistAtParam e (vlax-curve-getEndParam e))
 )
 
-;; Raw distances for one run, or nil when nothing fits
+;; Mode word for XDATA / CSV / planning: "total" when count mode splits the
+;; count over all lines, else the dialog mode ("max" / "count" / "fixed")
+(defun sd-mode-word (cfg)
+  (if (and (= (sd-cfg cfg "mode") "count") (= (sd-cfg cfg "ctotal") "1"))
+    "total"
+    (sd-cfg cfg "mode"))
+)
+
+;; Split total over lines by length (largest remainder). lens: line lengths in
+;; order. Returns one int per length; their sum is total (all 0 when the
+;; lengths sum to 0). Leftovers go to the largest fractional shares; on a tie
+;; the longer line, then the earlier one.
+(defun sd-split-total (lens total / sum q b out items left i it L)
+  (setq sum (apply '+ (cons 0.0 lens)))
+  (if (or (< sum *sd-eps*) (null total) (< total 1))
+    (mapcar '(lambda (x) 0) lens)
+    (progn
+      (setq i 0 left total)
+      (foreach L lens
+        (setq q     (/ (* total L) sum)
+              b     (fix (+ q 1e-9))
+              out   (cons b out)
+              items (cons (list i (max 0.0 (- q b)) L) items)
+              left  (- left b)
+              i     (1+ i))
+      )
+      (setq out (reverse out))
+      (setq items
+        (vl-sort items
+          '(lambda (a c)
+             (cond ((> (abs (- (cadr a) (cadr c))) 1e-9) (> (cadr a) (cadr c)))
+                   ((> (abs (- (caddr a) (caddr c))) *sd-eps*) (> (caddr a) (caddr c)))
+                   (T (< (car a) (car c)))))))
+      (foreach it items
+        (if (> left 0)
+          (setq out  (sd-list-inc out (car it))
+                left (1- left)))
+      )
+      out)
+  )
+)
+
+;; lst with the element at index k increased by 1
+(defun sd-list-inc (lst k / i out x)
+  (setq i 0)
+  (foreach x lst
+    (setq out (cons (if (= i k) (1+ x) x) out)
+          i   (1+ i))
+  )
+  (reverse out)
+)
+
+;; Raw distances for one run, or nil when nothing fits.
+;; mode "count" / "total": N given ("total" with N = 0 -> nil).
 (defun sd-run-dists (L mode S N d0 / out i d)
   (cond
     ((< L *sd-eps*) nil)
@@ -48,9 +104,12 @@
   )
 )
 
-;; Spacing actually used (for XDATA / CSV): L/N for max and count, S for fixed
+;; Spacing actually used (for XDATA / CSV): L/N for max, count and total, S
+;; for fixed, 0 when no positions (a "total" share of 0)
 (defun sd-spacing-used (L mode n S)
-  (if (or (= mode "fixed") (< n 1)) S (/ L n))
+  (cond ((= mode "fixed") S)
+        ((< n 1) 0.0)
+        (T (/ L n)))
 )
 
 ;; Angle of the curve tangent at parameter par
@@ -140,7 +199,8 @@
   (if (>= L *sd-eps*)
     (progn
       (setq raw (sd-run-dists L mode (sd-cfg cfg "spacing") (sd-cfg cfg "count") (sd-cfg cfg "start")))
-      (if (null raw) (setq raw (list (/ L 2.0)) fb T))
+      ;; a "total" share of 0 means no blocks on purpose: no fallback
+      (if (and (null raw) (/= mode "total")) (setq raw (list (/ L 2.0)) fb T))
       (setq n  (length raw)
             cl (sd-apply-clearance raw (sd-vertex-dists e) (sd-cfg cfg "clear") L))
       (setq mg (sd-merge-dists (car cl) L (sd-closed-p e)))

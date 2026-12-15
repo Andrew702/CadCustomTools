@@ -29,6 +29,7 @@ sdist_dlg : dialog {
       : edit_box { key = "count";   label = "Count:"; edit_width = 5; }
       : edit_box { key = "start";   label = "Start offset (mm):"; edit_width = 8; }
     }
+    : toggle { key = "ctotal"; label = "Count is the total over all lines (split by length)"; }
     : row {
       : edit_box { key = "clear"; label = "Corner clearance (mm):"; edit_width = 8; }
       : text     { key = "clear_info"; label = "0 = off"; }

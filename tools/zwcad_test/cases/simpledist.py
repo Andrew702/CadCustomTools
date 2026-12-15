@@ -83,6 +83,50 @@ CASES = [
         "expect": {},
     },
     {
+        "id": "split_total",
+        "doc": "total split by length: 20 on 3 equal -> 7 7 6; 20 on 3000/6000/9000 -> 3 7 10; "
+               "leftover tie -> longer line; 2 on 3 -> shortest 0; zero sum -> all 0; mode word",
+        "setup": [],
+        "input": (chk("equal_776", "(equal (sd-split-total '(9000.0 9000.0 9000.0) 20) '(7 7 6))")
+                  + chk("prop_3_7_10", "(equal (sd-split-total '(3000.0 6000.0 9000.0) 20) '(3 7 10))")
+                  + chk("tie_longer", "(equal (sd-split-total '(1000.0 3000.0) 2) '(0 2))")
+                  + chk("few_shortest_0", "(equal (sd-split-total '(3000.0 6000.0 9000.0) 2) '(0 1 1))")
+                  + chk("zero_sum", "(equal (sd-split-total '(0.0 0.0) 5) '(0 0))")
+                  + chk("total_zero_n", '(null (sd-run-dists 5000.0 "total" 0.0 0 0.0))')
+                  + chk("word_total",
+                        "(= (sd-mode-word (zwt-sd-cfg '((\"mode\" . \"count\") (\"ctotal\" . \"1\")))) \"total\")")
+                  + chk("word_count", "(= (sd-mode-word (zwt-sd-cfg '((\"mode\" . \"count\")))) \"count\")")
+                  + chk("word_max_ctotal",
+                        "(= (sd-mode-word (zwt-sd-cfg '((\"ctotal\" . \"1\")))) \"max\")")),
+        "expect": {},
+    },
+    {
+        "id": "apply_total",
+        "doc": "count 20 total on 3000/6000/9000 lines -> 3+7+10 inserts, XDATA mode total; "
+               "re-run with total 2 -> 0+1+1, the shortest line's old blocks still erased",
+        "setup": [],
+        "input": ("(setq zwt-sd-l (list (zwt-sd-line '(0.0 0.0 0.0) '(3000.0 0.0 0.0)) "
+                  "(zwt-sd-line '(0.0 2000.0 0.0) '(6000.0 2000.0 0.0)) "
+                  "(zwt-sd-line '(0.0 4000.0 0.0) '(9000.0 4000.0 0.0))))\n"
+                  "(setq zwt-sd-c (zwt-sd-cfg '((\"block\" . \"ZWT_GRL\") (\"mode\" . \"count\") "
+                  "(\"count\" . 20) (\"ctotal\" . \"1\") (\"clear\" . 0.0))))\n"
+                  "(setq zwt-sd-pl (sd-make-plan zwt-sd-l zwt-sd-c nil))\n"
+                  + chk("plan_n_3_7_10", "(equal (mapcar '(lambda (it) (nth 4 it)) zwt-sd-pl) '(3 7 10))")
+                  + chk("plan_no_fallback", "(not (vl-some '(lambda (it) (nth 6 it)) zwt-sd-pl))")
+                  + "(setq zwt-sd-res (sd-apply-plan zwt-sd-pl zwt-sd-c))\n"
+                  + chk("inserted_20", "(= (cdr (assoc \"inserted\" zwt-sd-res)) 20)")
+                  + chk("xdata_total", "(= (caddr (sd-xd-parse (ssname (ssget \"_X\" "
+                        "'((0 . \"INSERT\") (-3 (\"SDIST_DATA\")))) 0))) \"total\")")
+                  + "(setq zwt-sd-c (sd-cfg-put zwt-sd-c \"count\" 2))\n"
+                  + "(setq zwt-sd-pl (sd-make-plan zwt-sd-l zwt-sd-c nil))\n"
+                  + chk("plan_n_0_1_1", "(equal (mapcar '(lambda (it) (nth 4 it)) zwt-sd-pl) '(0 1 1))")
+                  + chk("plan_keeps_empty_line", "(= (length zwt-sd-pl) 3)")
+                  + "(setq zwt-sd-res (sd-apply-plan zwt-sd-pl zwt-sd-c))\n"
+                  + chk("rerun_erased_20", "(= (cdr (assoc \"erased\" zwt-sd-res)) 20)")
+                  + chk("rerun_count_2", "(= (zwt-sd-count \"ZWT_GRL\") 2)")),
+        "expect": {},
+    },
+    {
         "id": "fallback",
         "doc": "1000 line, fixed start 1500 -> one position at 500, fallback flag, spacing = L",
         "setup": [],
