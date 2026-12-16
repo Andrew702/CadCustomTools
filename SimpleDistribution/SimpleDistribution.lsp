@@ -88,6 +88,7 @@
                       "src/sd_state.lsp"
                       "src/sd_calc.lsp"
                       "src/sd_place.lsp"
+                      "src/sd_net.lsp"
                       "src/sd_dialog.lsp"
                       "src/sd_export.lsp")
       )
@@ -208,6 +209,13 @@
                  (cons "fallback" (sd-log-bool (nth 6 it)))
                  (cons "spacing"  (nth 7 it)))))
        (cond
+         ;; network total below the free-end count: back to the dialog
+         (*sd-net-short*
+          (princ (strcat "\nSimpleDistribution: the total (" (itoa (sd-cfg cfg "count"))
+                         ") is below the number of free line ends (" (itoa *sd-net-short*)
+                         "); each free end needs a block. Raise the total."))
+          (sd-log-event "WARN" "sd_total_short"
+            (list (cons "count" (sd-cfg cfg "count")) (cons "free_ends" *sd-net-short*))))
          ((and (= (sd-cfg cfg "pos") "side") (null sidePt))
           (princ "\nSimpleDistribution: no side point picked.")
           (sd-log-end "cancelled" (list (cons "reason" "no_side_point")))

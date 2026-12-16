@@ -164,6 +164,119 @@ CASES = [
         "expect": {},
     },
     {
+        "id": "net_layout",
+        "doc": "network stretch layout: free-free max (offset 0 / 300), free-junction half gap at the "
+               "junction (both orientations), one block on the free end, junction-junction half gaps, "
+               "closed N gaps, lone/short line -> L/2, share 0 -> nothing",
+        "setup": [],
+        "input": (dists("ff_max_0", '(car (sd-net-layout 9000.0 "free" "free" nil "max" 3000.0 0 0.0))',
+                        [0, 3000, 6000, 9000])
+                  + dists("ff_max_300", '(car (sd-net-layout 9000.0 "free" "free" nil "max" 3000.0 0 300.0))',
+                          [300, 3100, 5900, 8700])
+                  + dists("fj_max", '(car (sd-net-layout 3000.0 "free" "junction" nil "max" 3000.0 0 0.0))',
+                          [0, 2000])
+                  + dists("jf_max", '(car (sd-net-layout 3000.0 "junction" "free" nil "max" 3000.0 0 0.0))',
+                          [1000, 3000])
+                  + chk("fj_spacing",
+                        '(equal (cdr (sd-net-layout 3000.0 "free" "junction" nil "max" 3000.0 0 0.0)) 2000.0 1e-6)')
+                  + dists("fj_one", '(car (sd-net-layout 3000.0 "free" "junction" nil "count" 0.0 1 300.0))', [300])
+                  + dists("fj_count_3", '(car (sd-net-layout 3000.0 "free" "junction" nil "count" 0.0 3 0.0))',
+                          [0, 1200, 2400])
+                  + dists("jj_max", '(car (sd-net-layout 9000.0 "junction" "junction" nil "max" 3000.0 0 0.0))',
+                          [1500, 4500, 7500])
+                  + dists("closed_max", '(car (sd-net-layout 4000.0 "loop" "loop" T "max" 1000.0 0 300.0))',
+                          [0, 1000, 2000, 3000])
+                  + dists("ff_one_mid", '(car (sd-net-layout 9000.0 "free" "free" nil "count" 0.0 1 0.0))', [4500])
+                  + dists("ff_short", '(car (sd-net-layout 500.0 "free" "free" nil "count" 0.0 3 300.0))', [250])
+                  + chk("jj_share_0", '(null (car (sd-net-layout 5000.0 "junction" "junction" nil "count" 0.0 0 0.0)))')),
+        "expect": {},
+    },
+    {
+        "id": "net_chain",
+        "doc": "3 lines of 3000 end to end (3rd drawn backwards) are one run: max 3000 -> 0 3000 6000 9000, "
+               "n per line 2 1 1, one stretch, 2 free ends; same through sd-make-plan",
+        "setup": [],
+        "input": ("(setq zwt-sd-l (list (zwt-sd-line '(0.0 9000.0 0.0) '(3000.0 9000.0 0.0)) "
+                  "(zwt-sd-line '(3000.0 9000.0 0.0) '(6000.0 9000.0 0.0)) "
+                  "(zwt-sd-line '(9000.0 9000.0 0.0) '(6000.0 9000.0 0.0))))\n"
+                  "(setq zwt-sd-g (sd-net-graph zwt-sd-l) zwt-sd-a (sd-net-adj (car zwt-sd-g)) "
+                  "zwt-sd-st (sd-net-stretches (car zwt-sd-g) zwt-sd-a (cadr zwt-sd-g)))\n"
+                  + chk("one_stretch", "(= (length zwt-sd-st) 1)")
+                  + chk("free_free", "(and (= (nth 1 (car zwt-sd-st)) \"free\") (= (nth 2 (car zwt-sd-st)) \"free\"))")
+                  + chk("run_9000", "(equal (nth 4 (car zwt-sd-st)) 9000.0 1e-6)")
+                  + "(setq zwt-sd-c (zwt-sd-cfg '((\"block\" . \"ZWT_GRL\") (\"ends\" . \"1\") (\"clear\" . 0.0))))\n"
+                  + "(setq zwt-sd-pl (sd-make-plan zwt-sd-l zwt-sd-c nil))\n"
+                  + chk("n_2_1_1", "(equal (mapcar '(lambda (it) (nth 4 it)) zwt-sd-pl) '(2 1 1))")
+                  + chk("count_4", "(= (sd-plan-count zwt-sd-pl) 4)")
+                  + chk("line3_at_start", "(equal (car (car (nth 9 (caddr zwt-sd-pl)))) '(9000.0 9000.0 0.0) 1e-3)")),
+        "expect": {},
+    },
+    {
+        "id": "net_tee",
+        "doc": "6000 main with a 3000 branch off its middle, max 3000: main 0 2000 4000 6000, branch 1000 "
+               "before the T and on its free end; total 7 -> 3+2+2 exact; total 2 < 3 free ends refused",
+        "setup": [],
+        "input": ("(setq zwt-sd-l (list (zwt-sd-line '(0.0 20000.0 0.0) '(6000.0 20000.0 0.0)) "
+                  "(zwt-sd-line '(3000.0 20000.0 0.0) '(3000.0 23000.0 0.0))))\n"
+                  "(setq zwt-sd-g (sd-net-graph zwt-sd-l) zwt-sd-a (sd-net-adj (car zwt-sd-g)) "
+                  "zwt-sd-st (sd-net-stretches (car zwt-sd-g) zwt-sd-a (cadr zwt-sd-g)))\n"
+                  + chk("three_segs", "(= (length (car zwt-sd-g)) 3)")
+                  + chk("three_stretches", "(= (length zwt-sd-st) 3)")
+                  + "(setq zwt-sd-c (zwt-sd-cfg '((\"block\" . \"ZWT_GRL\") (\"ends\" . \"1\") (\"clear\" . 0.0))))\n"
+                  + "(setq zwt-sd-pl (sd-make-plan zwt-sd-l zwt-sd-c nil))\n"
+                  + chk("main_4_branch_2", "(equal (mapcar '(lambda (it) (nth 4 it)) zwt-sd-pl) '(4 2))")
+                  + chk("main_pts", "(zwt-sd-dlist-eq (mapcar '(lambda (p) (car (car p))) (nth 9 (car zwt-sd-pl))) "
+                        "'(0.0 2000.0 4000.0 6000.0))")
+                  + chk("branch_pts", "(zwt-sd-dlist-eq (mapcar '(lambda (p) (cadr (car p))) (nth 9 (cadr zwt-sd-pl))) "
+                        "'(21000.0 23000.0))")
+                  + "(setq zwt-sd-c (sd-cfg-put (sd-cfg-put (sd-cfg-put zwt-sd-c \"mode\" \"count\") "
+                    "\"ctotal\" \"1\") \"count\" 7))\n"
+                  + "(setq zwt-sd-pl (sd-make-plan zwt-sd-l zwt-sd-c nil))\n"
+                  + chk("total_5_2", "(equal (mapcar '(lambda (it) (nth 4 it)) zwt-sd-pl) '(5 2))")
+                  + chk("total_7", "(= (sd-plan-count zwt-sd-pl) 7)")
+                  + chk("not_short", "(null *sd-net-short*)")
+                  + "(setq zwt-sd-res (sd-apply-plan zwt-sd-pl zwt-sd-c))\n"
+                  + chk("inserted_7", "(= (cdr (assoc \"inserted\" zwt-sd-res)) 7)")
+                  + "(setq zwt-sd-pl (sd-make-plan zwt-sd-l (sd-cfg-put zwt-sd-c \"count\" 2) nil))\n"
+                  + chk("short_no_plan", "(null zwt-sd-pl)")
+                  + chk("short_3", "(= *sd-net-short* 3)")
+                  + "(setq zwt-sd-pl (sd-make-plan zwt-sd-l (sd-cfg-put zwt-sd-c \"ends\" \"0\") nil))\n"
+                  + chk("off_resets_short", "(null *sd-net-short*)")),
+        "expect": {},
+    },
+    {
+        "id": "net_ring_bend",
+        "doc": "4 lines in a ring, count 4 -> closed, 0 1000 2000 3000 (joint blocks on the earlier line); "
+               "polyline back at its start without the closed flag, max 1000 -> closed, 4 blocks; "
+               "L of two lines, clearance 500 -> the bend block slides 500 onto the 2nd line",
+        "setup": [],
+        "input": ("(setq zwt-sd-l (list (zwt-sd-line '(0.0 30000.0 0.0) '(1000.0 30000.0 0.0)) "
+                  "(zwt-sd-line '(1000.0 30000.0 0.0) '(1000.0 31000.0 0.0)) "
+                  "(zwt-sd-line '(1000.0 31000.0 0.0) '(0.0 31000.0 0.0)) "
+                  "(zwt-sd-line '(0.0 31000.0 0.0) '(0.0 30000.0 0.0))))\n"
+                  "(setq zwt-sd-g (sd-net-graph zwt-sd-l) zwt-sd-a (sd-net-adj (car zwt-sd-g)) "
+                  "zwt-sd-st (sd-net-stretches (car zwt-sd-g) zwt-sd-a (cadr zwt-sd-g)))\n"
+                  + chk("ring_closed", "(and (= (length zwt-sd-st) 1) (nth 3 (car zwt-sd-st)))")
+                  + "(setq zwt-sd-pl (sd-make-plan zwt-sd-l (zwt-sd-cfg '((\"ends\" . \"1\") (\"mode\" . \"count\") "
+                    "(\"count\" . 4) (\"clear\" . 0.0))) nil))\n"
+                  + chk("ring_n", "(equal (mapcar '(lambda (it) (nth 4 it)) zwt-sd-pl) '(2 1 1 0))")
+                  + "(progn (entmake '((0 . \"LWPOLYLINE\") (100 . \"AcDbEntity\") (8 . \"0\") "
+                    "(100 . \"AcDbPolyline\") (90 . 5) (70 . 0) (10 0.0 33000.0) (10 1000.0 33000.0) "
+                    "(10 1000.0 34000.0) (10 0.0 34000.0) (10 0.0 33000.0))) (setq zwt-sd-e (entlast)) (princ))\n"
+                  + "(setq zwt-sd-pl (sd-make-plan (list zwt-sd-e) (zwt-sd-cfg '((\"ends\" . \"1\") "
+                    "(\"spacing\" . 1000.0) (\"clear\" . 0.0))) nil))\n"
+                  + chk("poly_loop_4", "(= (nth 4 (car zwt-sd-pl)) 4)")
+                  + "(setq zwt-sd-l (list (zwt-sd-line '(0.0 40000.0 0.0) '(3000.0 40000.0 0.0)) "
+                    "(zwt-sd-line '(3000.0 40000.0 0.0) '(3000.0 43000.0 0.0))))\n"
+                  + "(setq zwt-sd-g (sd-net-graph zwt-sd-l) zwt-sd-a (sd-net-adj (car zwt-sd-g)) "
+                    "zwt-sd-st (sd-net-stretches (car zwt-sd-g) zwt-sd-a (cadr zwt-sd-g)))\n"
+                  + dists("bend_corner", "(sd-net-corners (car (car zwt-sd-st)) nil zwt-sd-l)", [3000])
+                  + "(setq zwt-sd-pl (sd-make-plan zwt-sd-l (zwt-sd-cfg '((\"ends\" . \"1\") (\"clear\" . 500.0))) nil))\n"
+                  + chk("bend_n_1_2", "(equal (mapcar '(lambda (it) (nth 4 it)) zwt-sd-pl) '(1 2))")
+                  + chk("bend_slid", "(equal (car (car (nth 9 (cadr zwt-sd-pl)))) '(3000.0 40500.0 0.0) 1e-3)")),
+        "expect": {},
+    },
+    {
         "id": "poses",
         "doc": "both sides rot180 / mirror, centered upright on a reversed line, one side by picked point",
         "setup": [],
@@ -256,7 +369,9 @@ COMMON_SETUP += [
     # ZWTSDPASS: test-only command = SDIST passes (sd-run-pass) with cfg zwt-sd-c, no
     # dialog (Settings would only re-run a pass), with sd-run's locals bound here
     '(defun c:ZWTSDPASS (/ picked sidePt skipDlg done e) (setq e (getvar "CMDECHO")) (setvar "CMDECHO" 0) '
-    '(sd-log-begin "SDIST" nil) (while (not done) (sd-run-pass zwt-sd-c)) (setq zwt-sd-done done) '
+    # a refused total (*sd-net-short*) would go back to the dialog: stop there
+    '(sd-log-begin "SDIST" nil) (while (not done) (sd-run-pass zwt-sd-c) '
+    '(if *sd-net-short* (progn (sd-log-end "cancelled" nil) (setq done T)))) (setq zwt-sd-done done) '
     '(setvar "CMDECHO" e) (princ))',
     '(defun c:ZWTSDNEST (/ e) (setq e (getvar "CMDECHO")) (setvar "CMDECHO" 0) (sd-log-begin "SDIST" nil) '
     # zwt-nest-echo: CMDECHO right after ct-run-nested, must be back to the 0 set here

@@ -24,6 +24,8 @@
 ;;   count    number of blocks (int): per line, or over all lines when ctotal is "1"
 ;;   ctotal   "1" = count mode splits count over all lines by length
 ;;   start    distance from the line start to the first block (real)
+;;   ends     "1" = max / count / total start at the line ends (no half gaps)
+;;   endoff   with ends: distance from each line end to the end blocks (real)
 ;;   clear    corner clearance: positions closer to a polyline corner slide away (real, 0 = off)
 ;;   pos      "center" / "side" / "both"
 ;;   offset   offset from the line (real)
@@ -40,6 +42,8 @@
     (cons "count"   3)
     (cons "ctotal"  "0")
     (cons "start"   1500.0)
+    (cons "ends"    "0")
+    (cons "endoff"  0.0)
     (cons "clear"   300.0)
     (cons "pos"     "center")
     (cons "offset"  0.0)

@@ -40,6 +40,26 @@ branch line, luminaires on a row line, and so on.
      count leaves the shortest lines empty (their old blocks are still replaced). With Both sides the
      total counts positions (20 → 40 blocks). The total is counted before corner clearance: two
      positions that slide onto the same spot become one, so you can end up with a few blocks fewer.
+   - **Start at the line ends** (Max spacing and Count, total included; off for Fixed): the selected
+     lines are laid out as one network instead of line by line.
+     - Lines that meet end to end (a duct drawn in segments, straight or with bends) are one run. A line
+       end touching the middle of another line (a T), or 3 or more ends meeting, is a junction. Only
+       selected lines count, with a 1-unit touch tolerance; lines that only cross are not joined.
+     - Every free end gets a block, at the **End offset** from it (0 = right on the end). Junctions never
+       get a block: each stretch keeps half a gap before a junction, so the blocks either side of it stay
+       about one spacing apart along the network. Between, the gaps are equal.
+     - Max spacing: the fewest gaps that keep the spacing. 3 lines of 3000 end to end, max 3000 → 0, 3000,
+       6000, 9000. A 6000 main with a 3000 branch off its middle → main 0, 2000, 4000, 6000, branch 2000
+       from its free end (1000 before the T). Count: N blocks per stretch (free-end blocks included).
+     - Count is the total: each free end takes one block first, the rest is split over the stretches by
+       length, so the total is exact. A total below the number of free ends is refused (back to the
+       dialog).
+     - One block on a stretch with one free end goes on that end. A lone line with one block, or shorter
+       than twice the end offset, gets it in the middle.
+     - A closed run (closed polyline, lines in a ring) has no ends: N equal gaps from its start (the
+       polyline's start vertex, or the first selected line's start); the end offset is ignored.
+     - Corner clearance also works at bends between the lines of a run.
+     - The blocks still belong to the line they sit on (re-run, SDEXPORT).
    - **Fixed spacing**: first block at the start offset, then every spacing while it stays on the line.
    - **Corner clearance**: a block closer than this to a polyline corner slides away to that distance
      (0 = off). Line ends are not corners; a closed polyline's start vertex is.
@@ -66,7 +86,8 @@ and hangers can share a duct. Old blocks on locked layers are kept and reported;
 run when the insert layer itself is locked. Copying a line together
 with its blocks: the copies still point at the original line.
 
-Settings are saved in the drawing. Defaults: max spacing 3000, count 3 (per line), start offset 1500, clearance 300,
+Settings are saved in the drawing. Defaults: max spacing 3000, count 3 (per line), start offset 1500,
+start at the line ends off (end offset 0), clearance 300,
 scale 1, centered, side offset 0, 2nd side rotated 180, extra rotation 0.
 
 ## SDEXPORT

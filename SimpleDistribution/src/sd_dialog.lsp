@@ -26,7 +26,7 @@
 
 (defun sd-dlg-trim (key) (vl-string-trim " \t" (get_tile key)))
 
-;; Mode / position radios -> which edit boxes are live
+;; Mode / position radios and the ends toggle -> which tiles are live
 (defun sd-dlg-sync (/ mode pos)
   (setq mode (cond ((= (get_tile "m_count") "1") "count")
                    ((= (get_tile "m_fixed") "1") "fixed")
@@ -38,6 +38,8 @@
   (mode_tile "count"   (if (= mode "count") 0 1))
   (mode_tile "ctotal"  (if (= mode "count") 0 1))
   (mode_tile "start"   (if (= mode "fixed") 0 1))
+  (mode_tile "ends"    (if (= mode "fixed") 1 0))
+  (mode_tile "endoff"  (if (and (/= mode "fixed") (= (get_tile "ends") "1")) 0 1))
   (mode_tile "offset"  (if (= pos "center") 1 0))
   (mode_tile "orient2" (if (= pos "both") 0 1))
 )
@@ -66,7 +68,7 @@
 )
 
 ;; Read the tiles into *sd-dlg-cfg*; nil (and an error message) when invalid
-(defun sd-dlg-read (/ mode pos sc sp cn st cl of kv)
+(defun sd-dlg-read (/ mode pos sc sp cn st cl of eo ends kv)
   (set_tile "error" "")
   (setq mode (cond ((= (get_tile "m_count") "1") "count")
                    ((= (get_tile "m_fixed") "1") "fixed")
@@ -79,6 +81,8 @@
         st   (sd-dlg-real "start")
         cl   (sd-dlg-real "clear")
         of   (sd-dlg-real "offset")
+        eo   (sd-dlg-real "endoff")
+        ends (and (/= mode "fixed") (= (get_tile "ends") "1"))
         cn   (if (ct-valid-uint-p (sd-dlg-trim "count")) (atoi (sd-dlg-trim "count"))))
   (cond
     ((null *sd-dlg-blocks*)
@@ -90,6 +94,8 @@
      (sd-dlg-fail "count" "Count must be a whole number of 1 or more."))
     ((and (= mode "fixed") (or (null st) (< st 0.0)))
      (sd-dlg-fail "start" "Start offset must be 0 or more."))
+    ((and ends (or (null eo) (< eo 0.0)))
+     (sd-dlg-fail "endoff" "End offset must be 0 or more."))
     ((or (null cl) (< cl 0.0)) (sd-dlg-fail "clear" "Corner clearance must be 0 or more."))
     ((and (/= pos "center") (or (null of) (< of 0.0)))
      (sd-dlg-fail "offset" "Side offset must be 0 or more."))
@@ -111,6 +117,8 @@
        (setq *sd-dlg-cfg* (sd-cfg-put (sd-cfg-put *sd-dlg-cfg* "count" cn)
                                       "ctotal" (get_tile "ctotal"))))
      (if (= mode "fixed")  (setq *sd-dlg-cfg* (sd-cfg-put *sd-dlg-cfg* "start" st)))
+     (if (/= mode "fixed") (setq *sd-dlg-cfg* (sd-cfg-put *sd-dlg-cfg* "ends" (get_tile "ends"))))
+     (if ends              (setq *sd-dlg-cfg* (sd-cfg-put *sd-dlg-cfg* "endoff" eo)))
      (if (/= pos "center") (setq *sd-dlg-cfg* (sd-cfg-put *sd-dlg-cfg* "offset" of)))
      T)
   )
@@ -138,6 +146,7 @@
      (set_tile "spacing" (ct-num-str (sd-cfg cfg "spacing")))
      (set_tile "count"   (itoa (sd-cfg cfg "count")))
      (set_tile "start"   (ct-num-str (sd-cfg cfg "start")))
+     (set_tile "endoff"  (ct-num-str (sd-cfg cfg "endoff")))
      (set_tile "clear"   (ct-num-str (sd-cfg cfg "clear")))
      (set_tile "offset"  (ct-num-str (sd-cfg cfg "offset")))
      (set_tile (cond ((= (sd-cfg cfg "mode") "count") "m_count")
@@ -152,10 +161,11 @@
      (setq idx (vl-position (sd-cfg cfg "xrot") *sd-xrot-vals*))
      (set_tile "xrot" (itoa (if idx idx 0)))
      (set_tile "ctotal"  (sd-cfg cfg "ctotal"))
+     (set_tile "ends"    (sd-cfg cfg "ends"))
      (set_tile "bylayer" (sd-cfg cfg "bylayer"))
      (sd-dlg-layer-info)
      (sd-dlg-sync)
-     (foreach k '("m_max" "m_count" "m_fixed" "p_center" "p_side" "p_both")
+     (foreach k '("m_max" "m_count" "m_fixed" "p_center" "p_side" "p_both" "ends")
        (action_tile k "(sd-dlg-sync)"))
      (action_tile "block"  "(sd-dlg-on-block)")
      (action_tile "pick"   "(if (sd-dlg-read) (done_dialog 2))")

@@ -45,7 +45,17 @@
 ;; Total count: the count is split over the non-zero lines by length and each
 ;; line is planned in mode "total" with its share (a 0 share stays in the
 ;; plan with no poses, so its old blocks are still replaced).
+;; Start at the line ends (ends "1", not fixed): sd-net-plan lays the lines
+;; out as one network; *sd-net-short* is set when a total is too small.
 (defun sd-make-plan (lines cfg sidePt / out e ld sgn total shares lcfg)
+  (setq *sd-net-short* nil)
+  (if (and (= (sd-cfg cfg "ends") "1") (/= (sd-cfg cfg "mode") "fixed"))
+    (sd-net-plan lines cfg sidePt) ; network layout (sd_net.lsp)
+    (sd-make-plan-lines lines cfg sidePt))
+)
+
+;; Per-line plan (start at the line ends off, or fixed spacing)
+(defun sd-make-plan-lines (lines cfg sidePt / out e ld sgn total shares lcfg)
   (setq total (= (sd-mode-word cfg) "total"))
   (if total
     (setq shares (sd-split-total

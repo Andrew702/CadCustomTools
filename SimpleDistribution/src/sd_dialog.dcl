@@ -31,6 +31,10 @@ sdist_dlg : dialog {
     }
     : toggle { key = "ctotal"; label = "Count is the total over all lines (split by length)"; }
     : row {
+      : toggle   { key = "ends";   label = "Start at the line ends (no half gaps)"; }
+      : edit_box { key = "endoff"; label = "End offset (mm):"; edit_width = 8; }
+    }
+    : row {
       : edit_box { key = "clear"; label = "Corner clearance (mm):"; edit_width = 8; }
       : text     { key = "clear_info"; label = "0 = off"; }
     }
