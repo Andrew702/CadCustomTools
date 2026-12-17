@@ -11,14 +11,10 @@
   (if *ct-root-dir* (strcat *ct-root-dir* "room_types.csv"))
 )
 
-;; Split a CSV line on commas (types and categories never contain commas);
-;; a line with no comma is split on ";" (Excel on a ";" list-separator locale)
-(defun ct-rtypes-split (line / sep pos out)
-  (setq sep (if (vl-string-search "," line) "," ";"))
-  (while (setq pos (vl-string-search sep line))
-    (setq out  (cons (vl-string-trim " \t\"" (substr line 1 pos)) out)
-          line (substr line (+ pos 2))))
-  (reverse (cons (vl-string-trim " \t\"" line) out))
+;; Split a CSV line on commas; a line with no comma is split on ";" (Excel on
+;; a ";" list-separator locale). Quoted fields are unquoted (ct-csv-split).
+(defun ct-rtypes-split (line)
+  (ct-csv-split line (if (vl-string-search "," line) "," ";"))
 )
 
 ;; Read the list. Returns rows, or nil when the file is missing or empty.

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!-- DwgClean viewer: copied next to a DCLEXPORT (reads layers.js, background.svg, layers/*.svg). -->
+<html>
+<head>
+<meta charset="us-ascii">
+<title>DwgClean export</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font: 13px Arial, sans-serif; display: flex; height: 100vh; background: #fff; color: #000; }
+  #side { width: 340px; overflow: auto; border-right: 1px solid #ccc; }
+  #side .hd { padding: 6px; font-weight: bold; background: #f3f3f3; }
+  #side .ly { padding: 3px 6px; cursor: pointer; border-bottom: 1px solid #eee; }
+  #side .ly.on { background: #dde8ff; }
+  #side .ly .meta { color: #666; font-size: 11px; }
+  #side .ly .mixed { color: #b00; }
+  #main { flex: 1; position: relative; background: #fff; }
+  #main img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #bg { opacity: 0.35; }
+  #bar { position: absolute; left: 8px; top: 8px; background: #fff; padding: 4px 6px; border: 1px solid #ccc; z-index: 2; }
+  #title { position: absolute; left: 8px; bottom: 8px; background: #fff; padding: 2px 6px; border: 1px solid #ccc; z-index: 2; }
+</style>
+<script src="layers.js"></script>
+</head>
+<body>
+<div id="side"></div>
+<div id="main">
+  <img id="bg" alt="">
+  <img id="ly" alt="">
+  <div id="bar">
+    <button onclick="showAll()">Whole drawing</button>
+    <button onclick="showLayer()">Fit layer</button>
+    <span id="tiles"></span>
+    <label><input type="checkbox" id="showbg" checked onchange="bg.style.display = this.checked ? '' : 'none'"> background</label>
+  </div>
+  <div id="title"></div>
+</div>
+<script>
+  // Layer names keep LISP's \U+XXXX form; show the characters
+  function nice(s) { return String(s).replace(/\\U\+([0-9A-Fa-f]{4})/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); }); }
+  var bg = document.getElementById('bg'), ly = document.getElementById('ly');
+  var cur = null, box = DCL.extents;
+  function vb(b) {
+    var w = Math.max(b[2] - b[0], 1e-6), h = Math.max(b[3] - b[1], 1e-6), m = 0.03;
+    return '#svgView(viewBox(' + (b[0] - w * m) + ',' + (-b[3] - h * m) + ',' + (w * (1 + 2 * m)) + ',' + (h * (1 + 2 * m)) + '))';
+  }
+  function draw(b) {
+    box = b;
+    bg.src = 'background.svg' + vb(b);
+    ly.src = cur ? cur.file + vb(b) : '';
+    document.getElementById('title').textContent =
+      (cur ? nice(cur.name) + '  |  ' : '') + 'view ' + b.map(function (v) { return Math.round(v); }).join(', ');
+  }
+  function showAll() { draw(DCL.extents); }
+  function showLayer() { if (cur && cur.extents) draw(cur.extents); }
+  function pick(i) {
+    cur = DCL.layers[i];
+    var els = document.querySelectorAll('.ly');
+    for (var k = 0; k < els.length; k++) els[k].className = 'ly' + (k === i ? ' on' : '');
+    var t = document.getElementById('tiles'); t.innerHTML = '';
+    (cur.tiles || []).forEach(function (tb, k) {
+      var btn = document.createElement('button'); btn.textContent = 'tile ' + (k + 1);
+      btn.onclick = function () { draw(tb); }; t.appendChild(btn);
+    });
+    if (cur.extents) draw(cur.extents); else draw(DCL.extents);
+  }
+  var side = document.getElementById('side');
+  side.innerHTML = '<div class="hd">' + nice(DCL.dwg) + ' (' + DCL.layers.length + ' layers)</div>';
+  DCL.layers.forEach(function (l, i) {
+    var d = document.createElement('div'); d.className = 'ly';
+    d.innerHTML = '<b></b><div class="meta"></div>';
+    d.firstChild.textContent = nice(l.name);
+    d.lastChild.textContent = l.count + ' obj' + (l.csv ? '  -> ' + nice(l.csv) : '') +
+      (l.flags && l.flags.length ? '  [' + l.flags.join(', ') + ']' : '');
+    if (l.mixed === true) { var s = document.createElement('span'); s.className = 'mixed'; s.textContent = ' mixed'; d.lastChild.appendChild(s); }
+    d.onclick = function () { pick(i); };
+    side.appendChild(d);
+  });
+  // ?layer=<n> opens that layer (1-based), ?view=x0,y0,x1,y1 zooms to a window (drawing units), for screenshots
+  var q = /[?&]layer=(\d+)/.exec(location.search);
+  var v = /[?&]view=([-+0-9.eE]+),([-+0-9.eE]+),([-+0-9.eE]+),([-+0-9.eE]+)/.exec(location.search);
+  if (q && DCL.layers[parseInt(q[1], 10) - 1]) pick(parseInt(q[1], 10) - 1); else showAll();
+  if (v) draw([+v[1], +v[2], +v[3], +v[4]]);
+  // ?bg=0 hides the faint background
+  if (/[?&]bg=0/.test(location.search)) { document.getElementById('showbg').checked = false; bg.style.display = 'none'; }
+</script>
+</body>
+</html>

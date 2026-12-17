@@ -1,0 +1,13 @@
+# DwgClean standards file (shared). A dwgclean.csv next to a drawing overrides it.
+# EXAMPLE ROWS ONLY: the real architectural standard is built with Andrew from DCLEXPORT output.
+# Type: LAYER | BLOCK | OBJECT. Old: * and ? wildcards, first matching row wins.
+# Match (OBJECT rows): <types>[:<pattern>]  e.g. INSERT:*DOOR*  TEXT,MTEXT,DIMENSION  HATCH:AR-CONC  COLOR:1
+# Color: ACI 1-255 or "R,G,B". Lineweight in mm or Default. Plot Y/N. Empty = leave as is.
+Type,Old,Match,New,Color,Linetype,Lineweight,Plot,Description
+OBJECT,*,INSERT:*DOOR*,A-DOOR,,,,,Door blocks on any layer
+OBJECT,*,INSERT:*WIN*,A-GLAZ,,,,,Window blocks on any layer
+OBJECT,*,"DIMENSION,ARC_DIMENSION",A-ANNO-DIMS,,,,,Dimensions
+LAYER,*WALL*,,A-WALL,,,,,Walls
+LAYER,*DOOR*,,A-DOOR,,,,,Doors
+LAYER,*WINDOW*,,A-GLAZ,,,,,Windows and glazing
+LAYER,*FURN*,,A-FURN,,,,,Furniture

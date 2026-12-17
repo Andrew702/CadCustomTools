@@ -10,6 +10,31 @@
   )
 )
 
+;; Separator of a CSV file from its header line: ";" when the line has a ";"
+;; and no "," (Excel on a ";" list-separator locale), else ","
+(defun ct-csv-sep (line)
+  (if (and (vl-string-search ";" line) (not (vl-string-search "," line))) ";" ",")
+)
+
+;; Split one CSV line on sep (RFC-4180 quoting: "a,b" is one field, "" inside
+;; quotes is a literal quote). Fields are trimmed of spaces and tabs.
+(defun ct-csv-split (line sep / i len ch inQ cur out)
+  (setq i 1 len (strlen line) inQ nil cur "" out nil)
+  (while (<= i len)
+    (setq ch (substr line i 1))
+    (cond
+      ((and inQ (= ch "\"") (= (substr line (1+ i) 1) "\""))
+       (setq cur (strcat cur "\"") i (1+ i)))
+      ((= ch "\"") (setq inQ (not inQ)))
+      ((and (not inQ) (= ch sep))
+       (setq out (cons (vl-string-trim " \t" cur) out) cur ""))
+      (T (setq cur (strcat cur ch)))
+    )
+    (setq i (1+ i))
+  )
+  (reverse (cons (vl-string-trim " \t" cur) out))
+)
+
 ;; Build a natural sort key from a room name like "Cafe#12":
 ;;   (upperPrefix hasNum numVal upperFullName)
 ;; Splits on the last "#" so "Cafe#2" sorts before "Cafe#10".

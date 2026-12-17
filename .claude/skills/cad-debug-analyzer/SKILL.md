@@ -1,6 +1,6 @@
 ---
 name: cad-debug-analyzer
-description: Find and audit the CadCustomTools JSONL debug logs (Rooms, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel, SimpleDistribution) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
+description: Find and audit the CadCustomTools JSONL debug logs (Rooms, SmartFilter, SelectionHistory, XrefLock, CreateSimilar, ChwNet, FloorModel, SimpleDistribution, DwgClean) written by common/ct_log.lsp. Use when Andrew reports a ZWCAD test result, a bug or odd output from a tool, mentions or pastes a log, or asks to inspect <Tool>/logs/*.jsonl for runtime errors, unclosed runs, calculation mismatches, counter/undo drift, selection count mismatches, or reactor anomalies. Read the newest log yourself instead of asking Andrew to paste it.
 ---
 
 # CadCustomTools Debug Log Analyzer
@@ -21,6 +21,7 @@ Each tool writes daily JSONL files (one JSON object per line) inside its own git
 | `ChwNet` | `ChwNet/logs/chwnet_YYYYMMDD.jsonl` | `CNDEBUG` |
 | `FloorModel` | `FloorModel/logs/floormodel_YYYYMMDD.jsonl` | `FMDEBUG` |
 | `SimpleDistribution` | `SimpleDistribution/logs/simpledistribution_YYYYMMDD.jsonl` | `SDDEBUG` |
+| `DwgClean` | `DwgClean/logs/dwgclean_YYYYMMDD.jsonl` | `DCLDEBUG` |
 
 ## Step 0: Find the Run Andrew Means
 
@@ -168,6 +169,14 @@ Full event list in the `simple-distribution` skill.
 - `sd_replace.failed > 0`: old inserts on locked layers were kept (the drawing now has both old and new). `sd_insert.failed > 0`: InsertBlock refused (block missing or bad scale).
 - `sd_line_skipped` (`zero_length`): degenerate curves in the selection.
 - `empty_selection` / `nothing_to_place` / `cancelled` with `reason` `no_side_point` have no `sd_insert`.
+
+### DwgClean (`tool == "DwgClean"`)
+Full event list in the `dwg-clean` skill.
+- DWGCLEAN `applied` runs have `dcl_standard`, `dcl_scan`, then `dcl_apply`; `cancelled` / `no_standard` runs have no `dcl_apply`.
+- `dcl_apply.moved` <= `dcl_scan.moves` (an actions-file move wins over a rule for the same object; erased objects are skipped). `dcl_lost_value` count == `dcl_scan.lost_values`.
+- `dcl_apply.problems` non-empty: always report them (old layers still in use, block not deleted, linetype not found, conflicts). `layers_deleted` lower than the merges shown means old layers stayed.
+- `dcl_standard.errors`: bad CSV / actions rows (line numbers); the rows were skipped.
+- DCLEXPORT `exported` runs have one `dcl_export` (`folder`, `layers`, `objects`, `ms` per stage: scan, group, profiles, flags, pictures, json; flags is part of profiles, not added to it; a slow export shows which stage); `failed` with `reason` "save the drawing first..." means an unsaved drawing.
 
 ## Step 3: Reporting Format
 
